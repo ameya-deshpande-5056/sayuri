@@ -29,7 +29,7 @@ and filter written from scratch.
 | Statistics | Listening time, plays, top songs/albums/artists, heatmap, busiest day, streaks and averages |
 | Customisation | Light/dark/system, Material You dynamic colour, AMOLED black, accent presets, ten now-playing themes, configurable grid and bottom navigation, reorderable home rows and pinned shortcuts |
 | Backup | Versioned JSON backup/restore of settings, playlists, favourites, pins and play history; scheduled backups through Android WorkManager or a desktop timer; manual export/import |
-| Android surfaces | MediaSession + media notification, Bluetooth/media buttons, Android Auto and Wear OS `MediaBrowserService` library, one home-screen now-playing widget (Oto has seven; see the gap list), Chromecast discovery/connect/streaming |
+| Android surfaces | MediaSession + media notification, Bluetooth/media buttons, Android Auto and Wear OS `MediaBrowserService` library, one home-screen now-playing widget (7 styles now implemented - see the gap list), Chromecast discovery/connect/streaming |
 
 ## Supported formats
 
