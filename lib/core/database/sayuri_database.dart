@@ -1,0 +1,837 @@
+import 'dart:io';
+
+import 'package:drift/drift.dart';
+import 'package:drift/native.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+import '../models/models.dart';
+
+/// Raw-SQL Drift database.
+///
+/// The schema is declared as plain SQL (no code generation) so the data layer
+/// stays readable and every query can be audited in one place.
+class SayuriDatabase extends GeneratedDatabase {
+  SayuriDatabase(super.executor);
+
+  factory SayuriDatabase.open(String file) =>
+      SayuriDatabase(NativeDatabase.createInBackground(File(file)));
+
+  factory SayuriDatabase.memory() => SayuriDatabase(NativeDatabase.memory());
+
+  /// Opens the on-disk database inside the app support directory.
+  static Future<SayuriDatabase> openDefault() async {
+    final dir = await getApplicationSupportDirectory();
+    await Directory(dir.path).create(recursive: true);
+    return SayuriDatabase.open(p.join(dir.path, 'sayuri.sqlite'));
+  }
+
+  @override
+  Iterable<TableInfo<Table, dynamic>> get allTables => const [];
+
+  @override
+  int get schemaVersion => 1;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+        onCreate: (m) async {
+          for (final statement in _schema) {
+            await customStatement(statement);
+          }
+        },
+        beforeOpen: (details) async {
+          await customStatement('PRAGMA foreign_keys = ON');
+          await customStatement('PRAGMA journal_mode = WAL');
+          await customStatement('''
+            CREATE TABLE IF NOT EXISTS song_rules (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              path TEXT NOT NULL UNIQUE,
+              blacklisted INTEGER NOT NULL DEFAULT 1
+            )
+          ''');
+        },
+      );
+
+  static const List<String> _schema = [
+    '''
+    CREATE TABLE songs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      file_path TEXT NOT NULL UNIQUE,
+      title TEXT NOT NULL,
+      artist TEXT,
+      album_artist TEXT,
+      album TEXT,
+      genre TEXT,
+      year INTEGER,
+      track_number INTEGER,
+      disc_number INTEGER,
+      duration_ms INTEGER NOT NULL DEFAULT 0,
+      size_bytes INTEGER,
+      bitrate INTEGER,
+      sample_rate INTEGER,
+      channels INTEGER,
+      format TEXT,
+      artwork_path TEXT,
+      replay_gain_track REAL,
+      replay_gain_album REAL,
+      is_favorite INTEGER NOT NULL DEFAULT 0,
+      play_count INTEGER NOT NULL DEFAULT 0,
+      skip_count INTEGER NOT NULL DEFAULT 0,
+      last_played INTEGER,
+      date_added INTEGER,
+      date_modified INTEGER
+    )
+    ''',
+    'CREATE INDEX idx_songs_artist ON songs(artist)',
+    'CREATE INDEX idx_songs_album ON songs(album, album_artist)',
+    'CREATE INDEX idx_songs_genre ON songs(genre)',
+    'CREATE INDEX idx_songs_last_played ON songs(last_played)',
+    '''
+    CREATE TABLE playlists (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      description TEXT,
+      is_smart INTEGER NOT NULL DEFAULT 0,
+      is_favorite INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER,
+      updated_at INTEGER
+    )
+    ''',
+    '''
+    CREATE TABLE playlist_songs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      playlist_id INTEGER NOT NULL,
+      song_id INTEGER NOT NULL,
+      position INTEGER NOT NULL,
+      added_at INTEGER,
+      UNIQUE(playlist_id, song_id)
+    )
+    ''',
+    '''
+    CREATE TABLE play_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      song_id INTEGER NOT NULL,
+      played_at INTEGER NOT NULL,
+      play_time_ms INTEGER NOT NULL DEFAULT 0,
+      completed INTEGER NOT NULL DEFAULT 0
+    )
+    ''',
+    'CREATE INDEX idx_events_time ON play_events(played_at)',
+    '''
+    CREATE TABLE pinned_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      item_type TEXT NOT NULL,
+      item_id TEXT NOT NULL,
+      position INTEGER NOT NULL DEFAULT 0,
+      UNIQUE(item_type, item_id)
+    )
+    ''',
+    '''
+    CREATE TABLE impressions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      playlist_id INTEGER NOT NULL,
+      song_id INTEGER NOT NULL,
+      shown_at INTEGER NOT NULL
+    )
+    ''',
+    '''
+    CREATE TABLE folder_rules (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      path TEXT NOT NULL UNIQUE,
+      blacklisted INTEGER NOT NULL DEFAULT 1
+    )
+    ''',
+    '''
+    CREATE TABLE IF NOT EXISTS song_rules (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      path TEXT NOT NULL UNIQUE,
+      blacklisted INTEGER NOT NULL DEFAULT 1
+    )
+    ''',
+  ];
+
+  // ---------------------------------------------------------------- songs --
+
+  Future<int> upsertSong(SongDraft draft) async {
+    final existing = await customSelect(
+      'SELECT id, date_added FROM songs WHERE file_path = ?',
+      variables: [Variable.withString(draft.path)],
+    ).getSingleOrNull();
+    if (existing == null) {
+      return customInsert(
+        '''
+        INSERT INTO songs (file_path, title, artist, album_artist, album, genre,
+          year, track_number, disc_number, duration_ms, size_bytes, bitrate,
+          sample_rate, channels, format, artwork_path, replay_gain_track,
+          replay_gain_album, date_added, date_modified)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        ''',
+        variables: [
+          Variable.withString(draft.path),
+          Variable.withString(draft.title),
+          Variable.withString(draft.artist ?? ''),
+          Variable.withString(draft.albumArtist ?? ''),
+          Variable.withString(draft.album ?? ''),
+          Variable.withString(draft.genre ?? ''),
+          Variable.withInt(draft.year ?? 0),
+          Variable.withInt(draft.trackNumber ?? 0),
+          Variable.withInt(draft.discNumber ?? 0),
+          Variable.withInt(draft.duration?.inMilliseconds ?? 0),
+          Variable.withInt(draft.sizeBytes ?? 0),
+          Variable.withInt(draft.bitrate ?? 0),
+          Variable.withInt(draft.sampleRate ?? 0),
+          Variable.withInt(draft.channels ?? 0),
+          Variable.withString(draft.format ?? ''),
+          Variable.withString(draft.artworkPath ?? ''),
+          Variable.withReal(draft.replayGainTrack ?? 0),
+          Variable.withReal(draft.replayGainAlbum ?? 0),
+          Variable.withInt(DateTime.now().millisecondsSinceEpoch),
+          Variable.withInt(DateTime.now().millisecondsSinceEpoch),
+        ],
+      );
+    }
+    await customUpdate(
+      '''
+      UPDATE songs SET title = ?, artist = ?, album_artist = ?, album = ?,
+        genre = ?, year = ?, track_number = ?, disc_number = ?, duration_ms = ?,
+        size_bytes = ?, bitrate = ?, sample_rate = ?, channels = ?, format = ?,
+        artwork_path = ?, replay_gain_track = ?, replay_gain_album = ?,
+        date_modified = ?
+      WHERE file_path = ?
+      ''',
+      variables: [
+        Variable.withString(draft.title),
+        Variable.withString(draft.artist ?? ''),
+        Variable.withString(draft.albumArtist ?? ''),
+        Variable.withString(draft.album ?? ''),
+        Variable.withString(draft.genre ?? ''),
+        Variable.withInt(draft.year ?? 0),
+        Variable.withInt(draft.trackNumber ?? 0),
+        Variable.withInt(draft.discNumber ?? 0),
+        Variable.withInt(draft.duration?.inMilliseconds ?? 0),
+        Variable.withInt(draft.sizeBytes ?? 0),
+        Variable.withInt(draft.bitrate ?? 0),
+        Variable.withInt(draft.sampleRate ?? 0),
+        Variable.withInt(draft.channels ?? 0),
+        Variable.withString(draft.format ?? ''),
+        Variable.withString(draft.artworkPath ?? ''),
+        Variable.withReal(draft.replayGainTrack ?? 0),
+        Variable.withReal(draft.replayGainAlbum ?? 0),
+        Variable.withInt(DateTime.now().millisecondsSinceEpoch),
+        Variable.withString(draft.path),
+      ],
+    );
+    return existing.read<int>('id');
+  }
+
+  Future<List<Song>> songs({
+    String? query,
+    String? where,
+    List<Variable<Object>> variables = const [],
+    String orderBy = 'title COLLATE NOCASE ASC',
+    int? limit,
+  }) async {
+    final clauses = <String>[];
+    if (where != null && where.isNotEmpty) clauses.add('($where)');
+    if (query != null && query.trim().isNotEmpty) {
+      clauses.add(
+        '(title LIKE ?1 OR artist LIKE ?1 OR album LIKE ?1 OR genre LIKE ?1)',
+      );
+    }
+    final sql = StringBuffer('SELECT * FROM songs');
+    if (clauses.isNotEmpty) sql.write(' WHERE ${clauses.join(' AND ')}');
+    sql.write(' ORDER BY $orderBy');
+    if (limit != null) sql.write(' LIMIT $limit');
+    final rows = await customSelect(
+      sql.toString(),
+      variables: query != null && query.trim().isNotEmpty
+          ? [Variable.withString('%${query.trim()}%'), ...variables]
+          : variables,
+    ).get();
+    return rows.map(songFromRow).toList();
+  }
+
+  Future<Song?> song(int id) async {
+    final row = await customSelect(
+      'SELECT * FROM songs WHERE id = ?',
+      variables: [Variable.withInt(id)],
+    ).getSingleOrNull();
+    return row == null ? null : songFromRow(row);
+  }
+
+  Future<List<Song>> songsByIds(List<int> ids) async {
+    if (ids.isEmpty) return const [];
+    final placeholders = List.filled(ids.length, '?').join(',');
+    final rows = await customSelect(
+      'SELECT * FROM songs WHERE id IN ($placeholders)',
+      variables: ids.map(Variable.withInt).toList(),
+    ).get();
+    final byId = {for (final row in rows) row.read<int>('id'): songFromRow(row)};
+    return [
+      for (final id in ids)
+        if (byId[id] != null) byId[id]!,
+    ];
+  }
+
+  Future<List<String>> knownPaths() async {
+    final rows = await customSelect('SELECT file_path FROM songs').get();
+    return rows.map((r) => r.read<String>('file_path')).toList();
+  }
+
+  Future<void> removeSongs(List<int> ids) async {
+    if (ids.isEmpty) return;
+    final placeholders = List.filled(ids.length, '?').join(',');
+    final variables = ids.map(Variable.withInt).toList();
+    await customUpdate(
+      'DELETE FROM playlist_songs WHERE song_id IN ($placeholders)',
+      variables: variables,
+    );
+    await customUpdate(
+      'DELETE FROM songs WHERE id IN ($placeholders)',
+      variables: variables,
+    );
+  }
+
+  Future<void> setFavorite(int id, bool favorite) => customUpdate(
+        'UPDATE songs SET is_favorite = ? WHERE id = ?',
+        variables: [Variable.withBool(favorite), Variable.withInt(id)],
+      );
+
+  Future<void> updateTags(
+    int id, {
+    required String title,
+    required String artist,
+    required String album,
+    required String albumArtist,
+    required String genre,
+    int? year,
+    int? trackNumber,
+    int? discNumber,
+    String? artworkPath,
+    double? replayGainTrack,
+    double? replayGainAlbum,
+  }) =>
+      customUpdate(
+        '''
+        UPDATE songs SET title = ?, artist = ?, album = ?, album_artist = ?,
+          genre = ?, year = ?, track_number = ?, disc_number = ?,
+          artwork_path = ?, replay_gain_track = ?, replay_gain_album = ?
+        WHERE id = ?
+        ''',
+        variables: [
+          Variable.withString(title),
+          Variable.withString(artist),
+          Variable.withString(album),
+          Variable.withString(albumArtist),
+          Variable.withString(genre),
+          Variable.withInt(year ?? 0),
+          Variable.withInt(trackNumber ?? 0),
+          Variable.withInt(discNumber ?? 0),
+          Variable.withString(artworkPath ?? ''),
+          Variable.withReal(replayGainTrack ?? 0),
+          Variable.withReal(replayGainAlbum ?? 0),
+          Variable.withInt(id),
+        ],
+      );
+
+  Future<void> recordPlay(int id, {required Duration listened, required bool completed}) async {
+    await customInsert(
+      'INSERT INTO play_events (song_id, played_at, play_time_ms, completed) VALUES (?,?,?,?)',
+      variables: [
+        Variable.withInt(id),
+        Variable.withInt(DateTime.now().millisecondsSinceEpoch),
+        Variable.withInt(listened.inMilliseconds),
+        Variable.withBool(completed),
+      ],
+    );
+    await customUpdate(
+      '''
+      UPDATE songs SET play_count = play_count + 1, last_played = ?,
+        is_favorite = CASE WHEN is_favorite = 1 THEN 1 ELSE is_favorite END
+      WHERE id = ?
+      ''',
+      variables: [
+        Variable.withInt(DateTime.now().millisecondsSinceEpoch),
+        Variable.withInt(id),
+      ],
+    );
+  }
+
+  Future<void> recordSkip(int id) => customUpdate(
+        'UPDATE songs SET skip_count = skip_count + 1 WHERE id = ?',
+        variables: [Variable.withInt(id)],
+      );
+
+  // ------------------------------------------------------------- aggregates --
+
+  Future<List<Album>> albums({String? artist}) => _groupedAlbums(artist: artist);
+
+  Future<List<Album>> _groupedAlbums({String? artist}) async {
+    final rows = await customSelect(
+      '''
+      SELECT COALESCE(NULLIF(album, ''), 'Unknown album') AS album_name,
+             COALESCE(NULLIF(album_artist, ''), NULLIF(artist, ''), 'Unknown artist') AS album_artist,
+             COUNT(*) AS song_count,
+             SUM(duration_ms) AS total_ms,
+             MAX(year) AS year,
+             MAX(artwork_path) AS artwork_path
+      FROM songs
+      ${artist == null ? '' : 'WHERE artist LIKE ? OR album_artist LIKE ?'}
+      GROUP BY album_name, album_artist
+      ORDER BY album_name COLLATE NOCASE ASC
+      ''',
+      variables: artist == null
+          ? const []
+          : [Variable.withString('%$artist%'), Variable.withString('%$artist%')],
+    ).get();
+    final albums = <Album>[];
+    for (final row in rows) {
+      final name = row.read<String>('album_name');
+      final albumArtist = row.read<String>('album_artist');
+      final ids = await customSelect(
+        'SELECT id FROM songs WHERE COALESCE(NULLIF(album, \'\'), \'Unknown album\') = ? '
+        'AND COALESCE(NULLIF(album_artist, \'\'), NULLIF(artist, \'\'), \'Unknown artist\') = ? '
+        'ORDER BY disc_number, track_number, title COLLATE NOCASE',
+        variables: [Variable.withString(name), Variable.withString(albumArtist)],
+      ).get();
+      albums.add(Album(
+        name: name,
+        artist: albumArtist,
+        songCount: row.read<int>('song_count'),
+        duration: Duration(milliseconds: row.read<int>('total_ms')),
+        year: row.read<int>('year') == 0 ? null : row.read<int>('year'),
+        artworkPath: _blankToNull(row.read<String>('artwork_path')),
+        songIds: ids.map((r) => r.read<int>('id')).toList(),
+      ));
+    }
+    return albums;
+  }
+
+  Future<List<Artist>> artists() async {
+    final rows = await customSelect(
+      '''
+      SELECT COALESCE(NULLIF(artist, ''), 'Unknown artist') AS artist_name,
+             COUNT(*) AS song_count,
+             COUNT(DISTINCT COALESCE(NULLIF(album, ''), 'Unknown album')) AS album_count,
+             MAX(artwork_path) AS artwork_path
+      FROM songs
+      GROUP BY artist_name
+      ORDER BY artist_name COLLATE NOCASE ASC
+      ''',
+    ).get();
+    final out = <Artist>[];
+    for (final row in rows) {
+      final name = row.read<String>('artist_name');
+      final ids = await customSelect(
+        "SELECT id FROM songs WHERE COALESCE(NULLIF(artist, ''), 'Unknown artist') = ?",
+        variables: [Variable.withString(name)],
+      ).get();
+      out.add(Artist(
+        name: name,
+        songCount: row.read<int>('song_count'),
+        albumCount: row.read<int>('album_count'),
+        artworkPath: _blankToNull(row.read<String>('artwork_path')),
+        songIds: ids.map((r) => r.read<int>('id')).toList(),
+      ));
+    }
+    return out;
+  }
+
+  /// Artists with play counts and last-played dates, used by the Artists and
+  /// Forgotten artists home rows (G21).
+  Future<List<ArtistWithCount>> artistsWithCounts() async {
+    final rows = await customSelect(
+      '''
+      SELECT COALESCE(NULLIF(artist, ''), 'Unknown artist') AS artist_name,
+             COUNT(*) AS song_count,
+             COALESCE(SUM(play_count), 0) AS play_count,
+             MAX(last_played) AS last_played
+      FROM songs
+      GROUP BY artist_name
+      HAVING COUNT(*) > 0
+      ORDER BY artist_name COLLATE NOCASE ASC
+      ''',
+    ).get();
+    return rows.map((row) => ArtistWithCount(
+      name: row.read<String>('artist_name'),
+      songCount: row.read<int>('song_count'),
+      playCount: row.read<int>('play_count'),
+      lastPlayed: _millisToDate(row.read<int?>('last_played')),
+    )).toList();
+  }
+
+  Future<List<Genre>> genres() async {
+    final rows = await customSelect('SELECT id, genre FROM songs').get();
+    final buckets = <String, List<int>>{};
+    for (final row in rows) {
+      final raw = row.read<String>('genre');
+      final id = row.read<int>('id');
+      for (final genre in splitGenres(raw)) {
+        buckets.putIfAbsent(genre, () => <int>[]).add(id);
+      }
+    }
+    final names = buckets.keys.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return [
+      for (final name in names)
+        Genre(name: name, songCount: buckets[name]!.length, songIds: buckets[name]!),
+    ];
+  }
+
+  Future<Map<int, int>> playCounts({DateTime? since}) async {
+    final rows = await customSelect(
+      'SELECT song_id, COUNT(*) AS c FROM play_events '
+      '${since == null ? '' : 'WHERE played_at >= ?'} GROUP BY song_id',
+      variables: since == null
+          ? const []
+          : [Variable.withInt(since.millisecondsSinceEpoch)],
+    ).get();
+    return {for (final r in rows) r.read<int>('song_id'): r.read<int>('c')};
+  }
+
+  Future<List<ListeningEvent>> eventsSince(DateTime since) async {
+    final rows = await customSelect(
+      'SELECT * FROM play_events WHERE played_at >= ? ORDER BY played_at',
+      variables: [Variable.withInt(since.millisecondsSinceEpoch)],
+    ).get();
+    return rows
+        .map((r) => ListeningEvent(
+              songId: r.read<int>('song_id'),
+              playedAt: DateTime.fromMillisecondsSinceEpoch(r.read<int>('played_at')),
+              listened: Duration(milliseconds: r.read<int>('play_time_ms')),
+              completed: r.read<int>('completed') == 1,
+            ))
+        .toList();
+  }
+
+  // ------------------------------------------------------------- playlists --
+
+  Future<List<Playlist>> playlists() async {
+    final rows = await customSelect(
+      '''
+      SELECT p.*, (SELECT COUNT(*) FROM playlist_songs ps WHERE ps.playlist_id = p.id) AS song_count
+      FROM playlists p
+      ORDER BY p.is_favorite DESC, p.updated_at DESC, p.name COLLATE NOCASE
+      ''',
+    ).get();
+    return rows.map(playlistFromRow).toList();
+  }
+
+  Future<int> createPlaylist(String name, {String? description, bool smart = false}) {
+    return customInsert(
+      'INSERT INTO playlists (name, description, is_smart, created_at, updated_at) VALUES (?,?,?,?,?)',
+      variables: [
+        Variable.withString(name),
+        Variable.withString(description ?? ''),
+        Variable.withBool(smart),
+        Variable.withInt(DateTime.now().millisecondsSinceEpoch),
+        Variable.withInt(DateTime.now().millisecondsSinceEpoch),
+      ],
+    );
+  }
+
+  Future<void> renamePlaylist(int id, String name) => customUpdate(
+        'UPDATE playlists SET name = ?, updated_at = ? WHERE id = ?',
+        variables: [
+          Variable.withString(name),
+          Variable.withInt(DateTime.now().millisecondsSinceEpoch),
+          Variable.withInt(id),
+        ],
+      );
+
+  Future<void> setPlaylistFavorite(int id, bool favorite) => customUpdate(
+        'UPDATE playlists SET is_favorite = ? WHERE id = ?',
+        variables: [Variable.withBool(favorite), Variable.withInt(id)],
+      );
+
+  Future<void> deletePlaylist(int id) async {
+    await customUpdate(
+      'DELETE FROM playlist_songs WHERE playlist_id = ?',
+      variables: [Variable.withInt(id)],
+    );
+    await customUpdate(
+      'DELETE FROM playlists WHERE id = ?',
+      variables: [Variable.withInt(id)],
+    );
+  }
+
+  Future<List<Song>> playlistSongs(int playlistId) async {
+    final rows = await customSelect(
+      'SELECT song_id FROM playlist_songs WHERE playlist_id = ? ORDER BY position',
+      variables: [Variable.withInt(playlistId)],
+    ).get();
+    return songsByIds(rows.map((r) => r.read<int>('song_id')).toList());
+  }
+
+  Future<void> addToPlaylist(int playlistId, List<int> songIds) async {
+    if (songIds.isEmpty) return;
+    final maxRow = await customSelect(
+      'SELECT COALESCE(MAX(position), 0) AS m FROM playlist_songs WHERE playlist_id = ?',
+      variables: [Variable.withInt(playlistId)],
+    ).getSingle();
+    var position = maxRow.read<int>('m');
+    for (final id in songIds) {
+      position++;
+      await customInsert(
+        'INSERT OR IGNORE INTO playlist_songs (playlist_id, song_id, position, added_at) VALUES (?,?,?,?)',
+        variables: [
+          Variable.withInt(playlistId),
+          Variable.withInt(id),
+          Variable.withInt(position),
+          Variable.withInt(DateTime.now().millisecondsSinceEpoch),
+        ],
+      );
+    }
+    await customUpdate(
+      'UPDATE playlists SET updated_at = ? WHERE id = ?',
+      variables: [
+        Variable.withInt(DateTime.now().millisecondsSinceEpoch),
+        Variable.withInt(playlistId),
+      ],
+    );
+  }
+
+  Future<void> removeFromPlaylist(int playlistId, int songId) => customUpdate(
+        'DELETE FROM playlist_songs WHERE playlist_id = ? AND song_id = ?',
+        variables: [Variable.withInt(playlistId), Variable.withInt(songId)],
+      );
+
+  Future<void> reorderPlaylist(int playlistId, List<int> songIds) async {
+    await transaction(() async {
+      for (var i = 0; i < songIds.length; i++) {
+        await customUpdate(
+          'UPDATE playlist_songs SET position = ? WHERE playlist_id = ? AND song_id = ?',
+          variables: [
+            Variable.withInt(i + 1),
+            Variable.withInt(playlistId),
+            Variable.withInt(songIds[i]),
+          ],
+        );
+      }
+    });
+  }
+
+  // ----------------------------------------------------------------- pinned --
+
+  Future<List<PinnedItem>> pinnedItems() async {
+    final rows = await customSelect(
+      'SELECT * FROM pinned_items ORDER BY position',
+    ).get();
+    return rows
+        .map((r) => PinnedItem(
+              id: r.read<int>('id'),
+              type: r.read<String>('item_type'),
+              itemId: r.read<String>('item_id'),
+            ))
+        .toList();
+  }
+
+  Future<void> pin(String type, String itemId) async {
+    final maxRow = await customSelect(
+      'SELECT COALESCE(MAX(position), 0) AS m FROM pinned_items',
+    ).getSingle();
+    await customInsert(
+      'INSERT OR IGNORE INTO pinned_items (item_type, item_id, position) VALUES (?,?,?)',
+      variables: [
+        Variable.withString(type),
+        Variable.withString(itemId),
+        Variable.withInt(maxRow.read<int>('m') + 1),
+      ],
+    );
+  }
+
+  Future<void> unpin(String type, String itemId) => customUpdate(
+        'DELETE FROM pinned_items WHERE item_type = ? AND item_id = ?',
+        variables: [Variable.withString(type), Variable.withString(itemId)],
+      );
+
+  // ---------------------------------------------------------------- folder --
+
+  Future<Map<String, bool>> folderRules() async {
+    final rows = await customSelect('SELECT * FROM folder_rules').get();
+    return {
+      for (final r in rows)
+        r.read<String>('path'): r.read<int>('blacklisted') == 1,
+    };
+  }
+
+  Future<void> setFolderBlacklisted(String path, bool blacklisted) async {
+    await customInsert(
+      'INSERT INTO folder_rules (path, blacklisted) VALUES (?,?) '
+      'ON CONFLICT(path) DO UPDATE SET blacklisted = excluded.blacklisted',
+      variables: [Variable.withString(path), Variable.withBool(blacklisted)],
+    );
+  }
+
+  Future<Set<String>> blacklistedFolders() async {
+    final rows = await customSelect(
+      'SELECT path FROM folder_rules WHERE blacklisted = 1',
+    ).get();
+    return rows.map((r) => r.read<String>('path')).toSet();
+  }
+
+  Future<void> removeSongsUnderFolder(String folderPath) async {
+    final norm = p.normalize(folderPath);
+    final rows = await customSelect('SELECT id, file_path FROM songs').get();
+    final ids = <int>[];
+    for (final row in rows) {
+      final filePath = row.read<String>('file_path');
+      final dir = p.normalize(p.dirname(filePath));
+      if (dir == norm || dir.startsWith('$norm${Platform.pathSeparator}')) {
+        ids.add(row.read<int>('id'));
+      }
+    }
+    await removeSongs(ids);
+  }
+
+  Future<void> setSongBlacklisted(String path, bool blacklisted) async {
+    await customInsert(
+      'INSERT INTO song_rules (path, blacklisted) VALUES (?,?) '
+      'ON CONFLICT(path) DO UPDATE SET blacklisted = excluded.blacklisted',
+      variables: [Variable.withString(path), Variable.withBool(blacklisted)],
+    );
+  }
+
+  Future<Set<String>> blacklistedSongs() async {
+    final rows = await customSelect(
+      'SELECT path FROM song_rules WHERE blacklisted = 1',
+    ).get();
+    return rows.map((r) => r.read<String>('path')).toSet();
+  }
+
+  Future<void> removeSongsByPath(String path) async {
+    final rows = await customSelect(
+      'SELECT id FROM songs WHERE file_path = ?',
+      variables: [Variable.withString(path)],
+    ).get();
+    await removeSongs(rows.map((r) => r.read<int>('id')).toList());
+  }
+
+  // ------------------------------------------------------------- utilities --
+
+  Future<int> songCount() async {
+    final row = await customSelect('SELECT COUNT(*) AS c FROM songs').getSingle();
+    return row.read<int>('c');
+  }
+
+  Future<void> clearSongs() => customStatement('DELETE FROM songs');
+
+  Future<void> execStats(String sql, [List<Variable<Object>> variables = const []]) =>
+      customSelect(sql, variables: variables).get();
+}
+
+/// Everything needed to insert or update a scanned file.
+class SongDraft {
+  const SongDraft({
+    required this.path,
+    required this.title,
+    this.artist,
+    this.albumArtist,
+    this.album,
+    this.genre,
+    this.year,
+    this.trackNumber,
+    this.discNumber,
+    this.duration,
+    this.sizeBytes,
+    this.bitrate,
+    this.sampleRate,
+    this.channels,
+    this.format,
+    this.artworkPath,
+    this.replayGainTrack,
+    this.replayGainAlbum,
+  });
+
+  final String path;
+  final String title;
+  final String? artist;
+  final String? albumArtist;
+  final String? album;
+  final String? genre;
+  final int? year;
+  final int? trackNumber;
+  final int? discNumber;
+  final Duration? duration;
+  final int? sizeBytes;
+  final int? bitrate;
+  final int? sampleRate;
+  final int? channels;
+  final String? format;
+  final String? artworkPath;
+  final double? replayGainTrack;
+  final double? replayGainAlbum;
+}
+
+class PinnedItem {
+  const PinnedItem({required this.id, required this.type, required this.itemId});
+  final int id;
+  final String type;
+  final String itemId;
+}
+
+class ListeningEvent {
+  const ListeningEvent({
+    required this.songId,
+    required this.playedAt,
+    required this.listened,
+    required this.completed,
+  });
+  final int songId;
+  final DateTime playedAt;
+  final Duration listened;
+  final bool completed;
+}
+
+/// Maps a raw `songs` row onto the shared [Song] model.
+Song songFromRow(QueryRow row) {
+  final ms = row.read<int?>('duration_ms') ?? 0;
+  return Song(
+    id: row.read<int>('id'),
+    path: row.read<String>('file_path'),
+    title: row.read<String>('title'),
+    artist: _blankToNull(row.read<String?>('artist')),
+    albumArtist: _blankToNull(row.read<String?>('album_artist')),
+    album: _blankToNull(row.read<String?>('album')),
+    genre: _blankToNull(row.read<String?>('genre')),
+    year: _zeroToNull(row.read<int?>('year')),
+    trackNumber: _zeroToNull(row.read<int?>('track_number')),
+    discNumber: _zeroToNull(row.read<int?>('disc_number')),
+    duration: Duration(milliseconds: ms),
+    sizeBytes: _zeroToNull(row.read<int?>('size_bytes')),
+    bitrate: _zeroToNull(row.read<int?>('bitrate')),
+    sampleRate: _zeroToNull(row.read<int?>('sample_rate')),
+    channels: _zeroToNull(row.read<int?>('channels')),
+    format: _blankToNull(row.read<String?>('format')),
+    artworkPath: _blankToNull(row.read<String?>('artwork_path')),
+    replayGainTrack: _zeroToNullDouble(row.read<double?>('replay_gain_track')),
+    replayGainAlbum: _zeroToNullDouble(row.read<double?>('replay_gain_album')),
+    isFavorite: (row.read<int?>('is_favorite') ?? 0) == 1,
+    playCount: row.read<int?>('play_count') ?? 0,
+    skipCount: row.read<int?>('skip_count') ?? 0,
+    lastPlayed: _millisToDate(row.read<int?>('last_played')),
+    dateAdded: _millisToDate(row.read<int?>('date_added')),
+  );
+}
+
+Playlist playlistFromRow(QueryRow row) => Playlist(
+      id: row.read<int>('id'),
+      name: row.read<String>('name'),
+      description: _blankToNull(row.read<String?>('description')),
+      isSmart: (row.read<int?>('is_smart') ?? 0) == 1,
+      isFavorite: (row.read<int?>('is_favorite') ?? 0) == 1,
+      songCount: row.read<int?>('song_count') ?? 0,
+      updatedAt: _millisToDate(row.read<int?>('updated_at')),
+    );
+
+String? _blankToNull(String? value) =>
+    value == null || value.trim().isEmpty ? null : value.trim();
+
+int? _zeroToNull(int? value) => value == null || value == 0 ? null : value;
+
+double? _zeroToNullDouble(double? value) =>
+    value == null || value == 0 ? null : value;
+
+DateTime? _millisToDate(int? millis) => millis == null || millis == 0
+    ? null
+    : DateTime.fromMillisecondsSinceEpoch(millis);

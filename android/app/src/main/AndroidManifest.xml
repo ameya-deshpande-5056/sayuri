@@ -1,0 +1,240 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Required for online lyrics, metadata, artwork lookup and Cast discovery. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- Cast/Wi-Fi discovery on Android 13+ (neverForLocation so the user sees the
+         real reason: casting to speakers/TVs on the local network). -->
+    <uses-permission
+        android:name="android.permission.NEARBY_WIFI_DEVICES"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+
+    <!-- Media access -->
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+
+    <!-- Android 13+ notifications for the media player. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Foreground service + wake lock for playback. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- Boot receiver so scheduled backups can resume after a reboot (G19). -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <application
+        android:label="Sayuri"
+        android:name="${applicationName}"
+        android:icon="@mipmap/ic_launcher">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:theme="@style/LaunchTheme"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:hardwareAccelerated="true"
+            android:windowSoftInputMode="adjustResize">
+            <meta-data
+              android:name="io.flutter.embedding.android.NormalTheme"
+              android:resource="@style/NormalTheme"
+              />
+            <meta-data
+              android:name="io.flutter.embedding.android.EnableImpeller"
+              android:value="true" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MUSIC_PLAYER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <!-- APP_MUSIC category so the system media picker treats Sayuri as a music app (G29). -->
+            <intent-filter>
+                <action android:name="android.intent.action.MUSIC_PLAYER" />
+                <category android:name="android.intent.category.APP_MUSIC" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="file" android:mimeType="audio/*" />
+                <data android:scheme="content" android:mimeType="audio/*" />
+                <data android:scheme="file" android:mimeType="application/ogg" />
+                <data android:scheme="content" android:mimeType="application/ogg" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.sayuri.SEARCH" />
+                <action android:name="com.sayuri.SHUFFLE" />
+                <action android:name="com.sayuri.FAVORITES" />
+                <action android:name="com.sayuri.MOST_PLAYED" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity>
+        <service
+            android:name=".PlaybackService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+        <!-- Boot receiver so scheduled backups resume after a reboot (G19). -->
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".SayuriWidgetProvider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.sayuri.widget.PLAY" />
+                <action android:name="com.sayuri.widget.PAUSE" />
+                <action android:name="com.sayuri.widget.TOGGLE" />
+                <action android:name="com.sayuri.widget.NEXT" />
+                <action android:name="com.sayuri.widget.PREVIOUS" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/sayuri_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.WidgetTextProvider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.sayuri.widget.PLAY_TEXT" />
+                <action android:name="com.sayuri.widget.PAUSE_TEXT" />
+                <action android:name="com.sayuri.widget.TOGGLE_TEXT" />
+                <action android:name="com.sayuri.widget.NEXT_TEXT" />
+                <action android:name="com.sayuri.widget.PREVIOUS_TEXT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/sayuri_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.WidgetMd2Provider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.sayuri.widget.PLAY_MD2" />
+                <action android:name="com.sayuri.widget.PAUSE_MD2" />
+                <action android:name="com.sayuri.widget.TOGGLE_MD2" />
+                <action android:name="com.sayuri.widget.NEXT_MD2" />
+                <action android:name="com.sayuri.widget.PREVIOUS_MD2" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/sayuri_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.WidgetMd3Provider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.sayuri.widget.PLAY_MD3" />
+                <action android:name="com.sayuri.widget.PAUSE_MD3" />
+                <action android:name="com.sayuri.widget.TOGGLE_MD3" />
+                <action android:name="com.sayuri.widget.NEXT_MD3" />
+                <action android:name="com.sayuri.widget.PREVIOUS_MD3" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/sayuri_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.WidgetMd4Provider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.sayuri.widget.PLAY_MD4" />
+                <action android:name="com.sayuri.widget.PAUSE_MD4" />
+                <action android:name="com.sayuri.widget.TOGGLE_MD4" />
+                <action android:name="com.sayuri.widget.NEXT_MD4" />
+                <action android:name="com.sayuri.widget.PREVIOUS_MD4" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/sayuri_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.WidgetMd5Provider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.sayuri.widget.PLAY_MD5" />
+                <action android:name="com.sayuri.widget.PAUSE_MD5" />
+                <action android:name="com.sayuri.widget.TOGGLE_MD5" />
+                <action android:name="com.sayuri.widget.NEXT_MD5" />
+                <action android:name="com.sayuri.widget.PREVIOUS_MD5" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/sayuri_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.WidgetCardColoredProvider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.sayuri.widget.PLAY_CARD_COLORED" />
+                <action android:name="com.sayuri.widget.PAUSE_CARD_COLORED" />
+                <action android:name="com.sayuri.widget.TOGGLE_CARD_COLORED" />
+                <action android:name="com.sayuri.widget.NEXT_CARD_COLORED" />
+                <action android:name="com.sayuri.widget.PREVIOUS_CARD_COLORED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/sayuri_widget_info" />
+        </receiver>
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+        <meta-data
+            android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
+            android:value="com.felnanuke.google_cast.GoogleCastOptionsProvider" />
+        <service
+            android:name="com.google.android.gms.cast.framework.media.MediaNotificationService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+        <meta-data
+            android:name="flutterEmbedding"
+            android:value="2" />
+    </application>
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.PROCESS_TEXT"/>
+            <data android:mimeType="text/plain"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="content" android:mimeType="audio/*" />
+        </intent>
+    </queries>
+</manifest>

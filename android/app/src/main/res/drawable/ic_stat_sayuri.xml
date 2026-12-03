@@ -1,0 +1,19 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+    <!-- The Sayuri flower, monochrome for the notification shade. -->
+    <path android:fillColor="#FFFFFFFF" android:pathData="M520,470 C492,408 486,318 510,246 C520,214 536,190 548,168 C572,214 594,276 588,342 C582,404 554,442 520,470Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M520,470 C470,448 410,392 378,322 C368,298 360,268 352,238 C396,246 446,270 486,318 C514,352 526,420 520,470Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M520,470 C556,430 612,404 648,360 C676,326 696,292 712,262 C672,262 618,276 580,318 C548,352 530,414 520,470Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M520,470 C470,430 392,420 330,448 C300,462 274,490 262,520 C318,528 396,520 452,508 C490,498 512,486 520,470Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M520,470 C584,446 668,448 722,478 C748,494 768,512 778,532 C716,534 636,524 580,508 C546,498 528,486 520,470Z" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="16"
+        android:strokeLineCap="round"
+        android:pathData="M522,478 C494,570 572,650 546,742 C528,806 470,846 436,816 C412,794 430,758 462,766 C478,772 482,792 474,804" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M552,730 C600,690 668,696 716,652 C724,646 730,640 736,634 C730,690 690,742 628,756 C596,762 570,752 552,730Z" />
+</vector>

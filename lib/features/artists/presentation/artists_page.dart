@@ -1,0 +1,151 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../core/models/models.dart';
+import '../../../core/settings/settings_controller.dart';
+import '../../../core/widgets/common.dart';
+import '../../library/data/library_providers.dart';
+
+/// A grid of artists with circular artwork.
+class ArtistsPage extends ConsumerWidget {
+  const ArtistsPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final artists = ref.watch(allArtistsProvider);
+    final settings = ref.watch(settingsProvider);
+    final columns = settings.gridCount.clamp(2, 5);
+
+    return ScrollAware(
+      child: artists.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (error, _) => EmptyState(
+          icon: Icons.error_outline_rounded,
+          title: 'Could not read artists',
+          message: '$error',
+        ),
+        data: (list) {
+          if (list.isEmpty) {
+            return const EmptyState(
+              icon: Icons.person_outline_rounded,
+              title: 'No artists yet',
+              message: 'Artists appear here once your library is tagged.',
+            );
+          }
+          return CustomScrollView(
+            slivers: [
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Artists',
+                              style: Theme.of(context).textTheme.headlineMedium,
+                            ),
+                            Text(
+                              '${list.length} artists',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                      PopupMenuButton<CollectionSort>(
+                        tooltip: 'Sort',
+                        initialValue: ref.watch(artistSortProvider),
+                        onSelected: (value) =>
+                            ref.read(artistSortProvider.notifier).state = value,
+                        itemBuilder: (_) => [
+                          for (final value in CollectionSort.values)
+                            PopupMenuItem(value: value, child: Text(value.label)),
+                        ],
+                        icon: const Icon(Icons.sort_rounded),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                sliver: SliverGrid.builder(
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: columns,
+                    mainAxisSpacing: 14,
+                    crossAxisSpacing: 12,
+                    childAspectRatio: 0.78,
+                  ),
+                  itemCount: list.length,
+                  itemBuilder: (context, index) {
+                    final artist = list[index];
+                    return _ArtistTile(artist: artist);
+                  },
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _ArtistTile extends StatelessWidget {
+  const _ArtistTile({required this.artist});
+
+  final Artist artist;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: () => context.push(
+        '/artist?name=${Uri.encodeQueryComponent(artist.name)}',
+      ),
+      child: Column(
+        children: [
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final size = constraints.maxWidth;
+                return ClipOval(
+                  child: SizedBox(
+                    width: size,
+                    height: size,
+                    child: AlbumArtwork(
+                      path: artist.artworkPath,
+                      label: artist.name,
+                      size: size,
+                      icon: Icons.person_rounded,
+                      borderRadius: size / 2,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            artist.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          Text(
+            '${artist.songCount} songs',
+            maxLines: 1,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+          ),
+        ],
+      ),
+    );
+  }
+}

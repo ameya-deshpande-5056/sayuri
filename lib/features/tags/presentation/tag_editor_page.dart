@@ -1,0 +1,592 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
+
+import '../../../core/models/models.dart';
+import '../../../core/settings/settings_controller.dart';
+import '../../../core/widgets/common.dart';
+import '../../library/data/library_providers.dart';
+import '../../player/data/player_controller.dart';
+import '../data/metadata_providers.dart';
+import '../data/tag_io.dart';
+
+final metadataCandidatesProvider =
+    FutureProvider.family<List<MetadataCandidate>, int>((ref, songId) async {
+  final songs = await ref.watch(allSongsProvider.future);
+  Song? song;
+  for (final candidate in songs) {
+    if (candidate.id == songId) {
+      song = candidate;
+      break;
+    }
+  }
+  if (song == null) return const [];
+  return ref.watch(metadataServiceProvider).search(song);
+});
+
+/// Reads and writes embedded tags and cover art for one or more songs.
+class TagEditorPage extends ConsumerStatefulWidget {
+  const TagEditorPage({
+    super.key,
+    required this.songId,
+    this.songIds = const [],
+  });
+
+  final int songId;
+  final List<int> songIds;
+
+  @override
+  ConsumerState<TagEditorPage> createState() => _TagEditorPageState();
+}
+
+class _TagEditorPageState extends ConsumerState<TagEditorPage> {
+  final _title = TextEditingController();
+  final _artist = TextEditingController();
+  final _albumArtist = TextEditingController();
+  final _album = TextEditingController();
+  final _genre = TextEditingController();
+  final _year = TextEditingController();
+  final _track = TextEditingController();
+  final _disc = TextEditingController();
+  Uint8List? _artwork;
+  String? _artworkMime;
+  String? _lyrics;
+  bool _loaded = false;
+  bool _saving = false;
+  String? _status;
+
+  @override
+  void dispose() {
+    for (final controller in [
+      _title,
+      _artist,
+      _albumArtist,
+      _album,
+      _genre,
+      _year,
+      _track,
+      _disc,
+    ]) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  List<int> get _effectiveIds => widget.songIds.isNotEmpty
+      ? widget.songIds
+      : (widget.songId >= 0 ? [widget.songId] : const []);
+
+  bool get _isBatch => _effectiveIds.length > 1;
+
+  List<Song> _selectedSongs(List<Song> all) {
+    final ids = _effectiveIds.toSet();
+    return [for (final s in all) if (ids.contains(s.id)) s];
+  }
+
+  void _loadFromTags(AudioTags tags, Song song) {
+    _title.text = tags.title ?? song.title;
+    _artist.text = tags.artist ?? song.artist ?? '';
+    _albumArtist.text = tags.albumArtist ?? song.albumArtist ?? '';
+    _album.text = tags.album ?? song.album ?? '';
+    _genre.text = tags.genre ?? song.genre ?? '';
+    _year.text = tags.year?.toString() ?? song.year?.toString() ?? '';
+    _track.text = tags.trackNumber?.toString() ?? song.trackNumber?.toString() ?? '';
+    _disc.text = tags.discNumber?.toString() ?? song.discNumber?.toString() ?? '';
+    _artwork = tags.artwork;
+    _artworkMime = tags.artworkMime;
+    _lyrics = tags.lyrics;
+  }
+
+  void _loadBatch(List<Song> selected) {
+    String? common(String? Function(Song) pick) {
+      final values = selected.map((s) => pick(s)?.trim() ?? '').toSet();
+      return values.length == 1 && values.first.isNotEmpty ? values.first : null;
+    }
+
+    _artist.text = common((s) => s.artist) ?? '';
+    _albumArtist.text = common((s) => s.albumArtist) ?? '';
+    _album.text = common((s) => s.album) ?? '';
+    _genre.text = common((s) => s.genre) ?? '';
+    _year.text = common((s) => s.year?.toString()) ?? '';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final songs = ref.watch(allSongsProvider);
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_isBatch ? 'Edit tags (${_effectiveIds.length})' : 'Edit tags'),
+        actions: [
+          if (!_isBatch)
+            IconButton(
+              tooltip: 'Find metadata online',
+              onPressed: () => _showCandidates(context, songs.valueOrNull ?? const []),
+              icon: const Icon(Icons.travel_explore_rounded),
+            ),
+          IconButton(
+            tooltip: 'Save tags',
+            onPressed: _saving
+                ? null
+                : () => _save(context, songs.valueOrNull ?? const []),
+            icon: _saving
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.save_rounded),
+          ),
+        ],
+      ),
+      body: songs.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (error, _) => EmptyState(
+          icon: Icons.error_outline_rounded,
+          title: 'Could not open this song',
+          message: '$error',
+        ),
+        data: (list) {
+          final selected = _selectedSongs(list);
+          if (selected.isEmpty) {
+            return const EmptyState(
+              icon: Icons.music_off_rounded,
+              title: 'Song not found',
+              message: 'It may have been removed since the last scan.',
+            );
+          }
+          final song = selected.first;
+          if (!_loaded) {
+            _loaded = true;
+            if (_isBatch) {
+              _loadBatch(selected);
+            } else {
+              try {
+                _loadFromTags(TagIO.read(File(song.path)), song);
+              } catch (_) {
+                _loadFromTags(const AudioTags(), song);
+              }
+            }
+          }
+          final scheme = Theme.of(context).colorScheme;
+          final settings = ref.watch(settingsProvider);
+          final delimiters = TagDelimiters(
+            artists: settings.delimiters.artists,
+            genres: settings.delimiters.genres,
+          );
+          final artists = splitArtists(_artist.text, delimiters: delimiters);
+          final genres = splitGenres(_genre.text, delimiters: delimiters);
+          return ListView(
+            padding: const EdgeInsets.only(bottom: 32),
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+                child: Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(14),
+                      child: SizedBox(
+                        width: 84,
+                        height: 84,
+                        child: _artwork != null
+                            ? Image.memory(
+                                _artwork!,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => AlbumArtwork(
+                                  path: song.artworkPath,
+                                  label: song.displayAlbum,
+                                  size: 84,
+                                ),
+                              )
+                            : AlbumArtwork(
+                                path: song.artworkPath,
+                                label: song.displayAlbum,
+                                size: 84,
+                              ),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            File(song.path).path.split('/').last,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${song.format?.toUpperCase() ?? 'audio'} · '
+                            '${song.bitrate == null ? 'unknown bitrate' : '${song.bitrate} kbps'}',
+                            style: Theme.of(context).textTheme.labelSmall,
+                          ),
+                          const SizedBox(height: 8),
+                          OutlinedButton.icon(
+                            onPressed: () =>
+                                _showCandidates(context, list),
+                            icon: const Icon(Icons.travel_explore_rounded, size: 18),
+                            label: const Text('Find artwork & metadata'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (_status != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Card(
+                    color: scheme.tertiaryContainer,
+                    child: ListTile(
+                      leading: Icon(Icons.info_outline_rounded,
+                          color: scheme.onTertiaryContainer),
+                      title: Text(
+                        _status!,
+                        style: TextStyle(color: scheme.onTertiaryContainer),
+                      ),
+                    ),
+                  ),
+                ),
+              if (!_isBatch) _Field(controller: _title, label: 'Title'),
+              _Field(controller: _artist, label: 'Artist'),
+              if (artists.length > 1)
+                _SplitPreview(
+                  label: 'Artists after splitting',
+                  values: artists,
+                ),
+              _Field(controller: _albumArtist, label: 'Album artist'),
+              _Field(controller: _album, label: 'Album'),
+              _Field(controller: _genre, label: 'Genre'),
+              if (genres.length > 1)
+                _SplitPreview(
+                  label: 'Genres after splitting',
+                  values: genres,
+                ),
+              Row(
+                children: [
+                  Expanded(child: _Field(controller: _year, label: 'Year', number: true)),
+                  if (!_isBatch) ...[
+                    Expanded(child: _Field(controller: _track, label: 'Track', number: true)),
+                    Expanded(child: _Field(controller: _disc, label: 'Disc', number: true)),
+                  ],
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                child: Text(
+                  'Sayuri writes ID3v2.4 (MP3), FLAC, Ogg/Opus and M4A/MP4 tags; '
+                  'other containers are read but not written yet, so their '
+                  'files stay untouched.',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _save(BuildContext context, List<Song> songs) async {
+    final selected = _selectedSongs(songs);
+    if (selected.isEmpty) return;
+    setState(() {
+      _saving = true;
+      _status = null;
+    });
+    if (_isBatch) {
+      await _saveBatch(context, selected);
+      return;
+    }
+    final song = selected.first;
+    final tags = AudioTags(
+      title: _title.text.trim(),
+      artist: _artist.text.trim(),
+      albumArtist: _albumArtist.text.trim(),
+      album: _album.text.trim(),
+      genre: _genre.text.trim(),
+      year: int.tryParse(_year.text.trim()),
+      trackNumber: int.tryParse(_track.text.trim()),
+      discNumber: int.tryParse(_disc.text.trim()),
+      replayGainTrack: song.replayGainTrack,
+      replayGainAlbum: song.replayGainAlbum,
+      lyrics: _lyrics,
+    );
+    try {
+      TagIO.write(
+        File(song.path),
+        tags,
+        artwork: _artwork,
+        artworkMime: _artworkMime,
+      );
+      await ref.read(databaseProvider).updateTags(
+            song.id,
+            title: tags.title ?? song.title,
+            artist: tags.artist ?? '',
+            album: tags.album ?? '',
+            albumArtist: tags.albumArtist ?? '',
+            genre: tags.genre ?? '',
+            year: tags.year,
+            trackNumber: tags.trackNumber,
+            discNumber: tags.discNumber,
+            replayGainTrack: tags.replayGainTrack,
+            replayGainAlbum: tags.replayGainAlbum,
+          );
+      if (!context.mounted) return;
+      ref.read(libraryRevisionProvider.notifier).state++;
+      setState(() => _status = 'Tags written to disk');
+    } on TagWriteException catch (error) {
+      setState(() => _status = error.message);
+    } catch (error) {
+      setState(() => _status = 'Could not write tags: $error');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _saveBatch(BuildContext context, List<Song> selected) async {
+    final artist = _artist.text.trim();
+    final albumArtist = _albumArtist.text.trim();
+    final album = _album.text.trim();
+    final genre = _genre.text.trim();
+    final year = int.tryParse(_year.text.trim());
+    var updated = 0;
+    String? lastError;
+    try {
+      for (final song in selected) {
+        try {
+          final existing = TagIO.read(File(song.path));
+          final merged = existing.copyWith(
+            artist: artist.isNotEmpty ? artist : existing.artist,
+            albumArtist:
+                albumArtist.isNotEmpty ? albumArtist : existing.albumArtist,
+            album: album.isNotEmpty ? album : existing.album,
+            genre: genre.isNotEmpty ? genre : existing.genre,
+            year: year ?? existing.year,
+          );
+          TagIO.write(
+            File(song.path),
+            merged,
+            artwork: _artwork ?? existing.artwork,
+            artworkMime: _artwork != null ? _artworkMime : existing.artworkMime,
+          );
+          await ref.read(databaseProvider).updateTags(
+                song.id,
+                title: song.title,
+                artist: merged.artist ?? '',
+                album: merged.album ?? '',
+                albumArtist: merged.albumArtist ?? '',
+                genre: merged.genre ?? '',
+                year: merged.year,
+                trackNumber: song.trackNumber,
+                discNumber: song.discNumber,
+                replayGainTrack: song.replayGainTrack,
+                replayGainAlbum: song.replayGainAlbum,
+              );
+          updated++;
+        } catch (error) {
+          lastError = '$error';
+        }
+      }
+      if (!context.mounted) return;
+      ref.read(libraryRevisionProvider.notifier).state++;
+      setState(() {
+        _status = lastError == null
+            ? 'Updated tags for $updated songs'
+            : 'Updated $updated/${selected.length} songs ($lastError)';
+      });
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _showCandidates(BuildContext context, List<Song> songs) async {
+    Song? found;
+    for (final candidate in songs) {
+      if (candidate.id == widget.songId) found = candidate;
+    }
+    final song = found;
+    if (song == null) return;
+    final candidates = await showModalBottomSheet<List<MetadataCandidate>>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => _CandidateSheet(songId: song.id),
+    );
+    if (candidates == null || candidates.isEmpty) return;
+    final chosen = candidates.first;
+    setState(() {
+      if (chosen.title.isNotEmpty) _title.text = chosen.title;
+      if (chosen.artist.isNotEmpty) _artist.text = chosen.artist;
+      final album = chosen.album;
+      if (album != null && album.isNotEmpty) _album.text = album;
+      final albumArtist = chosen.albumArtist;
+      if (albumArtist != null && albumArtist.isNotEmpty) {
+        _albumArtist.text = albumArtist;
+      }
+      if (chosen.year != null) _year.text = '${chosen.year}';
+      if (chosen.trackNumber != null) _track.text = '${chosen.trackNumber}';
+      _status = 'Filled from ${chosen.source}. Save to write the file.';
+    });
+    var url = chosen.artworkUrl;
+    final mbid = chosen.musicBrainzId;
+    if ((url == null || url.isEmpty) && mbid != null && mbid.isNotEmpty) {
+      url = coverArtUrl(mbid);
+    }
+    if (url == null || !mounted) return;
+    final imageUrl = url;
+    try {
+      final response = await http.get(Uri.parse(imageUrl));
+      if (response.statusCode == 200) {
+        setState(() {
+          _artwork = response.bodyBytes;
+          _artworkMime = imageUrl.contains('.png') ? 'image/png' : 'image/jpeg';
+        });
+      }
+    } catch (_) {
+      // Artwork download is best effort.
+    }
+  }
+}
+
+class _Field extends StatelessWidget {
+  const _Field({
+    required this.controller,
+    required this.label,
+    this.number = false,
+  });
+
+  final TextEditingController controller;
+  final String label;
+  final bool number;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+      child: TextField(
+        controller: controller,
+        keyboardType: number ? TextInputType.number : TextInputType.text,
+        decoration: InputDecoration(
+          labelText: label,
+          border: const OutlineInputBorder(
+            borderRadius: BorderRadius.all(Radius.circular(14)),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SplitPreview extends StatelessWidget {
+  const _SplitPreview({required this.label, required this.values});
+
+  final String label;
+  final List<String> values;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: Theme.of(context).textTheme.labelSmall,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final value in values)
+                  Chip(
+                    label: Text(value),
+                    visualDensity: VisualDensity.compact,
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CandidateSheet extends ConsumerWidget {
+  const _CandidateSheet({required this.songId});
+
+  final int songId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final candidates = ref.watch(metadataCandidatesProvider(songId));
+    return DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.7,
+      minChildSize: 0.4,
+      builder: (context, scrollController) {
+        return SafeArea(
+          child: ListView(
+            controller: scrollController,
+            children: [
+              const SectionHeader(
+                title: 'Online metadata',
+                subtitle: 'Choose a match, then save the file',
+              ),
+              candidates.when(
+                loading: () => const Padding(
+                  padding: EdgeInsets.all(32),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+                error: (error, _) => EmptyState(
+                  compact: true,
+                  icon: Icons.error_outline_rounded,
+                  title: 'Lookup failed',
+                  message: '$error',
+                ),
+                data: (list) => list.isEmpty
+                    ? const EmptyState(
+                        compact: true,
+                        icon: Icons.search_off_rounded,
+                        title: 'No matches found',
+                        message: 'Check the provider list in Settings → Tags.',
+                      )
+                    : Column(
+                        children: [
+                          for (final candidate in list)
+                            ListTile(
+                              leading: const Icon(Icons.cloud_done_rounded),
+                              title: Text(candidate.title, maxLines: 1),
+                              subtitle: Text(
+                                '${candidate.artist}\n'
+                                '${candidate.album ?? 'Unknown album'}'
+                                '${candidate.year == null ? '' : ' · ${candidate.year}'}'
+                                ' · ${candidate.source}',
+                              ),
+                              isThreeLine: true,
+                              onTap: () => Navigator.pop(
+                                context,
+                                <MetadataCandidate>[candidate],
+                              ),
+                            ),
+                        ],
+                      ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+

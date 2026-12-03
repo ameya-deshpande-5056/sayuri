@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Sayuri
+Comment=A clean-room music player for your own library
+Exec=sayuri
+Icon=sayuri
+Terminal=false
+Type=Application
+Categories=AudioVideo;Audio;Player;
+Keywords=music;player;audio;
+StartupWMClass=sayuri

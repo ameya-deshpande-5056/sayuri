@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Sayuri</string>
+    <string name="shortcut_search">Search</string>
+    <string name="shortcut_search_long">Search your library</string>
+    <string name="shortcut_shuffle">Shuffle</string>
+    <string name="shortcut_shuffle_long">Shuffle the whole library</string>
+    <string name="shortcut_favorites">Favourites</string>
+    <string name="shortcut_favorites_long">Play your favourites</string>
+    <string name="shortcut_most_played">Most played</string>
+    <string name="shortcut_most_played_long">Play your most played tracks</string>
+    <string name="widget_idle">Nothing playing</string>
+    <string name="widget_description">Now playing controls</string>
+    <string name="widget_play">Play</string>
+    <string name="widget_previous">Previous</string>
+    <string name="widget_next">Next</string>
+</resources>

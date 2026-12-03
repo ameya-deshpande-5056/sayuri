@@ -1,0 +1,740 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../core/database/sayuri_database.dart';
+import '../../../core/models/models.dart';
+import '../../../core/settings/app_settings.dart';
+import '../../../core/settings/settings_controller.dart';
+import '../../../core/widgets/common.dart';
+import '../../library/data/library_providers.dart';
+import '../../player/data/player_controller.dart';
+import '../../player/data/queue.dart';
+import '../data/recommendations.dart';
+
+/// Every play event, used to build the recommendation feed.
+final homeEventsProvider = FutureProvider<List<ListeningEvent>>((ref) async {
+  ref.watch(libraryRevisionProvider);
+  ref.watch(playHistoryRevisionProvider);
+  return ref.watch(databaseProvider).eventsSince(
+        DateTime.fromMillisecondsSinceEpoch(0),
+      );
+});
+
+final homeRowsProvider = FutureProvider<List<HomeRow>>((ref) async {
+  final songs = await ref.watch(allSongsProvider.future);
+  final events = await ref.watch(homeEventsProvider.future);
+  final settings = ref.watch(settingsProvider);
+  final engine = RecommendationEngine(
+    songs: songs,
+    events: events,
+    now: DateTime.now(),
+  );
+  return engine.buildRows(settings.homeRows);
+});
+
+final homeEngineProvider = FutureProvider<RecommendationEngine>((ref) async {
+  final songs = await ref.watch(allSongsProvider.future);
+  final events = await ref.watch(homeEventsProvider.future);
+  return RecommendationEngine(songs: songs, events: events, now: DateTime.now());
+});
+
+/// The home feed: shortcuts, daily mixes and configurable recommendation rows.
+class HomePage extends ConsumerWidget {
+  const HomePage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final rows = ref.watch(homeRowsProvider);
+    final songs = ref.watch(allSongsProvider);
+    final pinned = ref.watch(pinnedItemsProvider);
+
+    return RefreshIndicator(
+      onRefresh: () async {
+        ref.invalidate(homeEventsProvider);
+        await ref.read(scanControllerProvider.notifier).scanAll();
+      },
+      child: ScrollAware(
+        child: CustomScrollView(
+          slivers: [
+            const SliverToBoxAdapter(child: _Greeting()),
+            if (songs.valueOrNull?.isEmpty ?? false)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: EmptyState(
+                  icon: Icons.library_music_outlined,
+                  title: 'Your library is empty',
+                  message:
+                      'Point Sayuri at a folder of music and it will read tags, '
+                      'covers and play counts on this device.',
+                  action: FilledButton.icon(
+                    onPressed: () =>
+                        ref.read(scanControllerProvider.notifier).scanAll(),
+                    icon: const Icon(Icons.search_rounded),
+                    label: const Text('Scan for music'),
+                  ),
+                ),
+              )
+            else ...[
+              const SliverToBoxAdapter(child: _ShortcutRow()),
+              ...rows.when(
+                data: (list) => [
+                  for (final row in list)
+                    SliverToBoxAdapter(child: _HomeRowSection(row: row)),
+                ],
+                loading: () => [
+                  const SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.all(40),
+                      child: Center(child: CircularProgressIndicator()),
+                    ),
+                  ),
+                ],
+                error: (error, _) => [
+                  SliverToBoxAdapter(
+                    child: EmptyState(
+                      icon: Icons.error_outline_rounded,
+                      title: 'Could not build your feed',
+                      message: '$error',
+                    ),
+                  ),
+                ],
+              ),
+              pinned.maybeWhen(
+                data: (items) => items.isEmpty
+                    ? const SliverToBoxAdapter(child: SizedBox.shrink())
+                    : SliverToBoxAdapter(child: _PinnedRow(items: items)),
+                orElse: () => const SliverToBoxAdapter(child: SizedBox.shrink()),
+              ),
+              const SliverToBoxAdapter(child: SizedBox(height: 24)),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Greeting extends StatelessWidget {
+  const _Greeting();
+
+  @override
+  Widget build(BuildContext context) {
+    final hour = DateTime.now().hour;
+    final greeting = hour < 12
+        ? 'Good morning'
+        : hour < 18
+            ? 'Good afternoon'
+            : 'Good evening';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            greeting,
+            style: Theme.of(context).textTheme.displaySmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -1.2,
+                ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Fresh from your own library',
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ShortcutRow extends ConsumerWidget {
+  const _ShortcutRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final player = ref.read(playerControllerProvider.notifier);
+    Future<void> shuffleAll() async {
+      final songs = List<Song>.of(await ref.read(allSongsProvider.future))
+        ..shuffle();
+      await player.playQueue(
+        songs,
+        source: PlaybackSource.shuffle,
+        shuffle: ShuffleMode.songs,
+      );
+    }
+
+    Future<void> shuffleFavorites() async {
+      final songs = List<Song>.of(await ref.read(favoritesProvider.future))
+        ..shuffle();
+      if (songs.isEmpty) return;
+      await player.playQueue(
+        songs,
+        source: PlaybackSource.favorites,
+        shuffle: ShuffleMode.songs,
+      );
+    }
+
+    Future<void> mostPlayed() async {
+      final songs = List<Song>.of(await ref.read(allSongsProvider.future))
+        ..sort((a, b) => b.playCount.compareTo(a.playCount));
+      final meaningful = songs.where((s) => s.playCount > 0).toList();
+      if (meaningful.isEmpty) return;
+      await player.playQueue(
+        meaningful,
+        source: const PlaybackSource('Most played'),
+      );
+    }
+
+    return SizedBox(
+      height: 112,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        children: [
+          _Shortcut(
+            icon: Icons.play_arrow_rounded,
+            label: 'Shuffle all',
+            onTap: shuffleAll,
+          ),
+          _Shortcut(
+            icon: Icons.favorite_rounded,
+            label: 'Favourites',
+            onTap: shuffleFavorites,
+          ),
+          _Shortcut(
+            icon: Icons.trending_up_rounded,
+            label: 'Most played',
+            onTap: mostPlayed,
+          ),
+          _Shortcut(
+            icon: Icons.insights_rounded,
+            label: 'Stats',
+            onTap: () async => context.push('/stats'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Shortcut extends StatelessWidget {
+  const _Shortcut({required this.icon, required this.label, required this.onTap});
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(right: 10),
+      child: Material(
+        color: scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: SizedBox(
+            width: 104,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Icon(icon, color: scheme.primary, size: 22),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelLarge,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HomeRowSection extends ConsumerWidget {
+  const _HomeRowSection({required this.row});
+
+  final HomeRow row;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    if (row.kind == HomeRowKind.listeningStats) {
+      return const _StatsCard();
+    }
+    if (row.kind == HomeRowKind.smartPlaylists) {
+      return const _SmartPlaylistsRow();
+    }
+    if (row.kind == HomeRowKind.dailyMixes) {
+      return _DailyMixes(mixes: row.mixes);
+    }
+    if (row.kind == HomeRowKind.folders) {
+      return const _FoldersRow();
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SectionHeader(
+          title: row.kind.label,
+          action: TextButton(
+            onPressed: () async {
+              await ref.read(playerControllerProvider.notifier).playQueue(
+                    List<Song>.of(row.songs)..shuffle(),
+                    source: PlaybackSource(row.kind.label),
+                    shuffle: ShuffleMode.songs,
+                  );
+            },
+            child: const Text('Shuffle'),
+          ),
+        ),
+        SizedBox(
+          height: 188,
+          child: ListView.builder(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: row.songs.length,
+            itemBuilder: (context, index) {
+              final song = row.songs[index];
+              return _SongCard(song: song, context_: row.songs);
+            },
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 6, 20, 8),
+          child: Text(
+            '${row.songs.length} tracks',
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SongCard extends ConsumerWidget {
+  const _SongCard({required this.song, required this.context_});
+
+  final Song song;
+  final List<Song> context_;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(right: 12),
+      child: SizedBox(
+        width: 136,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => ref
+              .read(playerControllerProvider.notifier)
+              .playSong(song, context: context_),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AlbumArtwork(
+                path: song.artworkPath,
+                label: song.displayAlbum,
+                size: 136,
+                borderRadius: 16,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                song.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              Text(
+                song.displayArtist,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DailyMixes extends ConsumerWidget {
+  const _DailyMixes({required this.mixes});
+
+  final List<SmartMix> mixes;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (mixes.isEmpty) return const SizedBox.shrink();
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SectionHeader(
+          title: 'Daily mixes',
+          subtitle: 'Built from what you actually play',
+        ),
+        SizedBox(
+          height: 178,
+          child: ListView.builder(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: mixes.length,
+            itemBuilder: (context, index) {
+              final mix = mixes[index];
+              return Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: SizedBox(
+                  width: 240,
+                  child: Material(
+                    color: scheme.secondaryContainer,
+                    borderRadius: BorderRadius.circular(22),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () async {
+                        await ref
+                            .read(playerControllerProvider.notifier)
+                            .playQueue(
+                              mix.songs,
+                              source: PlaybackSource(mix.title, icon: 'mix'),
+                              shuffle: ShuffleMode.songs,
+                            );
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(Icons.auto_awesome_rounded,
+                                    color: scheme.onSecondaryContainer),
+                                const Spacer(),
+                                Icon(Icons.play_circle_fill_rounded,
+                                    color: scheme.onSecondaryContainer),
+                              ],
+                            ),
+                            const Spacer(),
+                            Text(
+                              mix.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleMedium
+                                  ?.copyWith(
+                                    color: scheme.onSecondaryContainer,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${mix.songs.length} tracks',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(
+                                    color: scheme.onSecondaryContainer
+                                        .withValues(alpha: 0.8),
+                                  ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 8),
+      ],
+    );
+  }
+}
+
+class _StatsCard extends ConsumerWidget {
+  const _StatsCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final events = ref.watch(homeEventsProvider);
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      child: Card(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: () => context.push('/stats'),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.insights_rounded, color: scheme.primary),
+                    const SizedBox(width: 10),
+                    Text(
+                      'Listening stats',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const Spacer(),
+                    const Icon(Icons.chevron_right_rounded),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                events.when(
+                  data: (list) {
+                    final total = list.fold(
+                      Duration.zero,
+                      (sum, event) => sum + event.listened,
+                    );
+                    return Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              CountUpText(
+                                value: total.inMinutes,
+                                suffix: ' min',
+                                style: Theme.of(context).textTheme.headlineSmall,
+                              ),
+                              Text(
+                                'listened on this device',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              CountUpText(
+                                value: list.length,
+                                suffix: ' plays',
+                                style: Theme.of(context).textTheme.headlineSmall,
+                              ),
+                              Text(
+                                'since you started',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                  loading: () => const LinearProgressIndicator(),
+                  error: (error, _) => Text('$error'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SmartPlaylistsRow extends ConsumerWidget {
+  const _SmartPlaylistsRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    const playlists = [
+      SmartPlaylist.favorites,
+      SmartPlaylist.recentlyAdded,
+      SmartPlaylist.mostPlayed,
+      SmartPlaylist.onRepeat,
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SectionHeader(title: 'Smart playlists'),
+        SizedBox(
+          height: 64,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: playlists.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 10),
+            itemBuilder: (context, index) {
+              final playlist = playlists[index];
+              final songs = ref.watch(smartPlaylistSongsProvider(playlist));
+              return ActionChip(
+                avatar: const Icon(Icons.auto_awesome_motion_rounded, size: 18),
+                label: Text(
+                  '${playlist.label}${songs.valueOrNull == null ? '' : ' · ${songs.valueOrNull!.length}'}',
+                ),
+                onPressed: () async {
+                  final list = await ref.read(
+                    smartPlaylistSongsProvider(playlist).future,
+                  );
+                  if (list.isEmpty) return;
+                  await ref.read(playerControllerProvider.notifier).playQueue(
+                        List<Song>.of(list)..shuffle(),
+                        source: PlaybackSource(playlist.label),
+                        shuffle: ShuffleMode.songs,
+                      );
+                },
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PinnedRow extends ConsumerWidget {
+  const _PinnedRow({required this.items});
+
+  final List<PinnedItem> items;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SectionHeader(title: 'Pinned'),
+        SizedBox(
+          height: 56,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: items.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (context, index) {
+              final item = items[index];
+              return ActionChip(
+                avatar: Icon(
+                  item.type == 'album'
+                      ? Icons.album_rounded
+                      : item.type == 'artist'
+                          ? Icons.person_rounded
+                          : Icons.queue_music_rounded,
+                  size: 18,
+                ),
+                label: Text(item.itemId),
+                onPressed: () {
+                  switch (item.type) {
+                    case 'artist':
+                      context.push('/artist?name=${Uri.encodeQueryComponent(item.itemId)}');
+                    default:
+                      context.push(
+                        '/album?name=${Uri.encodeQueryComponent(item.itemId)}'
+                        '&artist=${Uri.encodeQueryComponent(item.itemId)}',
+                      );
+                  }
+                },
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 8),
+      ],
+    );
+  }
+}
+
+/// The premium "folders on home" row: the folders with the most songs.
+class _FoldersRow extends ConsumerWidget {
+  const _FoldersRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final folders = ref.watch(folderTreeProvider).valueOrNull ??
+        const <LibraryFolder>[];
+    final populated = folders
+        .where((folder) => folder.songCount > 0)
+        .toList()
+      ..sort((a, b) => b.songCount.compareTo(a.songCount));
+    if (populated.isEmpty) return const SizedBox.shrink();
+    final shown = populated.take(12).toList();
+    final scheme = Theme.of(context).colorScheme;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SectionHeader(
+          title: 'Folders',
+          action: TextButton(
+            onPressed: () => context.push('/folders'),
+            child: const Text('Browse all'),
+          ),
+        ),
+        SizedBox(
+          height: 120,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: shown.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 10),
+            itemBuilder: (context, index) {
+              final folder = shown[index];
+              return SizedBox(
+                width: 168,
+                child: Card(
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => context.push(
+                      '/folder?path=${Uri.encodeQueryComponent(folder.path)}',
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.folder_rounded,
+                            color: scheme.primary,
+                            size: 26,
+                          ),
+                          const Spacer(),
+                          Text(
+                            folder.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
+                          Text(
+                            '${folder.songCount} songs',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
