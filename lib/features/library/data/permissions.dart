@@ -57,6 +57,14 @@ class PermissionRuntime {
     }
   }
 
+  /// Request both media and notification permissions sequentially.
+  /// Android's permission_handler throws if two requests run concurrently.
+  static Future<void> requestStartupPermissions() async {
+    if (!Platform.isAndroid) return;
+    await requestMedia();
+    await requestNotifications();
+  }
+
   /// Request media permission (READ_MEDIA_AUDIO on Android 13+)
   static Future<bool> requestMedia() async {
     if (!Platform.isAndroid) return true;

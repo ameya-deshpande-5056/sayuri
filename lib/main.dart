@@ -43,8 +43,7 @@ Future<void> main() async {
   if (Platform.isAndroid) {
     final onboarded = preferences.getBool('sayuri.permissions.onboarded') ?? false;
     if (!onboarded) {
-      unawaited(PermissionRuntime.requestMedia());
-      unawaited(PermissionRuntime.requestNotifications());
+      unawaited(PermissionRuntime.requestStartupPermissions());
       await preferences.setBool('sayuri.permissions.onboarded', true);
     }
   }

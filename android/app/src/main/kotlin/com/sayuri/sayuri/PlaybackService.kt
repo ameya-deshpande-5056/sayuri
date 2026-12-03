@@ -15,6 +15,12 @@ import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import androidx.core.app.NotificationCompat
 import androidx.media.MediaBrowserServiceCompat
+import com.sayuri.sayuri.widget.WidgetCardColoredProvider
+import com.sayuri.sayuri.widget.WidgetMd2Provider
+import com.sayuri.sayuri.widget.WidgetMd3Provider
+import com.sayuri.sayuri.widget.WidgetMd4Provider
+import com.sayuri.sayuri.widget.WidgetMd5Provider
+import com.sayuri.sayuri.widget.WidgetTextProvider
 import androidx.media.app.NotificationCompat.MediaStyle
 
 /**
@@ -102,6 +108,12 @@ class PlaybackService : MediaBrowserServiceCompat() {
         }
         latestState = state
         SayuriWidgetProvider.updateAll(this, metadata, state)
+        WidgetCardColoredProvider.updateAll(this, latestMetadata, state)
+        WidgetMd2Provider.updateAll(this, latestMetadata, state)
+        WidgetMd3Provider.updateAll(this, latestMetadata, state)
+        WidgetMd4Provider.updateAll(this, latestMetadata, state)
+        WidgetMd5Provider.updateAll(this, latestMetadata, state)
+        WidgetTextProvider.updateAll(this, latestMetadata, state)
         if (state.state == PlaybackStateCompat.STATE_PLAYING ||
             state.state == PlaybackStateCompat.STATE_PAUSED
         ) {
