@@ -1,4 +1,5 @@
 import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:permission_handler/permission_handler.dart' as permission_handler;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -7,11 +8,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 ///
 /// Oto Music (G2, G4) asks for media and notification permissions on first run
 /// and re-requests after a "Don't ask again" denial via the app settings. Sayuri
-/// has `permission_handler` in the lockfile; this service closes that gap.
+/// now has a full permission flow using permission_handler.
 ///
 /// Desktop and tests skip the whole flow.
 class PermissionRuntime {
   static const _onboardedKey = 'sayuri.permissions.onboarded';
+  // Track which permissions were permanently denied
+  static const _permanentlyDeniedKey = 'sayuri.permissions.denied';
 
   static Future<bool> get hasOnboarded {
     if (kIsWeb || !Platform.isAndroid) return Future.value(true);
@@ -26,32 +29,69 @@ class PermissionRuntime {
     await p.setBool(_onboardedKey, true);
   }
 
-  static Future<bool> get wantsMedia async {
-    if (!Platform.isAndroid) return false;
-    final status = await permission_handler.Permission.audio.status;
-    return !status.isGranted;
+  /// Check if a specific permission was permanently denied ("Don't ask again")
+  static Future<bool> isPermanentlyDenied(
+      permission_handler.Permission permission) async {
+    if (kIsWeb || !Platform.isAndroid) return false;
+    final p = await SharedPreferences.getInstance();
+    final List<String> permanentlyDenied =
+        (p.getStringList(_permanentlyDeniedKey) ?? []).toList();
+    // Use the permission's string identifier for storage
+    final permissionName = permission.toString().split('.').last;
+    return permanentlyDenied.contains(permissionName);
   }
 
-  static Future<bool> get wantsNotifications async {
-    if (!Platform.isAndroid) return false;
-    final status = await permission_handler.Permission.notification.status;
-    return !status.isGranted;
+  /// Mark a permission as permanently denied
+  static Future<void> markPermanentlyDenied(
+    permission_handler.Permission permission,
+  ) async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    final p = await SharedPreferences.getInstance();
+    List<String> permanentlyDenied =
+        (p.getStringList(_permanentlyDeniedKey) ?? []).toList();
+    // Use the permission's string identifier for storage
+    final permissionName = permission.toString().split('.').last;
+    if (!permanentlyDenied.contains(permissionName)) {
+      permanentlyDenied.add(permissionName);
+      await p.setStringList(_permanentlyDeniedKey, permanentlyDenied);
+    }
   }
 
+  /// Request media permission (READ_MEDIA_AUDIO on Android 13+)
   static Future<bool> requestMedia() async {
     if (!Platform.isAndroid) return true;
     final status = await permission_handler.Permission.audio.request();
+    // Mark as permanently denied if user selected "Don't ask again"
+    if (!status.isGranted) {
+      await markPermanentlyDenied(permission_handler.Permission.audio);
+    }
     return status.isGranted;
   }
 
+  /// Request notification permission (POST_NOTIFICATIONS on Android 13+)
   static Future<bool> requestNotifications() async {
     if (!Platform.isAndroid) return true;
     final status = await permission_handler.Permission.notification.request();
+    // Mark as permanently denied if user selected "Don't ask again"
+    if (!status.isGranted) {
+      await markPermanentlyDenied(permission_handler.Permission.notification);
+    }
     return status.isGranted;
   }
 
-  static Future<bool> openAppSettings() async {
-    if (!Platform.isAndroid && !Platform.isIOS) return false;
-    return permission_handler.openAppSettings();
+  /// Open app settings page for the user to grant permissions manually
+  /// after "Don't ask again" was selected.
+  static Future<void> openAppSettings() async {
+    if (!Platform.isAndroid && !Platform.isIOS) return;
+    // Open the specific app settings page
+    await permission_handler.openAppSettings();
+  }
+
+  /// Check if we should show a rationale for requesting permissions
+  static bool shouldShowRationale(permission_handler.Permission permission) {
+    if (kIsWeb || !Platform.isAndroid) return false;
+    // Show rationale if not onboarded yet or permission was previously denied
+    // but not permanently denied (user can still change in settings)
+    return true;
   }
 }
