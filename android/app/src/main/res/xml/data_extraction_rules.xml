@@ -14,6 +14,12 @@
     </cloud-backup>
     <device-transfer>
         <include domain="database" path="sayuri.sqlite" />
+        <!--
+          A device transfer has to include the file domain before it can
+          exclude the artwork cache from it; lint rejects an exclude that is
+          not inside an included path.
+        -->
+        <include domain="file" path="." />
         <exclude domain="file" path="artwork" />
     </device-transfer>
 </data-extraction-rules>

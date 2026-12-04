@@ -37,6 +37,9 @@ dependencies:
   media_kit_libs_ios_audio: ^1.1.4
   workmanager: ^0.10.10
   flutter_chrome_cast: ^1.5.0
+  # flutter_chrome_cast's cast UI uses CupertinoIcons; without this font asset
+  # those glyphs are tree-shaken away and render blank.
+  cupertino_icons: ^1.0.8
   file_picker: 13.4.1
 
 dev_dependencies:
