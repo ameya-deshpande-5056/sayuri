@@ -213,17 +213,19 @@ jobs:
             arch: x86_64
             deb_arch: amd64
             pkg_arch: x86_64
+            flutter_channel: stable
           - runner: ubuntu-24.04-arm
             arch: aarch64
             deb_arch: arm64
             pkg_arch: aarch64
+            flutter_channel: master
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
+          channel: ${{ matrix.flutter_channel }}
           cache: true
       - name: Install build and packaging tools
         run: |
@@ -332,8 +334,10 @@ jobs:
         include:
           - runner: windows-latest
             arch: x64
+            flutter_channel: stable
           - runner: windows-11-arm
             arch: arm64
+            flutter_channel: master
     runs-on: ${{ matrix.runner }}
     # Flutter's Windows arm64 toolchain is newer than x64; a failure there must
     # not block the other platforms' releases.
@@ -343,7 +347,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
-          channel: stable
+          channel: ${{ matrix.flutter_channel }}
           cache: true
       - name: Build
         shell: bash
@@ -395,7 +399,7 @@ jobs:
         include:
           - runner: macos-15-intel
             arch: x64
-          - runner: macos-14
+          - runner: macos-15
             arch: arm64
     runs-on: ${{ matrix.runner }}
     steps:

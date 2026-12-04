@@ -1,3 +1,5 @@
+#define _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
+
 #include "now_playing.h"
 
 #include <flutter/standard_method_codec.h>

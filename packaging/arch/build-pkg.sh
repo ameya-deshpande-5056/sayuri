@@ -11,6 +11,11 @@ version=${2:?version}
 arch=${3:?arch}
 outdir=${4:?output directory}
 
+# Make the output directory absolute so the archive is still written to it after
+# we cd into the staging tree below.
+mkdir -p "$outdir"
+outdir=$(cd "$outdir" && pwd)
+
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 work=$(mktemp -d)

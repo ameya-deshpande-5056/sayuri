@@ -1,6 +1,8 @@
 #ifndef RUNNER_NOW_PLAYING_H_
 #define RUNNER_NOW_PLAYING_H_
 
+#include <windows.h>
+
 #include <flutter/binary_messenger.h>
 #include <flutter/encodable_value.h>
 #include <flutter/method_channel.h>
