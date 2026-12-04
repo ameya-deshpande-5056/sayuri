@@ -23,7 +23,7 @@ and filter written from scratch.
 | Playback | Queue with repeat and shuffle, gapless preparation, true dual-deck crossfade, sleep timer with fade-out and finish-track, speed and pitch, ReplayGain (track/album, preamp), pause on audio duck |
 | Decoding | Universal libmpv engine (bundled on Android and desktop) with automatic fallback to the platform decoder for native-looking files; the engine is selectable in Settings |
 | Equalizer | 10/16/32-band graphic EQ with presets, bass boost, virtualizer, and an AutoEq parametric-profile importer + built-in catalogue |
-| Lyrics | Sidecar `.lrc` files, synced lyric view, alignment and font scaling, live LRCLIB/NetEase/Kugou lookup, in-app lyrics editor |
+| Lyrics | Sidecar `.lrc` files, synced lyric view with word-by-word karaoke highlighting from enhanced LRC, alignment and font scaling, live LRCLIB/NetEase/Kugou lookup, in-app lyrics editor that keeps word timings |
 | Tags | Read and write ID3v2 (MP3), FLAC and Ogg/Opus tags, including artwork; read ID3v1, FLAC, Ogg/Opus and RIFF tags; batch tag editor |
 | Metadata | Artwork/metadata lookup through iTunes, Deezer, MusicBrainz, Cover Art Archive and optional Last.fm; artist pages show a portrait and biography from Last.fm, with keyless iTunes and Wikipedia fallbacks |
 | Statistics | Listening time, plays, top songs/albums/artists, heatmap, busiest day, streaks and averages |
@@ -142,7 +142,7 @@ product goals and acceptance criteria.
 Proven on this host:
 
 - `flutter analyze`: no issues.
-- `flutter test`: the full suite passes (194 tests), including the palette
+- `flutter test`: the full suite passes (204 tests), including the palette
   generator and theme editor, PLS import/export with sparse indices, the
   startup-scan decision, changelog asset loading, local artwork persistence,
   settings search, sharing, and the artist portrait/biography lookup with its

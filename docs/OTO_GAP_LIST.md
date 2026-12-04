@@ -17,13 +17,12 @@ file that implements it; every "open" row says what is missing.
 ## Verdict
 
 Sayuri covers the core player, the premium playback surface and most of Oto's
-library features. Of the 31 rows, **20 are closed**, **1 is partially closed**
-and **10 remain open**. The open rows are shortcut categories (G14),
-localisation (G16), wider tag formats (G17), scoped-storage writes (G18),
-scheduled recommendation jobs (G22), database migrations (G23), the
-external-player task (G24), Android Auto/Cast declarations (G28), the
-media-button receiver (G30) and the editorial letter animation (G31). The
-partial row is word-level lyrics animation (G26).
+library features. Of the 31 rows, **21 are closed** and **10 remain open**; no
+row is partial. The open rows are shortcut categories (G14), localisation
+(G16), wider tag formats (G17), scoped-storage writes (G18), scheduled
+recommendation jobs (G22), database migrations (G23), the external-player task
+(G24), Android Auto/Cast declarations (G28), the media-button receiver (G30)
+and the editorial letter animation (G31).
 
 Status key:
 
@@ -65,7 +64,7 @@ durability.
 | G23 | S4 | Schema v1, no migration history | `SayuriDatabase.schemaVersion` is still `1` with no migration steps or migration test. | **Open** |
 | G24 | S3 | External audio opens in the main task | `/external` is a route inside the single Flutter task (`app_router.dart`); `MainActivity` has `taskAffinity=""` but no separate external-player entry or `excludeFromRecents`. | **Open** |
 | G25 | S3 | Changelog missing (donations/billing deliberate) | `/changelog` reads the bundled `assets/changelog/CHANGELOG.md` (also the release body); `test/changelog_page_test.dart` asserts the page renders the bundled version and bullets, and `changelog_test.dart` covers the parser. Donations/billing remain a monetisation decision and nothing free is gated. | **Closed** for the changelog |
-| G26 | S3 | No lyrics search override or word animation | The lookup override exists: `lyricsQueryOverrideProvider` plus the override dialog in `player_sheet.dart`. Lyrics are still line-level; there is no word-by-word animation model. | **Partial** — override done, word animation open |
+| G26 | S3 | No lyrics search override or word animation | The lookup override exists (`lyricsQueryOverrideProvider` + dialog). Enhanced-LRC `<mm:ss.xx>` word tags are parsed into `LyricWord` timings in `lrc.dart` (including `[offset]` shifting and a `toLrc()` round-trip that keeps the tags), `wordProgress` in `karaoke.dart` turns the play position into a 0–1 highlight, and `KaraokeLine` renders the words filling in with a colour/weight transition used by `LyricsPanel`. Plain and ordinary synced lyrics fall back to the previous line rendering. `test/karaoke_lyrics_test.dart` covers parsing, offset, round-trip, progress maths, the widget's colour progression and the no-word fallback. | **Closed** |
 | G27 | S2 | No OS backup rules or `localeConfig` | Manifest sets `allowBackup`, `dataExtractionRules`, `fullBackupContent` and `localeConfig`; `res/xml/backup_rules.xml`, `data_extraction_rules.xml` and `locales_config.xml` exist and parse. `tool/validate_release_surface.py` checks the attributes resolve to real resources. | **Closed** |
 | G28 | S3 | Android Auto allowlist/car theme missing; Cast reconnection unverified | `automotive_app_desc.xml` only; no allowlist, car theme, `MediaIntentReceiver` or `ReconnectionService`. Oto's `res/xml/a.xml` is Google's signed allowlist and was deliberately **not** copied (clean-room); reconnection needs a real head unit/TV. | **Open** — needs an allowlist decision and hardware |
 | G29 | S3 | `MUSIC_PLAYER` lacks `APP_MUSIC` | Main manifest now has a second intent filter with `android.intent.action.MUSIC_PLAYER` + `android.intent.category.APP_MUSIC`. No shortcut trampoline was added; shortcuts still route through the main activity. | **Closed** for the category |
@@ -74,6 +73,8 @@ durability.
 
 ## What changed in this pass
 
+- **G26** — enhanced-LRC word timings are parsed and rendered as a karaoke
+  highlight, with the editor keeping the word tags when it saves.
 - **G21** — the ARTISTS, TOP ARTISTS, ON REPEAT ARTISTS, TRENDING ARTISTS and
   FORGOTTEN ARTISTS home rows now render real artist cards (they used to show
   song cards or be skipped), with Android, iOS and desktop sharing one widget.

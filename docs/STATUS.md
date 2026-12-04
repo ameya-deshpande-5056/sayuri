@@ -8,7 +8,7 @@ Last verified: 2026-12-04, on the owner's Linux machine
 | Check | Command | Result |
 | --- | --- | --- |
 | Static analysis | `flutter analyze` | 0 issues |
-| Unit/widget tests | `flutter test` | 194 / 194 pass |
+| Unit/widget tests | `flutter test` | 204 / 204 pass |
 | Release surface | `python3 tool/validate_release_surface.py` | 280 checks pass (workflow uploads vs producers, nfpm, Flatpak, desktop/AppStream, Inno, iOS/macOS wiring, Android ids, iOS icon set against `Contents.json`: size, no alpha, no unreferenced files; Android monochrome layers exist in all five densities and `mipmap-anydpi-v26/ic_launcher.xml` references the generated layer) |
 | Workflow lint | `actionlint` 1.7.12 | clean on every workflow |
 | Script lint | `shellcheck -x packaging/*/*.sh` 0.10.0 | clean |
@@ -51,6 +51,7 @@ Last verified: 2026-12-04, on the owner's Linux machine
 | ReplayGain (track/album + preamp), pause on duck, speed/pitch | Implemented | unit tests |
 | Sleep timer (fade-out, finish track) | Implemented | unit tests |
 | Lyrics: synced `.lrc` parser, sidecar store, embedded (`USLT`/`SYLT`, Vorbis `LYRICS`, MP4 `©lyr`), editor | Implemented | `lrc_test.dart`, `mp4_and_lyrics_test.dart` |
+| Word-level (karaoke) lyrics from enhanced LRC, with word timings kept by the editor (G26) | Implemented | `karaoke_lyrics_test.dart` (word parsing, offset, `toLrc` round-trip, progress maths, widget highlight and fallback) |
 | Online lyrics: LRCLIB, NetEase, Kugou clients | Implemented; LRCLIB live-verified | `online_test.dart` |
 | Metadata/artwork: iTunes, Deezer, MusicBrainz, Cover Art, optional Last.fm | Implemented; iTunes and MusicBrainz live paths verified (Deezer region-closed, MusicBrainz throttled) | `online_test.dart` |
 | Artist metadata: portrait + biography with Last.fm → iTunes → Wikipedia fallback | Implemented (G10) | `artist_info_test.dart` (merge, parse, keyless providers), `artist_detail_test.dart` (screen) |
@@ -75,12 +76,12 @@ Last verified: 2026-12-04, on the owner's Linux machine
 ## Remaining work and gaps
 
 A complete, evidence-based comparison against the decompiled Oto Music 5.1.8 is
-in [OTO_GAP_LIST.md](OTO_GAP_LIST.md): 31 concrete gaps (G1–G31), now **20
-closed, 1 partial and 10 open**. The open rows are shortcut categories (G14),
-localisation (G16), wider tag formats (G17), scoped-storage writes (G18),
-recommendation jobs (G22), migrations (G23), the external-player task (G24),
-Android Auto/Cast declarations (G28), the media-button receiver (G30) and the
-editorial letter animation (G31). Partial: word-level lyrics animation (G26).
+in [OTO_GAP_LIST.md](OTO_GAP_LIST.md): 31 concrete gaps (G1–G31), now **21
+closed and 10 open**; no row is partial. The open rows are shortcut categories
+(G14), localisation (G16), wider tag formats (G17), scoped-storage writes
+(G18), recommendation jobs (G22), migrations (G23), the external-player task
+(G24), Android Auto/Cast declarations (G28), the media-button receiver (G30)
+and the editorial letter animation (G31).
 
 ### Blocking gaps found by the Oto comparison
 

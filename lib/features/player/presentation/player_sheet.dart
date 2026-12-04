@@ -15,6 +15,7 @@ import '../../cast/presentation/cast_button.dart';
 import '../../equalizer/presentation/equalizer_page.dart';
 import '../../library/data/library_providers.dart';
 import '../../lyrics/data/lyrics_providers.dart';
+import '../../lyrics/presentation/karaoke_line.dart';
 import '../data/player_controller.dart';
 import '../data/queue.dart';
 import '../data/sleep_timer.dart';
@@ -780,12 +781,23 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
                                       alpha: 0.72,
                                     ),
                             ),
-                            child: Text(
-                              line.text.isEmpty ? '♪' : line.text,
-                              textAlign: settings.lyricsAlignment == 'left'
-                                  ? TextAlign.left
-                                  : TextAlign.center,
-                            ),
+                            child: line.hasWords
+                                ? KaraokeLine(
+                                    line: line,
+                                    position: widget.position,
+                                    nextLineTime: index + 1 < lines.length
+                                        ? lines[index + 1].time
+                                        : null,
+                                    textAlign: settings.lyricsAlignment == 'left'
+                                        ? TextAlign.left
+                                        : TextAlign.center,
+                                  )
+                                : Text(
+                                    line.text.isEmpty ? '♪' : line.text,
+                                    textAlign: settings.lyricsAlignment == 'left'
+                                        ? TextAlign.left
+                                        : TextAlign.center,
+                                  ),
                           ),
                         ),
                       );

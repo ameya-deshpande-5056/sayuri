@@ -1,6 +1,6 @@
-/// A single timed lyric line.
-class LyricLine {
-  const LyricLine({required this.time, required this.text});
+/// A single timed word inside an enhanced-LRC line.
+class LyricWord {
+  const LyricWord({required this.time, required this.text});
 
   final Duration time;
   final String text;
@@ -9,13 +9,50 @@ class LyricLine {
 
   @override
   bool operator ==(Object other) =>
-      other is LyricLine && other.time == time && other.text == text;
+      other is LyricWord && other.time == time && other.text == text;
 
   @override
   int get hashCode => Object.hash(time, text);
 
   @override
-  String toString() => 'LyricLine(${time.inMilliseconds}ms, "$text")';
+  String toString() => 'LyricWord(${time.inMilliseconds}ms, "$text")';
+}
+
+/// A single timed lyric line.
+class LyricLine {
+  const LyricLine({required this.time, required this.text, this.words = const []});
+
+  final Duration time;
+  final String text;
+
+  /// Word timings from `<mm:ss.xx>` tags, empty for plain synced lines.
+  final List<LyricWord> words;
+
+  bool get hasWords => words.isNotEmpty;
+
+  bool isBefore(Duration position) => time <= position;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LyricLine &&
+      other.time == time &&
+      other.text == text &&
+      _sameWords(other.words, words);
+
+  @override
+  int get hashCode => Object.hash(time, text, Object.hashAll(words));
+
+  @override
+  String toString() => 'LyricLine(${time.inMilliseconds}ms, "$text", '
+      '${words.length} words)';
+}
+
+bool _sameWords(List<LyricWord> a, List<LyricWord> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
 }
 
 /// Metadata carried inside an LRC file.
@@ -74,20 +111,35 @@ class Lyrics {
       buffer.writeln('[offset:${meta.offset.inMilliseconds}]');
     }
     for (final line in lines) {
-      buffer.writeln('${_stamp(line.time)}${line.text}');
+      if (line.words.isEmpty) {
+        buffer.writeln('${_stamp(line.time)}${line.text}');
+        continue;
+      }
+      // Enhanced LRC: a word tag before every word keeps the timings when the
+      // editor saves the file back.
+      final words = StringBuffer(_stamp(line.time));
+      for (final word in line.words) {
+        words
+          ..write('<${_wordStamp(word.time)}>')
+          ..write(word.text)
+          ..write(' ');
+      }
+      buffer.writeln(words.toString().trimRight());
     }
     if (lines.isEmpty && plain.isNotEmpty) buffer.write(plain);
     return buffer.toString().trimRight();
   }
 }
 
-String _stamp(Duration time) {
+String _stamp(Duration time) => '[${_wordStamp(time)}]';
+
+String _wordStamp(Duration time) {
   final minutes = time.inMinutes;
   final seconds = time.inSeconds % 60;
   final hundredths = (time.inMilliseconds % 1000) ~/ 10;
-  return '[${minutes.toString().padLeft(2, '0')}:'
+  return '${minutes.toString().padLeft(2, '0')}:'
       '${seconds.toString().padLeft(2, '0')}.'
-      '${hundredths.toString().padLeft(2, '0')}]';
+      '${hundredths.toString().padLeft(2, '0')}';
 }
 
 /// Robust LRC parser.
@@ -103,6 +155,10 @@ class LrcParser {
   );
 
   static final RegExp _metaTag = RegExp(r'^\[(\w+):(.*)\]$');
+
+  static final RegExp _wordTag = RegExp(
+    r'<(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?>',
+  );
 
   static Lyrics parse(String raw) {
     final lines = <LyricLine>[];
@@ -143,20 +199,17 @@ class LrcParser {
         continue;
       }
       sawTimestamp = true;
-      final text = line.replaceAll(_timeTag, '').trim();
       for (final match in matches) {
-        final minutes = int.tryParse(match.group(1)!) ?? 0;
-        final seconds = int.tryParse(match.group(2)!) ?? 0;
-        final fractionRaw = match.group(3) ?? '';
-        final fraction = fractionRaw.isEmpty
-            ? 0
-            : (int.parse(fractionRaw.padRight(3, '0')) / 1000 * 1000).round();
-        final time = Duration(
-          minutes: minutes,
-          seconds: seconds,
-          milliseconds: fraction,
+        final time = _durationFrom(match);
+        final split = _splitWords(
+          line.replaceAll(_timeTag, ''),
+          time,
         );
-        lines.add(LyricLine(time: time, text: text));
+        lines.add(LyricLine(
+          time: time,
+          text: split.text,
+          words: split.words,
+        ));
       }
     }
 
@@ -164,10 +217,13 @@ class LrcParser {
     if (offset != Duration.zero) {
       final shifted = <LyricLine>[];
       for (final line in lines) {
-        final adjusted = line.time - offset;
         shifted.add(LyricLine(
-          time: adjusted < Duration.zero ? Duration.zero : adjusted,
+          time: _shift(line.time, offset),
           text: line.text,
+          words: [
+            for (final word in line.words)
+              LyricWord(time: _shift(word.time, offset), text: word.text),
+          ],
         ));
       }
       lines
@@ -190,6 +246,52 @@ class LrcParser {
 
   /// Whether the text looks like it has any timestamps.
   static bool looksSynced(String raw) => _timeTag.hasMatch(raw);
+
+  /// Whether the text carries enhanced-LRC word timings.
+  static bool looksWordSynced(String raw) => _wordTag.hasMatch(raw);
+
+  static Duration _durationFrom(RegExpMatch match) {
+    final minutes = int.tryParse(match.group(1)!) ?? 0;
+    final seconds = int.tryParse(match.group(2)!) ?? 0;
+    final fractionRaw = match.group(3) ?? '';
+    final fraction = fractionRaw.isEmpty
+        ? 0
+        : (int.parse(fractionRaw.padRight(3, '0')) / 1000 * 1000).round();
+    return Duration(
+      minutes: minutes,
+      seconds: seconds,
+      milliseconds: fraction,
+    );
+  }
+
+  static Duration _shift(Duration value, Duration offset) {
+    final shifted = value - offset;
+    return shifted < Duration.zero ? Duration.zero : shifted;
+  }
+
+  /// Splits `<mm:ss.xx>`-tagged text into words.
+  ///
+  /// Text before the first tag belongs to the line's own timestamp, so a line
+  /// that only starts tagging midway still renders every word.
+  static ({String text, List<LyricWord> words}) _splitWords(
+    String raw,
+    Duration lineTime,
+  ) {
+    final matches = _wordTag.allMatches(raw).toList();
+    if (matches.isEmpty) return (text: raw.trim(), words: const []);
+    final words = <LyricWord>[];
+    var cursor = 0;
+    var time = lineTime;
+    for (final match in matches) {
+      final chunk = raw.substring(cursor, match.start).trim();
+      if (chunk.isNotEmpty) words.add(LyricWord(time: time, text: chunk));
+      time = _durationFrom(match);
+      cursor = match.end;
+    }
+    final tail = raw.substring(cursor).trim();
+    if (tail.isNotEmpty) words.add(LyricWord(time: time, text: tail));
+    return (text: words.map((word) => word.text).join(' '), words: words);
+  }
 }
 
 /// A single unsynced paragraph, split on blank lines for plain rendering.
