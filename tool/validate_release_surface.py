@@ -247,8 +247,14 @@ def validate_nfpm(workflow: dict) -> None:
             continue
         # Staged by the workflow from linux/data and the build bundle.
         if source in {"bundle", "sayuri.desktop"} or source.startswith("icons/"):
+            # `bundle` is the Flutter Linux release output, staged into
+            # packaging/nfpm-build/bundle by the workflow. It is a build
+            # artifact, not a committed source, and this validator runs before
+            # any build, so its existence is verified by the build job rather
+            # than here.
+            if source == "bundle":
+                continue
             expected = {
-                "bundle": "build/linux",
                 "sayuri.desktop": "linux/data/sayuri.desktop",
             }.get(source)
             if expected:
