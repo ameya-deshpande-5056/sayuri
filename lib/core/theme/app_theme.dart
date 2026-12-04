@@ -10,11 +10,17 @@ ThemeData buildSayuriTheme({
   required Brightness brightness,
 }) {
   final editorial = settings.accentPreset == AccentPreset.editorial;
-  final seed =
-      settings.accentPreset.resolveSeed(wallpaperSeed: dynamicScheme?.primary);
+  final seed = _paletteSeed(settings, wallpaperSeed: dynamicScheme?.primary);
+  // A wallpaper scheme already carries Material You's own tonal mapping; a
+  // custom palette (G11) is generated here from the hue, variant and contrast.
   final scheme = dynamicScheme != null
       ? dynamicScheme.copyWith(brightness: brightness)
-      : ColorScheme.fromSeed(seedColor: seed, brightness: brightness);
+      : ColorScheme.fromSeed(
+          seedColor: seed,
+          brightness: brightness,
+          dynamicSchemeVariant: settings.paletteVariant.scheme,
+          contrastLevel: settings.paletteContrast.clamp(0.0, 1.0),
+        );
 
   var finalScheme = scheme;
   if (settings.amoled && brightness == Brightness.dark) {
@@ -110,6 +116,33 @@ ThemeData buildSayuriTheme({
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
     ),
   );
+}
+
+/// Resolves the seed colour for a palette.
+///
+/// [AccentPreset.customHue] turns the stored hue into a seed, so the whole
+/// scheme is generated from one value the user can drag.
+Color _paletteSeed(AppSettings settings, {Color? wallpaperSeed}) {
+  if (settings.accentPreset == AccentPreset.customHue &&
+      settings.paletteHue != null) {
+    return HSLColor.fromAHSL(1, settings.paletteHue!.toDouble() % 360, 0.6, 0.5)
+        .toColor();
+  }
+  return settings.accentPreset.resolveSeed(wallpaperSeed: wallpaperSeed);
+}
+
+extension PaletteVariantScheme on PaletteVariant {
+  DynamicSchemeVariant get scheme => switch (this) {
+        PaletteVariant.tonalSpot => DynamicSchemeVariant.tonalSpot,
+        PaletteVariant.vibrant => DynamicSchemeVariant.vibrant,
+        PaletteVariant.expressive => DynamicSchemeVariant.expressive,
+        PaletteVariant.fidelity => DynamicSchemeVariant.fidelity,
+        PaletteVariant.content => DynamicSchemeVariant.content,
+        PaletteVariant.neutral => DynamicSchemeVariant.neutral,
+        PaletteVariant.monochrome => DynamicSchemeVariant.monochrome,
+        PaletteVariant.rainbow => DynamicSchemeVariant.rainbow,
+        PaletteVariant.fruitSalad => DynamicSchemeVariant.fruitSalad,
+      };
 }
 
 TextTheme _textTheme(TextTheme base, {required bool editorial}) {

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.sayuri.sayuri</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Sayuri</name>
+  <summary>Play your own music library</summary>
+  <description>
+    <p>
+      Sayuri is a clean-room, open-source music player for the files you already
+      own. Point it at your music folders and it reads the tags and artwork
+      already in them.
+    </p>
+    <p>
+      Playback goes through libmpv/FFmpeg, so formats such as APE, WavPack, DSD,
+      TTA, Musepack, ALAC, FLAC and E-AC-3 decode in the same player as MP3,
+      AAC, Ogg/Opus and WAV. Gapless playback, true dual-deck crossfade, a
+      10/16/32-band equalizer, AutoEq profiles, synced lyrics, tag editing and
+      Chromecast casting are built in.
+    </p>
+  </description>
+  <launchable type="desktop-id">com.sayuri.sayuri.desktop</launchable>
+  <url type="homepage">https://github.com/sayuri-player/sayuri</url>
+  <developer id="com.sayuri">
+    <name>Sayuri contributors</name>
+  </developer>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.0.0" date="2026-12-04"/>
+  </releases>
+</component>

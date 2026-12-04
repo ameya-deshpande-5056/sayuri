@@ -7,40 +7,103 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../../core/database/sayuri_database.dart';
 import '../../../core/models/models.dart';
+import '../../../core/settings/app_settings.dart';
 import '../../../core/settings/settings_controller.dart';
+import '../../../core/settings/sort_options.dart';
 import '../../player/data/player_controller.dart';
 import 'media_scanner.dart';
+import 'startup_scan.dart';
+
+// The sort enums live in core settings because the chosen order is persisted
+// with AppSettings; re-exported so screens keep importing just this file.
+export '../../../core/settings/sort_options.dart';
 
 /// Bumped whenever the library changes so dependent providers reload.
 final libraryRevisionProvider = StateProvider<int>((ref) => 0);
 
-/// Which songs list the user is browsing, used by "shuffle all" actions.
-enum SongsSort {
-  title('Title', 'title COLLATE NOCASE ASC'),
-  artist('Artist', 'artist COLLATE NOCASE ASC, title COLLATE NOCASE'),
-  album('Album', 'album COLLATE NOCASE ASC, disc_number, track_number'),
-  dateAdded('Recently added', 'date_added DESC'),
-  duration('Duration', 'duration_ms ASC'),
-  mostPlayed('Most played', 'play_count DESC, title COLLATE NOCASE');
+/// List orders are read from the persisted settings (G8); [sortActionsProvider]
+/// is the only writer.
+final songsSortProvider = Provider<SongsSort>(
+  (ref) => ref.watch(settingsProvider).songsSort,
+);
+final albumSortProvider = Provider<CollectionSort>(
+  (ref) => ref.watch(settingsProvider).albumSort,
+);
+final artistSortProvider = Provider<CollectionSort>(
+  (ref) => ref.watch(settingsProvider).artistSort,
+);
+final genreSortProvider = Provider<CollectionSort>(
+  (ref) => ref.watch(settingsProvider).genreSort,
+);
+final folderSortProvider = Provider<CollectionSort>(
+  (ref) => ref.watch(settingsProvider).folderSort,
+);
+final playlistSortProvider = Provider<PlaylistSort>(
+  (ref) => ref.watch(settingsProvider).playlistSort,
+);
 
-  const SongsSort(this.label, this.orderBy);
-  final String label;
-  final String orderBy;
+/// Persists list order changes.
+///
+/// The sort menus go through these methods instead of writing provider state,
+/// so a choice can never be displayed while silently forgotten at restart.
+class SortActions {
+  SortActions(this._ref);
+
+  final Ref _ref;
+
+  void _update(AppSettings Function(AppSettings) transform) =>
+      _ref.read(settingsProvider.notifier).update(transform);
+
+  void songs(SongsSort value) =>
+      _update((s) => s.copyWith(songsSort: value));
+
+  void albums(CollectionSort value) =>
+      _update((s) => s.copyWith(albumSort: value));
+
+  void artists(CollectionSort value) =>
+      _update((s) => s.copyWith(artistSort: value));
+
+  void genres(CollectionSort value) =>
+      _update((s) => s.copyWith(genreSort: value));
+
+  void folders(CollectionSort value) =>
+      _update((s) => s.copyWith(folderSort: value));
+
+  void playlists(PlaylistSort value) =>
+      _update((s) => s.copyWith(playlistSort: value));
 }
 
-final songsSortProvider = StateProvider<SongsSort>((ref) => SongsSort.title);
+final sortActionsProvider = Provider<SortActions>((ref) => SortActions(ref));
 
-enum CollectionSort {
-  name('Name'),
-  songCount('Song count');
-
-  const CollectionSort(this.label);
-  final String label;
+/// Orders folders by the saved folder sort.
+List<LibraryFolder> sortFolders(
+  List<LibraryFolder> folders,
+  CollectionSort sort,
+) {
+  final sorted = List<LibraryFolder>.of(folders);
+  sorted.sort((a, b) => switch (sort) {
+        CollectionSort.name =>
+          a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+        CollectionSort.songCount => b.songCount.compareTo(a.songCount),
+      });
+  return sorted;
 }
 
-final albumSortProvider = StateProvider<CollectionSort>((ref) => CollectionSort.name);
-final artistSortProvider = StateProvider<CollectionSort>((ref) => CollectionSort.name);
-final genreSortProvider = StateProvider<CollectionSort>((ref) => CollectionSort.name);
+/// Orders playlists with pinned ones first, then by the saved playlist sort.
+List<Playlist> sortPlaylists(List<Playlist> playlists, PlaylistSort sort) {
+  final sorted = List<Playlist>.of(playlists);
+  sorted.sort((a, b) {
+    if (a.isFavorite != b.isFavorite) return a.isFavorite ? -1 : 1;
+    return switch (sort) {
+      PlaylistSort.name =>
+        a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+      PlaylistSort.songCount => b.songCount.compareTo(a.songCount),
+      PlaylistSort.recentlyUpdated => (b.updatedAt ?? DateTime(0))
+          .compareTo(a.updatedAt ?? DateTime(0)),
+    };
+  });
+  return sorted;
+}
 
 final allSongsProvider = FutureProvider<List<Song>>((ref) async {
   ref.watch(libraryRevisionProvider);
@@ -144,7 +207,9 @@ final allGenresProvider = FutureProvider<List<Genre>>((ref) async {
 
 final regularPlaylistsProvider = FutureProvider<List<Playlist>>((ref) async {
   ref.watch(libraryRevisionProvider);
-  return ref.watch(databaseProvider).playlists();
+  final sort = ref.watch(playlistSortProvider);
+  final playlists = await ref.watch(databaseProvider).playlists();
+  return sortPlaylists(playlists, sort);
 });
 
 final pinnedItemsProvider = FutureProvider<List<PinnedItem>>((ref) async {
@@ -300,6 +365,16 @@ Future<List<String>> candidateScanFolders() async {
       }
     }
   }
+  if (Platform.isIOS) {
+    // iOS has no shared music folder: the app's own Documents directory is the
+    // library, exposed to the Files app by UIFileSharingEnabled.
+    try {
+      final documents = await getApplicationDocumentsDirectory();
+      candidates.add(documents.path);
+    } catch (_) {
+      // Documents is always present on iOS; ignore a platform channel miss.
+    }
+  }
   if (candidates.isEmpty) {
     final home = Platform.environment['HOME'];
     if (home != null && await Directory(p.join(home, 'Music')).exists()) {
@@ -309,11 +384,25 @@ Future<List<String>> candidateScanFolders() async {
   return candidates.toSet().toList();
 }
 
+/// Runs one scan pass.
+///
+/// Injected so the scan lifecycle (progress, the recorded `lastScan`, the
+/// error path) can be tested without decoding real audio.
+typedef ScanRunner = Future<ScanResult> Function({
+  required List<String> roots,
+  required Set<String> excluded,
+  required Set<String> excludedSongs,
+  void Function(ScanProgress)? onProgress,
+});
+
 /// Runs library scans and exposes progress to the UI.
 class ScanController extends StateNotifier<ScanState> {
-  ScanController(this._ref) : super(const ScanState());
+  ScanController(this._ref, {ScanRunner? scanRunner})
+      : _scanRunner = scanRunner,
+        super(const ScanState());
 
   final Ref _ref;
+  final ScanRunner? _scanRunner;
 
   Future<void> scanAll() async {
     if (state.running) return;
@@ -339,22 +428,26 @@ class ScanController extends StateNotifier<ScanState> {
     }
     state = ScanState(running: true, folders: roots);
     final database = _ref.read(databaseProvider);
-    final probe = DurationProbe();
-    final scanner = MediaScanner(database: database, probe: probe);
     final excluded = {
       ...await database.blacklistedFolders(),
       ..._ref.read(settingsProvider).excludedFolders,
     };
     final excludedSongs = await database.blacklistedSongs();
+    final runner = _scanRunner ?? _defaultScanRunner(database);
     try {
-      final result = await scanner.scan(
-        roots,
+      final result = await runner(
+        roots: roots,
         excluded: excluded,
         excludedSongs: excludedSongs,
         onProgress: (progress) {
           if (mounted) state = state.copyWith(progress: progress);
         },
       );
+      // Record the run so the launch scan (G5) knows the library is fresh and
+      // does not rescan on every start.
+      await _ref
+          .read(sharedPreferencesProvider)
+          .setString(lastScanPreferenceKey, DateTime.now().toIso8601String());
       if (mounted) {
         state = ScanState(
           running: false,
@@ -368,9 +461,29 @@ class ScanController extends StateNotifier<ScanState> {
       if (mounted) {
         state = ScanState(running: false, folders: roots, error: '$error');
       }
-    } finally {
-      await probe.dispose();
     }
+  }
+
+  /// The production runner: real walk, real tags, real duration probes.
+  static ScanRunner _defaultScanRunner(SayuriDatabase database) {
+    return ({
+      required List<String> roots,
+      required Set<String> excluded,
+      required Set<String> excludedSongs,
+      void Function(ScanProgress)? onProgress,
+    }) async {
+      final probe = DurationProbe();
+      try {
+        return await MediaScanner(database: database, probe: probe).scan(
+          roots,
+          excluded: excluded,
+          excludedSongs: excludedSongs,
+          onProgress: onProgress,
+        );
+      } finally {
+        await probe.dispose();
+      }
+    };
   }
 
   void cancel() {
@@ -462,9 +575,8 @@ final folderTreeProvider = FutureProvider<List<LibraryFolder>>((ref) async {
   }
   final list = folders.values
       .where((f) => f.songCount > 0 || f.childCount > 0)
-      .toList()
-    ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-  return list;
+      .toList();
+  return sortFolders(list, ref.watch(folderSortProvider));
 });
 
 String? _relativeToRoots(String path, List<String> roots) {
@@ -486,9 +598,8 @@ final folderSongsProvider =
 final folderChildrenProvider =
     FutureProvider.family<List<LibraryFolder>, String>((ref, path) async {
   final tree = await ref.watch(folderTreeProvider.future);
-  final children = tree.where((f) => p.dirname(f.path) == path).toList()
-    ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-  return children;
+  final children = tree.where((f) => p.dirname(f.path) == path).toList();
+  return sortFolders(children, ref.watch(folderSortProvider));
 });
 
 /// Search across songs, albums, artists, genres and playlists.

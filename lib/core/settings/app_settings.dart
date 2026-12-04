@@ -1,8 +1,28 @@
 import 'package:flutter/material.dart';
 import '../theme/color_presets.dart';
+import 'sort_options.dart';
 
 enum PlaybackEngine { system, ffmpeg }
 enum ReplayGainMode { off, track, album }
+
+/// Material You tonal-palette variants (G11).
+///
+/// These mirror Flutter's [DynamicSchemeVariant]; keeping the enum here means
+/// the persisted settings never depend on a Flutter enum's declaration order.
+enum PaletteVariant {
+  tonalSpot('Tonal spot'),
+  vibrant('Vibrant'),
+  expressive('Expressive'),
+  fidelity('Fidelity'),
+  content('Content'),
+  neutral('Neutral'),
+  monochrome('Monochrome'),
+  rainbow('Rainbow'),
+  fruitSalad('Fruit salad');
+
+  const PaletteVariant(this.label);
+  final String label;
+}
 
 class DelimiterConfig {
   const DelimiterConfig({this.artists = ',;/&', this.genres = ',;'});
@@ -37,6 +57,9 @@ class AppSettings {
   AppSettings({
     this.themeMode = ThemeMode.system,
     this.accentPreset = AccentPreset.hue,
+    this.paletteHue,
+    this.paletteVariant = PaletteVariant.tonalSpot,
+    this.paletteContrast = 0.0,
     this.dynamicColor = true,
     this.amoled = false,
     this.edgeToEdge = true,
@@ -74,10 +97,21 @@ class AppSettings {
     this.lastfmApiKey = '',
     this.onlineLyricsEnabled = true,
     this.homePinnedShortcuts = const ['search','shuffle','favorites','mostPlayed'],
+    this.songsSort = SongsSort.title,
+    this.albumSort = CollectionSort.name,
+    this.artistSort = CollectionSort.name,
+    this.genreSort = CollectionSort.name,
+    this.folderSort = CollectionSort.name,
+    this.playlistSort = PlaylistSort.recentlyUpdated,
   }) : equalizerGains = equalizerGains ?? List.filled(32, 0.0);
 
   final ThemeMode themeMode;
   final AccentPreset accentPreset;
+  /// 0–359 for [AccentPreset.customHue]; null lets the preset's seed win.
+  final int? paletteHue;
+  final PaletteVariant paletteVariant;
+  /// 0.0 standard, 0.5 medium, 1.0 high contrast.
+  final double paletteContrast;
   final bool dynamicColor, amoled;
   final bool edgeToEdge;
   final List<String> bottomNavItems;
@@ -111,10 +145,18 @@ class AppSettings {
   final bool onlineLyricsEnabled;
   final List<String> homePinnedShortcuts;
 
+  /// Persisted list orders (G8), so a restart keeps the choice.
+  final SongsSort songsSort;
+  final CollectionSort albumSort, artistSort, genreSort, folderSort;
+  final PlaylistSort playlistSort;
+
   bool get hasAmoled => amoled;
 
   AppSettings copyWith({
-    ThemeMode? themeMode, AccentPreset? accentPreset, bool? dynamicColor, bool? amoled,
+    ThemeMode? themeMode, AccentPreset? accentPreset,
+    int? paletteHue, bool clearPaletteHue = false,
+    PaletteVariant? paletteVariant, double? paletteContrast,
+    bool? dynamicColor, bool? amoled,
     bool? edgeToEdge, List<String>? bottomNavItems, List<HomeRowKind>? homeRows,
     int? gridCount, PlaybackEngine? engine, bool? gapless, int? crossfadeMs,
     ReplayGainMode? replayGainMode, double? preampDb, bool? pauseOnDuck,
@@ -128,9 +170,14 @@ class AppSettings {
     String? backupInterval, DateTime? lastBackupAt, bool? showScanProgress,
     List<String>? metadataProviders, String? lastfmApiKey, bool? onlineLyricsEnabled,
     List<String>? homePinnedShortcuts,
+    SongsSort? songsSort, CollectionSort? albumSort, CollectionSort? artistSort,
+    CollectionSort? genreSort, CollectionSort? folderSort, PlaylistSort? playlistSort,
   }) =>
       AppSettings(
         themeMode: themeMode ?? this.themeMode, accentPreset: accentPreset ?? this.accentPreset,
+        paletteHue: clearPaletteHue ? null : (paletteHue ?? this.paletteHue),
+        paletteVariant: paletteVariant ?? this.paletteVariant,
+        paletteContrast: paletteContrast ?? this.paletteContrast,
         dynamicColor: dynamicColor ?? this.dynamicColor, amoled: amoled ?? this.amoled,
         edgeToEdge: edgeToEdge ?? this.edgeToEdge,
         bottomNavItems: bottomNavItems ?? this.bottomNavItems,
@@ -161,10 +208,18 @@ class AppSettings {
         lastfmApiKey: lastfmApiKey ?? this.lastfmApiKey,
         onlineLyricsEnabled: onlineLyricsEnabled ?? this.onlineLyricsEnabled,
         homePinnedShortcuts: homePinnedShortcuts ?? this.homePinnedShortcuts,
+        songsSort: songsSort ?? this.songsSort,
+        albumSort: albumSort ?? this.albumSort,
+        artistSort: artistSort ?? this.artistSort,
+        genreSort: genreSort ?? this.genreSort,
+        folderSort: folderSort ?? this.folderSort,
+        playlistSort: playlistSort ?? this.playlistSort,
       );
 
   Map<String, Object?> toJson() => {
     'themeMode': themeMode.name, 'accentPreset': accentPreset.name,
+    'paletteHue': paletteHue, 'paletteVariant': paletteVariant.name,
+    'paletteContrast': paletteContrast,
     'dynamicColor': dynamicColor, 'amoled': amoled, 'edgeToEdge': edgeToEdge,
     'bottomNavItems': bottomNavItems, 'homeRows': homeRows.map((e) => e.name).toList(),
     'gridCount': gridCount, 'engine': engine.name, 'gapless': gapless,
@@ -181,6 +236,9 @@ class AppSettings {
     'lastBackupAt': lastBackupAt?.toIso8601String(), 'showScanProgress': showScanProgress,
     'metadataProviders': metadataProviders, 'lastfmApiKey': lastfmApiKey,
     'onlineLyricsEnabled': onlineLyricsEnabled, 'homePinnedShortcuts': homePinnedShortcuts,
+    'songsSort': songsSort.name, 'albumSort': albumSort.name,
+    'artistSort': artistSort.name, 'genreSort': genreSort.name,
+    'folderSort': folderSort.name, 'playlistSort': playlistSort.name,
   };
 
   factory AppSettings.fromJson(Map<String, Object?> json) {
@@ -191,6 +249,9 @@ class AppSettings {
     return AppSettings(
       themeMode: ThemeMode.values.firstWhere((e) => e.name == pick<String>('themeMode'), orElse: () => d.themeMode),
       accentPreset: AccentPreset.values.firstWhere((e) => e.name == pick<String>('accentPreset'), orElse: () => d.accentPreset),
+      paletteHue: (pick<int>('paletteHue') ?? d.paletteHue)?.clamp(0, 359),
+      paletteVariant: PaletteVariant.values.firstWhere((e) => e.name == pick<String>('paletteVariant'), orElse: () => d.paletteVariant),
+      paletteContrast: (pick<num>('paletteContrast') ?? d.paletteContrast).toDouble().clamp(0.0, 1.0),
       dynamicColor: pick<bool>('dynamicColor') ?? d.dynamicColor,
       amoled: pick<bool>('amoled') ?? d.amoled,
       edgeToEdge: pick<bool>('edgeToEdge') ?? d.edgeToEdge,
@@ -228,6 +289,32 @@ class AppSettings {
       lastfmApiKey: pick<String>('lastfmApiKey') ?? '',
       onlineLyricsEnabled: pick<bool>('onlineLyricsEnabled') ?? d.onlineLyricsEnabled,
       homePinnedShortcuts: strs('homePinnedShortcuts').isEmpty ? d.homePinnedShortcuts : strs('homePinnedShortcuts'),
+      // A missing or unknown name falls back to the default, so old settings
+      // blobs and renamed enums both load.
+      songsSort: SongsSort.values.firstWhere(
+        (e) => e.name == pick<String>('songsSort'),
+        orElse: () => d.songsSort,
+      ),
+      albumSort: CollectionSort.values.firstWhere(
+        (e) => e.name == pick<String>('albumSort'),
+        orElse: () => d.albumSort,
+      ),
+      artistSort: CollectionSort.values.firstWhere(
+        (e) => e.name == pick<String>('artistSort'),
+        orElse: () => d.artistSort,
+      ),
+      genreSort: CollectionSort.values.firstWhere(
+        (e) => e.name == pick<String>('genreSort'),
+        orElse: () => d.genreSort,
+      ),
+      folderSort: CollectionSort.values.firstWhere(
+        (e) => e.name == pick<String>('folderSort'),
+        orElse: () => d.folderSort,
+      ),
+      playlistSort: PlaylistSort.values.firstWhere(
+        (e) => e.name == pick<String>('playlistSort'),
+        orElse: () => d.playlistSort,
+      ),
     );
   }
 }

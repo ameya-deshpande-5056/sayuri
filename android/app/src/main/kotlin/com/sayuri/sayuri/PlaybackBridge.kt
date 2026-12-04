@@ -35,6 +35,15 @@ object PlaybackBridge {
         main.post { channel?.invokeMethod("requestLibrary", null) }
     }
 
+    /** False once the activity (and with it the Flutter engine) is gone. */
+    val isConnected: Boolean get() = channel != null
+
+    /** Opens Sayuri from outside an activity, such as a widget tap. */
+    fun launchIntent(context: Context): Intent =
+        Intent(context, MainActivity::class.java).addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP,
+        )
+
     fun pendingIntent(context: Context, action: String, code: Int): PendingIntent {
         val intent = Intent(context, PlaybackService::class.java)
             .setAction("com.sayuri.action.$action")
@@ -47,8 +56,7 @@ object PlaybackBridge {
     }
 
     fun openAppIntent(context: Context): PendingIntent {
-        val intent = Intent(context, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val intent = launchIntent(context)
         return PendingIntent.getActivity(
             context,
             0,

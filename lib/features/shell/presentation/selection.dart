@@ -6,6 +6,7 @@ import '../../../core/models/models.dart';
 import '../../../core/widgets/common.dart';
 import '../../library/data/library_providers.dart';
 import '../../player/data/player_controller.dart';
+import '../../share/data/share_service.dart';
 
 /// Multi-select state shared by every library list.
 class SelectionController extends StateNotifier<Set<int>> {
@@ -255,6 +256,15 @@ class SongMenuSheet extends ConsumerWidget {
                 '/album?name=${Uri.encodeQueryComponent(song.displayAlbum)}'
                 '&artist=${Uri.encodeQueryComponent(song.libraryArtist)}',
               );
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.ios_share_rounded),
+            title: const Text('Share song'),
+            subtitle: const Text('Send the audio file to another app'),
+            onTap: () {
+              close();
+              ref.read(shareServiceProvider).songFile(song);
             },
           ),
           ListTile(

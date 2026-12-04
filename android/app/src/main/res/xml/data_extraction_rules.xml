@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  API 31+ split backup into cloud backup and device transfer. Settings and
+  playlists are small and portable, so they are backed up; the library database
+  and its artwork cache are not, because their rows point at file paths that do
+  not exist on another device and the launch scan rebuilds them.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="database" path="sayuri.sqlite" />
+        <exclude domain="database" path="sayuri.sqlite-wal" />
+        <exclude domain="database" path="sayuri.sqlite-shm" />
+        <exclude domain="file" path="artwork" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="database" path="sayuri.sqlite" />
+        <exclude domain="file" path="artwork" />
+    </device-transfer>
+</data-extraction-rules>

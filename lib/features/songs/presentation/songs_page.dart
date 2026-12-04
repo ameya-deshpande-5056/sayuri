@@ -74,7 +74,7 @@ class SongsPage extends ConsumerWidget {
                         tooltip: 'Sort',
                         initialValue: sort,
                         onSelected: (value) =>
-                            ref.read(songsSortProvider.notifier).state = value,
+                            ref.read(sortActionsProvider).songs(value),
                         itemBuilder: (context) => [
                           for (final value in SongsSort.values)
                             PopupMenuItem(value: value, child: Text(value.label)),

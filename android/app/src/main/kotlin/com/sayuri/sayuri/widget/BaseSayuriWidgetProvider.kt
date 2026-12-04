@@ -40,13 +40,25 @@ abstract class BaseSayuriWidgetProvider(
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        when (intent.action) {
-            actionToggle -> PlaybackBridge.send("toggle")
-            actionPlay -> PlaybackBridge.send("play")
-            actionPause -> PlaybackBridge.send("pause")
-            actionNext -> PlaybackBridge.send("next")
-            actionPrevious -> PlaybackBridge.send("previous")
-            else -> super.onReceive(context, intent)
+        val command = when (intent.action) {
+            actionToggle -> "toggle"
+            actionPlay -> "play"
+            actionPause -> "pause"
+            actionNext -> "next"
+            actionPrevious -> "previous"
+            else -> null
+        }
+        if (command == null) {
+            super.onReceive(context, intent)
+            return
+        }
+        // The Flutter engine only exists while the app process is alive, and a
+        // widget tap is often the only user gesture a killed app gets. Opening
+        // the app beats a broadcast that lands nowhere.
+        if (PlaybackBridge.isConnected) {
+            PlaybackBridge.send(command)
+        } else {
+            context.startActivity(PlaybackBridge.launchIntent(context))
         }
     }
 
@@ -65,7 +77,12 @@ abstract class BaseSayuriWidgetProvider(
         views.setTextViewText(R.id.widget_title, title)
         views.setTextViewText(R.id.widget_artist, artist)
         if (hasArtwork) {
-            views.setImageViewResource(R.id.widget_artwork, R.mipmap.ic_launcher)
+            val artwork = metadata?.getBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART)
+            if (artwork != null) {
+                views.setImageViewBitmap(R.id.widget_artwork, artwork)
+            } else {
+                views.setImageViewResource(R.id.widget_artwork, R.mipmap.ic_launcher)
+            }
         }
         views.setImageViewResource(
             R.id.widget_play,
@@ -87,6 +104,9 @@ abstract class BaseSayuriWidgetProvider(
             R.id.widget_root,
             PlaybackBridge.openAppIntent(context),
         )
+        // One announcement for the whole widget on TalkBack, matching what the
+        // row shows instead of reading three separate nodes.
+        views.setContentDescription(R.id.widget_root, "$title, $artist")
         return views
     }
 

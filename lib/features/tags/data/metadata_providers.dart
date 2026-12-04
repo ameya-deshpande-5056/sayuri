@@ -32,12 +32,27 @@ class MetadataCandidate {
   final String? musicBrainzId;
 }
 
-/// Artist information from Last.fm or other sources.
+/// Artist portrait and biography for the artist screen (G10).
+///
+/// The two halves can come from different providers, so each carries the label
+/// of the source that supplied it; the screen credits the biography.
 class ArtistInfo {
-  const ArtistInfo({this.imageUrl, this.bio});
+  const ArtistInfo({
+    this.imageUrl,
+    this.bio,
+    this.imageSource,
+    this.bioSource,
+  });
 
   final String? imageUrl;
   final String? bio;
+  final String? imageSource;
+  final String? bioSource;
+
+  bool get isEmpty => imageUrl == null && bio == null;
+  bool get isComplete => imageUrl != null && bio != null;
+
+  static const none = ArtistInfo();
 }
 
 /// A search result from an online metadata provider for artists.
@@ -78,76 +93,252 @@ class LastFmArtistProvider implements ArtistMetadataProvider {
 
   @override
   Future<List<ArtistMetadataCandidate>> searchByName(String name) async {
+    // Without a key Last.fm is skipped entirely (no request), and the keyless
+    // iTunes/Wikipedia providers still fill the artist screen (G10).
     if (_key.trim().isEmpty) return const [];
     final uri = Uri.parse(
       'https://ws.audioscrobbler.com/2.0/?method=artist.getInfo'
-      '&api_key=$_key&format=json&artist=${Uri.encodeQueryComponent(name)}',
+      '&api_key=${Uri.encodeQueryComponent(_key)}&format=json'
+      '&artist=${Uri.encodeQueryComponent(name)}',
     );
     final response = await _client.get(uri).timeout(const Duration(seconds: 12));
     if (response.statusCode != 200) return const [];
     final json = jsonDecode(response.body) as Map<String, dynamic>;
     final artist = json['artist'] as Map?;
     if (artist == null) return const [];
-    final image = _largestImage(artist['image'] as List?);
-    final bio = artist['bio']?['published'] as String?;
     return [
       ArtistMetadataCandidate(
         source: label,
         name: artist['name'] as String? ?? name,
-        bio: bio,
-        imageUrl: image,
+        bio: _biography(artist['bio']),
+        imageUrl: _largestImage(artist['image'] as List?),
       ),
     ];
+  }
+
+  /// Last.fm keeps the prose in `content`. `published` is a date, which earlier
+  /// versions displayed as if it were the biography.
+  static String? _biography(Object? bio) {
+    if (bio is! Map) return null;
+    final content = (bio['content'] as String?)?.trim();
+    final raw = (content == null || content.isEmpty)
+        ? (bio['summary'] as String?)?.trim()
+        : content;
+    if (raw == null || raw.isEmpty) return null;
+    // Both fields end in a "Read more on Last.fm" link.
+    final cleaned = _stripHtml(raw.split('Read more').first);
+    return cleaned.isEmpty ? null : cleaned;
   }
 
   static String? _largestImage(List? images) {
     String? found;
     for (final image in images ?? const []) {
-      if (image is Map) {
-        final url = image['#text'] as String?;
-        if (url != null && url.isNotEmpty) found = url;
-      }
+      if (image is! Map) continue;
+      final url = image['#text'] as String?;
+      if (url == null || url.isEmpty) continue;
+      // Last.fm serves one shared grey star for artists without a picture;
+      // treating it as an image would hide a real iTunes portrait.
+      if (url.contains('2a96cbd8b46e442fc41c2b86b821562f')) continue;
+      found = url;
     }
     return found;
   }
 }
 
-/// A cache for artist images that persists across sessions.
-class ArtistImageCache {
-  ArtistImageCache._();
+/// iTunes Search: keyless, so an artist portrait works without Last.fm.
+///
+/// iTunes has no artist biography and its artist entity carries no artwork, so
+/// the portrait comes from the artist's first album cover.
+class ItunesArtistProvider implements ArtistMetadataProvider {
+  ItunesArtistProvider(this._client);
 
-  /// Looks up artist info from the metadata providers.
-  static Future<ArtistInfo?> lookupArtistInfo(
-    String artistName,
-    List<ArtistMetadataProvider> providers,
-    http.Client client,
-  ) async {
-    for (final provider in providers) {
-      try {
-        final results = await provider.searchByName(artistName);
-        if (results.isNotEmpty) {
-          final candidate = results.first;
-          return ArtistInfo(
-            imageUrl: candidate.imageUrl,
-            bio: candidate.bio,
-          );
-        }
-      } catch (_) {
-        // Continue to next provider
+  final http.Client _client;
+
+  @override
+  String get id => 'itunes_artist';
+
+  @override
+  String get label => 'iTunes';
+
+  @override
+  Future<List<ArtistMetadataCandidate>> searchByName(String name) async {
+    final artist = await _search(name, 'musicArtist');
+    final album = await _search(name, 'album');
+    final artwork = (album?['artworkUrl100'] as String?)
+        ?.replaceAll('100x100', '600x600');
+    if (artist == null && artwork == null) return const [];
+    return [
+      ArtistMetadataCandidate(
+        source: label,
+        name: artist?['artistName'] as String? ?? name,
+        imageUrl: artwork,
+      ),
+    ];
+  }
+
+  /// Only the result whose artist name matches exactly: iTunes folds tribute
+  /// and cover acts into a name search, and their art is not this artist.
+  Future<Map?> _search(String name, String entity) async {
+    final uri = Uri.https('itunes.apple.com', '/search', {
+      'media': 'music',
+      'entity': entity,
+      'limit': '5',
+      'term': name,
+    });
+    final response = await _client.get(uri).timeout(const Duration(seconds: 12));
+    if (response.statusCode != 200) return null;
+    final json = jsonDecode(response.body) as Map;
+    final results = json['results'];
+    if (results is! List) return null;
+    final wanted = name.trim().toLowerCase();
+    for (final entry in results.whereType<Map>()) {
+      final artistName = entry['artistName'] as String?;
+      if (artistName != null && artistName.trim().toLowerCase() == wanted) {
+        return entry;
       }
     }
     return null;
   }
 }
 
-/// The available artist metadata providers.
-final artistMetadataProvidersProvider = Provider<List<ArtistMetadataProvider>>((ref) {
+/// Wikipedia's REST summary: keyless prose, so the biography half of G10 does
+/// not depend on a Last.fm key. The extract is CC-BY-SA, which is why the
+/// artist screen credits the source.
+class WikipediaArtistProvider implements ArtistMetadataProvider {
+  WikipediaArtistProvider(this._client);
+
+  final http.Client _client;
+
+  @override
+  String get id => 'wikipedia_artist';
+
+  @override
+  String get label => 'Wikipedia';
+
+  @override
+  Future<List<ArtistMetadataCandidate>> searchByName(String name) async {
+    final title = await _pageTitle(name);
+    if (title == null) return const [];
+    // The title stays unencoded here so Uri escapes it once; pre-encoding would
+    // turn "Aurora (singer)" into a %25-escaped path that 404s.
+    final response = await _client.get(
+      Uri.https(
+        'en.wikipedia.org',
+        '/api/rest_v1/page/summary/${title.replaceAll(' ', '_')}',
+      ),
+      headers: const {'User-Agent': 'Sayuri/1.0 (music player)'},
+    ).timeout(const Duration(seconds: 12));
+    if (response.statusCode != 200) return const [];
+    final json = jsonDecode(response.body) as Map;
+    if (json['type'] == 'disambiguation') return const [];
+    final extract = (json['extract'] as String?)?.trim();
+    if (extract == null || extract.isEmpty) return const [];
+    return [
+      ArtistMetadataCandidate(
+        source: label,
+        name: json['title'] as String? ?? name,
+        bio: extract,
+      ),
+    ];
+  }
+
+  /// Search first: the bare artist name is often a disambiguation page
+  /// ("Nirvana", "Muse"), while `"<name> band"` lands on the article.
+  Future<String?> _pageTitle(String name) async {
+    final response = await _client.get(
+      Uri.https('en.wikipedia.org', '/w/api.php', {
+        'action': 'query',
+        'list': 'search',
+        'srsearch': '$name band',
+        'srlimit': '1',
+        'format': 'json',
+      }),
+      headers: const {'User-Agent': 'Sayuri/1.0 (music player)'},
+    ).timeout(const Duration(seconds: 12));
+    if (response.statusCode != 200) return null;
+    final json = jsonDecode(response.body) as Map;
+    final hits = (json['query'] as Map?)?['search'];
+    if (hits is! List || hits.isEmpty) return null;
+    final title = (hits.first as Map)['title'] as String?;
+    if (title == null || title.trim().isEmpty) return null;
+    return title.trim();
+  }
+}
+
+/// Merges candidate results from every provider that answered.
+///
+/// The first portrait and the first biography each win, so a Last.fm answer
+/// with prose but no picture still picks up the iTunes portrait instead of
+/// losing both halves the way an all-or-nothing lookup did.
+ArtistInfo mergeArtistInfo(Iterable<ArtistMetadataCandidate> candidates) {
+  String? imageUrl, imageSource, bio, bioSource;
+  for (final candidate in candidates) {
+    if (imageUrl == null) {
+      final url = candidate.imageUrl?.trim();
+      if (url != null && url.isNotEmpty) {
+        imageUrl = url;
+        imageSource = candidate.source;
+      }
+    }
+    if (bio == null) {
+      final text = candidate.bio?.trim();
+      if (text != null && text.isNotEmpty) {
+        bio = text;
+        bioSource = candidate.source;
+      }
+    }
+  }
+  return ArtistInfo(
+    imageUrl: imageUrl,
+    bio: bio,
+    imageSource: imageSource,
+    bioSource: bioSource,
+  );
+}
+
+/// Strips the HTML and entities Last.fm returns around its prose.
+String _stripHtml(String value) => value
+    .replaceAll(RegExp(r'<[^>]*>'), ' ')
+    .replaceAll('&amp;', '&')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#39;', "'")
+    .replaceAll('&nbsp;', ' ')
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim();
+
+/// The available artist metadata providers, best first.
+final artistMetadataProvidersProvider =
+    Provider<List<ArtistMetadataProvider>>((ref) {
   final client = ref.watch(httpClientProvider);
   final key = ref.watch(settingsProvider).lastfmApiKey;
   return [
+    // Last.fm's biography is richer than Wikipedia's summary, but it needs a
+    // personal key; it answers without a request when the key is empty.
     LastFmArtistProvider(client, key),
+    ItunesArtistProvider(client),
+    WikipediaArtistProvider(client),
   ];
 });
+
+/// The portrait and biography shown on the artist screen (G10).
+final artistInfoProvider = FutureProvider.family<ArtistInfo, String>(
+  (ref, name) async {
+    final query = name.trim();
+    if (query.isEmpty) return ArtistInfo.none;
+    final candidates = <ArtistMetadataCandidate>[];
+    for (final provider in ref.watch(artistMetadataProvidersProvider)) {
+      // Stop once both halves exist, so a configured Last.fm key costs one
+      // request rather than three.
+      if (mergeArtistInfo(candidates).isComplete) break;
+      try {
+        candidates.addAll(await provider.searchByName(query));
+      } catch (_) {
+        // One provider being down must not hide the others.
+      }
+    }
+    return mergeArtistInfo(candidates);
+  },
+);
 
 /// A song metadata lookup service.
 abstract class MetadataProvider {

@@ -6,15 +6,23 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../library/data/library_providers.dart';
 import 'player_controller.dart';
 
-/// Bridges the single Flutter player to Android's media surfaces.
+/// Bridges the single Flutter player to the OS media surfaces.
 ///
-/// The native [PlaybackService] owns a MediaSession for the notification,
-/// Bluetooth, Android Auto and Wear OS; this bridge pushes the current song and
-/// state to it and routes its transport commands back to [PlayerController].
-/// Commands never touch the audio engine directly, so there is one playback path.
+/// On Android the native [PlaybackService] owns a MediaSession for the
+/// notification, Bluetooth, Android Auto and Wear OS. On iOS the app delegate
+/// owns the Now Playing info and the remote command centre. Both push the
+/// current song and state from here and route their transport commands back to
+/// [PlayerController]; commands never touch the audio engine directly, so there
+/// is one playback path.
 final nativeMediaSessionProvider = Provider<void>((ref) {
-  if (!Platform.isAndroid) return;
-  const channel = MethodChannel('com.sayuri/playback');
+  if (Platform.isAndroid) {
+    _bind(ref, const MethodChannel('com.sayuri/playback'), withLibrary: true);
+  } else if (Platform.isIOS) {
+    _bind(ref, const MethodChannel('com.sayuri/ios-playback'), withLibrary: false);
+  }
+});
+
+void _bind(Ref ref, MethodChannel channel, {required bool withLibrary}) {
   final controller = ref.read(playerControllerProvider.notifier);
 
   channel.setMethodCallHandler((call) async {
@@ -50,6 +58,7 @@ final nativeMediaSessionProvider = Provider<void>((ref) {
             }
         }
       case 'requestLibrary':
+        if (!withLibrary) break;
         final songs =
             (await ref.read(allSongsProvider.future)).take(500).toList();
         await channel.invokeMethod<void>('library', {
@@ -69,14 +78,24 @@ final nativeMediaSessionProvider = Provider<void>((ref) {
   });
 
   ref.listen(playerControllerProvider, (previous, next) {
-    final song = next.current;
-    channel.invokeMethod<void>('state', {
-      'title': song?.title ?? '',
-      'artist': song?.displayArtist ?? '',
-      'album': song?.album ?? '',
-      'durationMs': (song?.duration ?? Duration.zero).inMilliseconds,
-      'positionMs': next.position.inMilliseconds,
-      'playing': next.playing,
-    });
+    channel.invokeMethod<void>('state', mediaStatePayload(next));
   }, fireImmediately: true);
-});
+}
+
+/// The state payload the OS media surfaces receive.
+///
+/// Pure so the fields the Android widget, notification and iOS Now Playing
+/// info depend on — including the artwork path the widget draws — are covered
+/// by a unit test.
+Map<String, Object?> mediaStatePayload(PlayerState state) {
+  final song = state.current;
+  return {
+    'title': song?.title ?? '',
+    'artist': song?.displayArtist ?? '',
+    'album': song?.album ?? '',
+    'artworkPath': song?.artworkPath ?? '',
+    'durationMs': (song?.duration ?? Duration.zero).inMilliseconds,
+    'positionMs': state.position.inMilliseconds,
+    'playing': state.playing,
+  };
+}

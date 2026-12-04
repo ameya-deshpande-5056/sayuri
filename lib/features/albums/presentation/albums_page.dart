@@ -60,7 +60,7 @@ class AlbumsPage extends ConsumerWidget {
                         tooltip: 'Sort',
                         initialValue: ref.watch(albumSortProvider),
                         onSelected: (value) =>
-                            ref.read(albumSortProvider.notifier).state = value,
+                            ref.read(sortActionsProvider).albums(value),
                         itemBuilder: (_) => [
                           for (final value in CollectionSort.values)
                             PopupMenuItem(value: value, child: Text(value.label)),

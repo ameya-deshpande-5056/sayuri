@@ -6,6 +6,7 @@ import 'core/router/app_router.dart';
 import 'core/settings/settings_controller.dart';
 import 'core/theme/app_theme.dart';
 import 'features/backup/data/scheduled_backup.dart';
+import 'features/library/data/startup_scan.dart';
 import 'features/player/data/native_media_session.dart';
 
 /// The root widget: dynamic colour, Material You theming and the GoRouter shell.
@@ -17,6 +18,8 @@ class SayuriApp extends ConsumerWidget {
     final settings = ref.watch(settingsProvider);
     // Start/refresh the OS backup schedule for the current interval.
     ref.watch(backupSchedulerProvider);
+    // Populate the library on launch when it is empty or stale (G5).
+    ref.watch(startupScanProvider);
     // Mirror the player into Android's MediaSession, Android Auto, Wear OS
     // and the home-screen widget.
     ref.watch(nativeMediaSessionProvider);

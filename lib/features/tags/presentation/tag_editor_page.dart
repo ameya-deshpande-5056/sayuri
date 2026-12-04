@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -12,6 +13,29 @@ import '../../library/data/library_providers.dart';
 import '../../player/data/player_controller.dart';
 import '../data/metadata_providers.dart';
 import '../data/tag_io.dart';
+
+/// A picked cover file: its bytes plus the file name (used for the MIME type).
+typedef PickedArtwork = ({Uint8List bytes, String name});
+
+/// Opens the platform picker for a cover image.
+///
+/// Injected through [tagArtworkPickerProvider] so tests can exercise the
+/// editor's cover field and the tag write without a native dialog.
+Future<PickedArtwork?> pickArtworkWithFilePicker() async {
+  final result = await FilePicker.pickFiles(
+    type: FileType.image,
+    dialogTitle: 'Choose cover art',
+  );
+  if (result.isEmpty) return null;
+  final file = result.single;
+  final bytes = await file.readAsBytes();
+  if (bytes.isEmpty) return null;
+  return (bytes: bytes, name: file.name);
+}
+
+final tagArtworkPickerProvider = Provider<Future<PickedArtwork?> Function()>(
+  (ref) => pickArtworkWithFilePicker,
+);
 
 final metadataCandidatesProvider =
     FutureProvider.family<List<MetadataCandidate>, int>((ref, songId) async {
@@ -225,11 +249,28 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
                             style: Theme.of(context).textTheme.labelSmall,
                           ),
                           const SizedBox(height: 8),
-                          OutlinedButton.icon(
-                            onPressed: () =>
-                                _showCandidates(context, list),
-                            icon: const Icon(Icons.travel_explore_rounded, size: 18),
-                            label: const Text('Find artwork & metadata'),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            children: [
+                              OutlinedButton.icon(
+                                onPressed: () =>
+                                    _showCandidates(context, list),
+                                icon: const Icon(
+                                  Icons.travel_explore_rounded,
+                                  size: 18,
+                                ),
+                                label: const Text('Find artwork & metadata'),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: _pickLocalArtwork,
+                                icon: const Icon(
+                                  Icons.image_outlined,
+                                  size: 18,
+                                ),
+                                label: const Text('Choose image'),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -405,6 +446,38 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  /// Attaches a cover from the device.
+  ///
+  /// Oto allows local artwork picking (G17); Sayuri previously could only pull
+  /// artwork from an online provider, which is useless for private or unusual
+  /// releases. The bytes are held until the user saves, then embedded by the
+  /// normal tag writer.
+  Future<void> _pickLocalArtwork() async {
+    try {
+      final picked = await ref.read(tagArtworkPickerProvider)();
+      if (picked == null) return;
+      final bytes = picked.bytes;
+      if (bytes.isEmpty) return;
+      if (!mounted) return;
+      setState(() {
+        _artwork = bytes;
+        _artworkMime = _mimeFromName(picked.name);
+        _status = 'Artwork loaded from ${picked.name}. Save to embed it.';
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _status = 'Could not read that image: $error');
+    }
+  }
+
+  static String _mimeFromName(String name) {
+    final lower = name.toLowerCase();
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    if (lower.endsWith('.gif')) return 'image/gif';
+    return 'image/jpeg';
   }
 
   Future<void> _showCandidates(BuildContext context, List<Song> songs) async {

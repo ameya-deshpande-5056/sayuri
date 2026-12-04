@@ -1,0 +1,40 @@
+# nfpm configuration for the Linux .deb and .rpm packages.
+#
+# The workflow renders this with envsubst, setting NAME/VERSION/ARCH. Both
+# packages use the same identifiers on every release so `dpkg -i`/`dnf upgrade`
+# replace the installed copy in place and keep the user's library database and
+# settings in ~/.local/share/sayuri.
+name: sayuri
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+section: sound
+priority: optional
+maintainer: Sayuri Maintainers <maintainers@sayuri.invalid>
+vendor: Sayuri
+homepage: https://github.com/sayuri-player/sayuri
+license: MIT
+description: |
+  Clean-room, open-source music player for your own library.
+  Plays every format libmpv/FFmpeg can decode, with gapless playback,
+  crossfade, an equalizer, lyrics, tags and Chromecast.
+depends:
+  - libgtk-3-0
+  - libmpv2 | libmpv1
+contents:
+  - src: bundle
+    dst: /usr/lib/sayuri
+  - src: sayuri.desktop
+    dst: /usr/share/applications/sayuri.desktop
+  # nfpm copies a directory source's *contents* into dst, so name the theme
+  # directory here or the icons land in /usr/share/icons/<size> instead.
+  - src: icons/hicolor
+    dst: /usr/share/icons/hicolor
+  - src: /usr/lib/sayuri/sayuri
+    dst: /usr/bin/sayuri
+    type: symlink
+overrides:
+  rpm:
+    depends:
+      - gtk3
+      - mpv-libs

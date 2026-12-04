@@ -35,6 +35,7 @@ class PlaybackService : MediaBrowserServiceCompat() {
 
     private lateinit var session: MediaSessionCompat
     private var library: List<MediaDescriptionCompat> = emptyList()
+    private var widgetSignature: Triple<String?, String?, Boolean>? = null
     private val main = Handler(Looper.getMainLooper())
 
     private val callback = object : MediaSessionCompat.Callback() {
@@ -103,17 +104,14 @@ class PlaybackService : MediaBrowserServiceCompat() {
     fun update(state: PlaybackStateCompat, metadata: MediaMetadataCompat?) {
         session.setPlaybackState(state)
         if (metadata != null) {
-            session.setMetadata(metadata)
+            // The cover bitmap travels with the metadata, and the player reports
+            // position four times a second, so only a real track change is
+            // handed to the MediaSession.
+            if (metadataChanged(metadata)) session.setMetadata(metadata)
             latestMetadata = metadata
         }
         latestState = state
-        SayuriWidgetProvider.updateAll(this, metadata, state)
-        WidgetCardColoredProvider.updateAll(this, latestMetadata, state)
-        WidgetMd2Provider.updateAll(this, latestMetadata, state)
-        WidgetMd3Provider.updateAll(this, latestMetadata, state)
-        WidgetMd4Provider.updateAll(this, latestMetadata, state)
-        WidgetMd5Provider.updateAll(this, latestMetadata, state)
-        WidgetTextProvider.updateAll(this, latestMetadata, state)
+        updateWidgets(metadata ?: latestMetadata, state)
         if (state.state == PlaybackStateCompat.STATE_PLAYING ||
             state.state == PlaybackStateCompat.STATE_PAUSED
         ) {
@@ -122,6 +120,39 @@ class PlaybackService : MediaBrowserServiceCompat() {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
+    }
+
+    private fun metadataChanged(next: MediaMetadataCompat): Boolean {
+        val current = latestMetadata ?: return true
+        fun same(key: String) =
+            current.getString(key) == next.getString(key)
+        return !same(MediaMetadataCompat.METADATA_KEY_TITLE) ||
+            !same(MediaMetadataCompat.METADATA_KEY_ARTIST) ||
+            !same(MediaMetadataCompat.METADATA_KEY_ALBUM) ||
+            // Identity, not equality: artwork decoding is cached per path.
+            current.getBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART) !==
+            next.getBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART)
+    }
+
+    /**
+     * Widgets show no progress, so they only need a redraw when the track or
+     * the play state changes — not on every position tick.
+     */
+    private fun updateWidgets(metadata: MediaMetadataCompat?, state: PlaybackStateCompat) {
+        val signature = Triple(
+            metadata?.getString(MediaMetadataCompat.METADATA_KEY_TITLE),
+            metadata?.getString(MediaMetadataCompat.METADATA_KEY_ARTIST),
+            state.state == PlaybackStateCompat.STATE_PLAYING,
+        )
+        if (signature == widgetSignature) return
+        widgetSignature = signature
+        SayuriWidgetProvider.updateAll(this, metadata, state)
+        WidgetCardColoredProvider.updateAll(this, metadata, state)
+        WidgetMd2Provider.updateAll(this, metadata, state)
+        WidgetMd3Provider.updateAll(this, metadata, state)
+        WidgetMd4Provider.updateAll(this, metadata, state)
+        WidgetMd5Provider.updateAll(this, metadata, state)
+        WidgetTextProvider.updateAll(this, metadata, state)
     }
 
     fun updateLibrary(items: List<MediaDescriptionCompat>) {
@@ -155,6 +186,7 @@ class PlaybackService : MediaBrowserServiceCompat() {
             .setSmallIcon(R.drawable.ic_stat_sayuri)
             .setContentTitle(title)
             .setContentText(artist)
+            .setLargeIcon(metadata?.getBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART))
             .setContentIntent(PlaybackBridge.openAppIntent(this))
             .setOnlyAlertOnce(true)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

@@ -286,6 +286,15 @@ class _HomeRowSection extends ConsumerWidget {
     if (row.kind == HomeRowKind.folders) {
       return const _FoldersRow();
     }
+    if (row.artists.isNotEmpty) {
+      return HomeArtistSection(
+        title: row.kind.label,
+        artists: row.artists,
+        onTapArtist: (artist) => context.push(
+          '/artist?name=${Uri.encodeQueryComponent(artist.name)}',
+        ),
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -656,6 +665,90 @@ class _PinnedRow extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 8),
+      ],
+    );
+  }
+}
+
+/// A horizontal row of circular artist cards for the artist home rows (G21).
+///
+/// Shared by every artist row kind (Artists, Top artists, On repeat artists,
+/// Trending artists, Forgotten artists), so each one renders real artists and
+/// opens the artist page on the same platforms as the rest of the app.
+class HomeArtistSection extends StatelessWidget {
+  const HomeArtistSection({
+    super.key,
+    required this.title,
+    required this.artists,
+    required this.onTapArtist,
+  });
+
+  final String title;
+  final List<HomeArtist> artists;
+  final ValueChanged<HomeArtist> onTapArtist;
+
+  @override
+  Widget build(BuildContext context) {
+    if (artists.isEmpty) return const SizedBox.shrink();
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SectionHeader(
+          title: title,
+          subtitle: artists.length == 1
+              ? '1 artist'
+              : '${artists.length} artists',
+        ),
+        SizedBox(
+          height: 176,
+          child: ListView.builder(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: artists.length,
+            itemBuilder: (context, index) {
+              final artist = artists[index];
+              return Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: SizedBox(
+                  width: 124,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () => onTapArtist(artist),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        AlbumArtwork(
+                          path: artist.artworkPath,
+                          label: artist.name,
+                          size: 124,
+                          borderRadius: 62,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          artist.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        Text(
+                          artist.subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style:
+                              Theme.of(context).textTheme.bodySmall?.copyWith(
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
       ],
     );
   }

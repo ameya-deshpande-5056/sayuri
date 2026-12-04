@@ -11,6 +11,20 @@
     <string name="shortcut_most_played_long">Play your most played tracks</string>
     <string name="widget_idle">Nothing playing</string>
     <string name="widget_description">Now playing controls</string>
+    <!-- Per-style labels: the launcher widget picker lists every Sayuri style,
+         so they must not all read "Sayuri". -->
+    <string name="widget_label_text_only">Sayuri · Text only</string>
+    <string name="widget_label_md2">Sayuri · Compact</string>
+    <string name="widget_label_md3">Sayuri · Large cover</string>
+    <string name="widget_label_md4">Sayuri · Minimal</string>
+    <string name="widget_label_md5">Sayuri · Spacious</string>
+    <string name="widget_label_card_colored">Sayuri · Card</string>
+    <string name="widget_description_text_only">Title and artist without artwork, for narrow slots</string>
+    <string name="widget_description_md2">Compact now playing with a small cover</string>
+    <string name="widget_description_md3">Large cover with generous spacing</string>
+    <string name="widget_description_md4">Minimal one-line now playing</string>
+    <string name="widget_description_md5">Spacious layout with the largest cover</string>
+    <string name="widget_description_card_colored">Coloured card for the current track</string>
     <string name="widget_play">Play</string>
     <string name="widget_previous">Previous</string>
     <string name="widget_next">Next</string>

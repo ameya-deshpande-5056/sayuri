@@ -42,6 +42,17 @@ class FoldersPage extends ConsumerWidget {
                       ],
                     ),
                   ),
+                  PopupMenuButton<CollectionSort>(
+                    tooltip: 'Sort',
+                    initialValue: ref.watch(folderSortProvider),
+                    onSelected: (value) =>
+                        ref.read(sortActionsProvider).folders(value),
+                    itemBuilder: (_) => [
+                      for (final value in CollectionSort.values)
+                        PopupMenuItem(value: value, child: Text(value.label)),
+                    ],
+                    icon: const Icon(Icons.sort_rounded),
+                  ),
                   IconButton(
                     tooltip: 'Choose folders',
                     onPressed: () => context.push('/settings/library'),

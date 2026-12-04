@@ -1,6 +1,6 @@
 # Sayuri
 
-Sayuri is a clean-room, open-source local music player for Android, Linux,
+Sayuri is a clean-room, open-source local music player for Android, iOS, Linux,
 Windows and macOS. It is built to match Oto Music feature-for-feature —
 including the features Oto sells as premium — while keeping every asset, preset
 and filter written from scratch.
@@ -19,17 +19,20 @@ and filter written from scratch.
 
 | Area | What works today |
 | --- | --- |
-| Library | Folder scan, incremental rescan, tags and embedded artwork, album/artist/genre/folder/playlist browsing, smart playlists (favourites, most played, recently added…), search, multi-folder and excluded-folder settings, artist/genre delimiters |
+| Library | Folder scan, incremental rescan, tags and embedded artwork, album/artist/genre/folder/playlist browsing with a persisted sort choice per list, smart playlists (favourites, most played, recently added…), search, multi-folder and excluded-folder settings, artist/genre delimiters |
 | Playback | Queue with repeat and shuffle, gapless preparation, true dual-deck crossfade, sleep timer with fade-out and finish-track, speed and pitch, ReplayGain (track/album, preamp), pause on audio duck |
 | Decoding | Universal libmpv engine (bundled on Android and desktop) with automatic fallback to the platform decoder for native-looking files; the engine is selectable in Settings |
 | Equalizer | 10/16/32-band graphic EQ with presets, bass boost, virtualizer, and an AutoEq parametric-profile importer + built-in catalogue |
 | Lyrics | Sidecar `.lrc` files, synced lyric view, alignment and font scaling, live LRCLIB/NetEase/Kugou lookup, in-app lyrics editor |
 | Tags | Read and write ID3v2 (MP3), FLAC and Ogg/Opus tags, including artwork; read ID3v1, FLAC, Ogg/Opus and RIFF tags; batch tag editor |
-| Metadata | Artwork/metadata lookup through iTunes, Deezer, MusicBrainz, Cover Art Archive and optional Last.fm |
+| Metadata | Artwork/metadata lookup through iTunes, Deezer, MusicBrainz, Cover Art Archive and optional Last.fm; artist pages show a portrait and biography from Last.fm, with keyless iTunes and Wikipedia fallbacks |
 | Statistics | Listening time, plays, top songs/albums/artists, heatmap, busiest day, streaks and averages |
-| Customisation | Light/dark/system, Material You dynamic colour, AMOLED black, accent presets, ten now-playing themes, configurable grid and bottom navigation, reorderable home rows and pinned shortcuts |
+| Customisation | Light/dark/system, Material You dynamic colour, custom palettes (hue, scheme variant, contrast) with a live theme editor at Settings → Appearance → **Theme editor**, AMOLED black, accent presets, ten now-playing themes, configurable grid and bottom navigation, reorderable home rows, pinned shortcuts and settings search |
+| Sharing | Share a song's audio file, a playlist as an M3U file, or plain text (lyrics) from the song and playlist menus |
 | Backup | Versioned JSON backup/restore of settings, playlists, favourites, pins and play history; scheduled backups through Android WorkManager or a desktop timer; manual export/import |
-| Android surfaces | MediaSession + media notification, Bluetooth/media buttons, Android Auto and Wear OS `MediaBrowserService` library, one home-screen now-playing widget (7 styles now implemented - see the gap list), Chromecast discovery/connect/streaming |
+| Android surfaces | MediaSession + media notification, Bluetooth/media buttons, Android Auto and Wear OS `MediaBrowserService` library, seven home-screen now-playing widget styles (each with its own picker entry, preview and cover art), Chromecast discovery/connect/streaming |
+| iOS surfaces | `AVAudioSession` playback category for background audio, Now Playing info and lock-screen/remote commands through `com.sayuri/ios-playback`, Chromecast local-network discovery, Documents folder as the library |
+| Platforms | Android (universal, armv7, arm64, x86_64 APKs), iOS (IPA), Linux x64/aarch64 (deb, rpm, pkg.tar.zst, AppImage, Flatpak, tarball), Windows x64/arm64 (installer + zip), macOS x64/arm64 (dmg + zip) |
 
 ## Supported formats
 
@@ -46,9 +49,10 @@ Tag support:
 - **Read:** ID3v2.3/2.4, ID3v1, FLAC, Ogg/Opus, RIFF/INFO, embedded artwork
   and stream-level tags.
 
-Not read or written yet: AAC/M4A `ilst` atoms (playback works, tags fall back
-  to path-derived values) and embedded `USLT`/`SYLT` lyric frames. See
-  [docs/STATUS.md](docs/STATUS.md).
+M4A/MP4 `ilst` atoms and embedded `USLT`/`SYLT` lyric frames are read and
+written. Not yet covered: dedicated tag paths for AIFF, APE, WavPack, DSF and
+TTA (playback works; those tags fall back to path-derived values). See
+[docs/STATUS.md](docs/STATUS.md).
 
 ## Build and run
 
@@ -57,7 +61,7 @@ export PATH="$HOME/develop/flutter/bin:$PATH"
 
 flutter pub get
 flutter run -d linux        # or windows, macos
-flutter run -d <android-id>
+flutter run -d <android-id> # or an iOS simulator/device on macOS
 ```
 
 Requirements: Flutter (Dart 3), Linux needs `sqlite3` and the `libmpv.so.2`
@@ -80,6 +84,32 @@ timeout 500 flutter test integration_test/crossfade_test.dart -d linux
 timeout 500 flutter test integration_test/online_test.dart -d linux
 ```
 
+## Releases
+
+Pushing a `v*` tag (or running the **Release** workflow manually) builds every
+platform and attaches it to the GitHub release:
+
+| Target | Artefacts |
+| --- | --- |
+| Android | universal APK, `arm64-v8a`, `armeabi-v7a`, `x86_64` APKs |
+| iOS | unsigned `.ipa` (signing needs your Apple certificate) |
+| Linux x86_64 / aarch64 | `.deb`, `.rpm`, `.pkg.tar.zst`, `.AppImage`, `.flatpak`, `.tar.gz` |
+| Windows x64 / arm64 | Inno Setup installer and portable `.zip` |
+| macOS x64 / arm64 | `.dmg` and `.zip` |
+
+Every build keeps the same application id, package name and signing identity and
+carries an increasing build number, so a new release installs **over** the
+existing app without uninstalling it. Who signs what, and the four
+`ANDROID_KEYSTORE_*` secrets, are described in
+[packaging/README.md](packaging/README.md).
+
+Every build job depends on a `validate` job that runs
+`tool/validate_release_surface.py`, actionlint over all workflows, shellcheck
+over the packaging scripts, `flutter analyze` and `flutter test`. The validator
+checks the workflow's upload paths against the steps that produce them, the
+nfpm/Flatpak/desktop/AppStream/Inno recipes, and the iOS/macOS bundle ids,
+version keys, deployment targets and native channel names.
+
 ## Architecture at a glance
 
 ```
@@ -96,21 +126,33 @@ lib/
     stats/         listening aggregation, UI
     home/ albums/ artists/ genres/ folders/ playlists/ songs/ settings/ about/
 android/           MediaBrowserService, widget provider, Flutter↔native bridge
+ios/               Runner project, Now Playing bridge, iOS surface keys
+.github/workflows/release.yml   tagged releases for every platform
+packaging/         deb/rpm, Arch, AppImage, Flatpak, Inno Setup recipes
 ```
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the data flow,
 [docs/STATUS.md](docs/STATUS.md) for the implementation matrix,
-[docs/OTO_GAP_LIST.md](docs/OTO_GAP_LIST.md) for the 31 remaining gaps against
-the decompiled Oto Music 5.1.8, and [docs/GOALS.md](docs/GOALS.md) for the
+[docs/OTO_GAP_LIST.md](docs/OTO_GAP_LIST.md) for the remaining gaps against the
+decompiled Oto Music 5.1.8, and [docs/GOALS.md](docs/GOALS.md) for the
 product goals and acceptance criteria.
 
 ## Verification status
 
 Proven on this host:
 
-- `flutter analyze`: no errors, no warnings (only pre-existing `RadioListTile` /
-  `onChanged` deprecation infos).
-- `flutter test`: 106/106 tests pass.
+- `flutter analyze`: no issues.
+- `flutter test`: the full suite passes (194 tests), including the palette
+  generator and theme editor, PLS import/export with sparse indices, the
+  startup-scan decision, changelog asset loading, local artwork persistence,
+  settings search, sharing, and the artist portrait/biography lookup with its
+  keyless iTunes and Wikipedia fallbacks.
+- `tool/validate_release_surface.py`: 280 checks pass (including the iOS
+  appiconset against `Contents.json` — every size, no alpha, no stale files —
+  and the five Android monochrome layers plus their adaptive-icon reference); actionlint 1.7.12,
+  shellcheck 0.10.0, `desktop-file-validate`, `appstreamcli validate`,
+  `flatpak-builder --show-manifest` and `xmllint` are clean, and nfpm packages
+  deb + rpm from the staged tree.
 - `flutter build linux --debug` and `flutter build apk --debug` succeed.
 - Real decode/playback integration tests pass against
   `/home/ameya/Music/Ado - UTAS SONGS ONE PIECE FILM RED` and
@@ -127,6 +169,9 @@ Not yet proven (needs hardware):
   Android Auto/Wear OS and the home-screen widget.
 - Chromecast end-to-end streaming to a real receiver.
 - Windows and macOS builds (no MSVC/Xcode on this Linux host).
+- iOS build, background audio and lock-screen controls (no Xcode on this host).
+- The release workflow end to end (it needs a `v*` tag and the Android
+  keystore secrets; see [packaging/README.md](packaging/README.md)).
 - Audible EQ result (filter chain is applied and unit-tested, but not heard).
 - A scheduled background backup firing on a real device.
 
@@ -135,7 +180,10 @@ Not yet proven (needs hardware):
 One design ships on every platform. `store/icon/sayuri-icon-v9.svg` is the
 source; `tool/render_app_icons.py` (Pillow) renders
 `store/icon/sayuri-icon-2048.png` into the Android launcher/adaptive icons,
-Linux hicolor sizes, macOS appiconset, Windows `.ico` and the store listings.
+Linux hicolor sizes, the iOS and macOS appiconsets, Windows `.ico` and the
+store listings. The Android 13 monochrome layer is rasterised from the flower
+glyph vector (`res/drawable/ic_stat_sayuri.xml`), since the system only uses
+that layer's alpha for themed icons.
 
 ## Credits
 

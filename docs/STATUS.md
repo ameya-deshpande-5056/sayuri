@@ -1,15 +1,22 @@
 # Sayuri implementation status
 
-Last verified: 2026-12-03, on the owner's Linux machine
+Last verified: 2026-12-04, on the owner's Linux machine
 (`/home/ameya/sayuri`, Flutter from `$HOME/develop/flutter/bin`).
 
 ## Verification snapshot
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Static analysis | `flutter analyze` | 0 errors, 0 warnings; 14 pre-existing `RadioListTile`/`onChanged` deprecation infos |
-| Unit/widget tests | `flutter test` | 116 / 116 pass |
-| Linux bundle | `flutter build linux --debug` | builds `build/linux/x64/debug/bundle/sayuri` |
+| Static analysis | `flutter analyze` | 0 issues |
+| Unit/widget tests | `flutter test` | 194 / 194 pass |
+| Release surface | `python3 tool/validate_release_surface.py` | 280 checks pass (workflow uploads vs producers, nfpm, Flatpak, desktop/AppStream, Inno, iOS/macOS wiring, Android ids, iOS icon set against `Contents.json`: size, no alpha, no unreferenced files; Android monochrome layers exist in all five densities and `mipmap-anydpi-v26/ic_launcher.xml` references the generated layer) |
+| Workflow lint | `actionlint` 1.7.12 | clean on every workflow |
+| Script lint | `shellcheck -x packaging/*/*.sh` 0.10.0 | clean |
+| Package metadata | `desktop-file-validate`, `appstreamcli validate`, `flatpak-builder --show-manifest`, `xmllint` | clean |
+| nfpm packaging | `nfpm package -p deb` / `-p rpm` on the staged bundle | `sayuri_1.0.0_amd64.deb` and `sayuri-1.0.0-1.x86_64.rpm` built; deps `libgtk-3-0, libmpv2 \| libmpv1` |
+| Linux bundle | `flutter build linux --release` | builds `build/linux/x64/release/bundle/sayuri`, with the changelog asset bundled |
+| Linux packages | `packaging/appimage`, `packaging/arch`, `nfpm` | AppImage (21 MB) built and extracted; `sayuri-1.0.0-1-x86_64.pkg.tar.zst` built; deb/rpm built, deps `libgtk-3-0, libmpv2 \| libmpv1`, icons under `/usr/share/icons/hicolor` |
+| Android release signing | `flutter build apk --release --target-platform android-arm64` with a throwaway keystore | signed release APK built (50.6 MB), so the `key.properties` branch works |
 | Android bundle | `flutter build apk --debug` | builds `build/app/outputs/flutter-apk/app-debug.apk` (223 MB) |
 | Real decoding | `flutter test integration_test/playback_test.dart -d linux` | passes: 9/9 songs from both reference folders decode and play, position advances, no mpv errors |
 | Real crossfade | `flutter test integration_test/crossfade_test.dart -d linux` | passes: two real Ogg decoders overlap, queue advances |
@@ -21,6 +28,18 @@ Last verified: 2026-12-03, on the owner's Linux machine
 | Area | State | Evidence |
 | --- | --- | --- |
 | Library scan (folders, excluded folders, delimiters, progress) | Implemented | unit tests, real scan of both reference folders |
+| Automatic launch scan (empty or >7 days stale, records `sayuri.lastScan`) | Implemented (G5) | `startup_scan.dart` + `startup_scan_test.dart` (empty/stale/fresh/future clock, success-only timestamp) |
+| M3U/M3U8 **and PLS** playlist import/export | Implemented (G7) | `playlist_import_export_test.dart` |
+| Changelog page fed by the bundled `assets/changelog/CHANGELOG.md` | Implemented (G25) | `changelog_test.dart`, `changelog_page_test.dart` (loads the bundled asset) |
+| Local artwork picking in the tag editor | Implemented (G17 partial) | `tag_editor_artwork_test.dart`: injected picker → cover field → save → `TagIO.read` returns the bytes |
+| Custom Material You palettes (hue / variant / contrast) | Implemented (G11) | `theme_editor_test.dart` (hue changes scheme, contrast ratio, monochrome, AMOLED) |
+| Theme editor screen at `/theme-editor` | Implemented (G12) | `theme_editor_test.dart`, `settings_search_test.dart` |
+| Settings search | Implemented (G13) | `settings_search_test.dart` |
+| Artist portrait + biography on the artist screen | Implemented (G10) | `artistInfoProvider` merges Last.fm, keyless iTunes and keyless Wikipedia; `artist_info_test.dart`, `artist_detail_test.dart` |
+| Sharing (song file, playlist M3U, text) | Implemented (G15) | `share_service_test.dart` |
+| Seven widget styles | Implemented (G6) | six extra layouts + providers, each with its own picker label, description and preview layout; widgets draw the track cover and cold-start taps open the app |
+| iOS target (audio session, Now Playing + remote commands, Documents library, Cast entitlements) | Generated and wired | not built (no Xcode on this host) |
+| Release workflow for Android/iOS/Linux/Windows/macOS with in-place upgrades | Implemented | workflow + packaging YAML validated; not yet run on CI |
 | Database (songs, playlists, play events, pinned items, impressions, folder rules; schema v1, raw SQL) | Implemented | database tests |
 | Browsing (songs, albums, artists, genres, folders, playlists, smart playlists), search, pinned items | Implemented | widget/unit tests, smoke test |
 | Queue, repeat, shuffle, history | Implemented | `queue_test.dart` |
@@ -34,42 +53,42 @@ Last verified: 2026-12-03, on the owner's Linux machine
 | Lyrics: synced `.lrc` parser, sidecar store, embedded (`USLT`/`SYLT`, Vorbis `LYRICS`, MP4 `©lyr`), editor | Implemented | `lrc_test.dart`, `mp4_and_lyrics_test.dart` |
 | Online lyrics: LRCLIB, NetEase, Kugou clients | Implemented; LRCLIB live-verified | `online_test.dart` |
 | Metadata/artwork: iTunes, Deezer, MusicBrainz, Cover Art, optional Last.fm | Implemented; iTunes and MusicBrainz live paths verified (Deezer region-closed, MusicBrainz throttled) | `online_test.dart` |
+| Artist metadata: portrait + biography with Last.fm → iTunes → Wikipedia fallback | Implemented (G10) | `artist_info_test.dart` (merge, parse, keyless providers), `artist_detail_test.dart` (screen) |
 | Tag reading: ID3v1/v2.3/2.4, FLAC, Ogg/Opus, M4A/MP4 (`ilst`), RIFF/INFO, APIC/`covr` artwork | Implemented | `tag_io_test.dart`, `mp4_and_lyrics_test.dart` |
 | Tag writing: ID3v2.4 (MP3), FLAC, Ogg/Opus, M4A/MP4 (`ilst` + `stco`/`co64`), artwork, embedded lyrics | Implemented | `vorbis_tag_writer_test.dart`, `mp4_and_lyrics_test.dart` with real ffmpeg/ffprobe |
 | Tag editor UI (single & batch multi-select) | Implemented | smoke test |
 | Listening statistics (totals, top lists, heatmap, streaks) | Implemented | stats unit tests + UI |
-| Theming (light/dark/system, dynamic colour, AMOLED, accents, 10 now-playing themes, grid, nav items, home rows) | Implemented | widget tests |
+| Theming (light/dark/system, dynamic colour, custom palettes, AMOLED, accents, 10 now-playing themes, grid, nav items, home rows, theme editor) | Implemented | `theme_editor_test.dart`, `settings_search_test.dart` |
 | Backup/restore (versioned JSON: settings, playlists, pins, play events, favourites) | Implemented | `database_backup_test.dart` |
 | M3U/M3U8 playlist import/export | Implemented | `playlist_import_export_test.dart`; native file/save pickers wired into the playlists UI |
-| Album, artist and genre collection sorting | Implemented | Name and song-count controls in each grid/list |
+| List sorting for songs, albums, artists, genres, folders and playlists | Implemented (G8) | Sort menus write through `SortActions` into persisted `AppSettings`; `sort_persistence_test.dart` (JSON round-trip, restart, folder/playlist ordering, unknown-value fallback) |
+| Home artist rows (Artists, Top, On repeat, Trending, Forgotten) | Implemented (G21) | Artist cards come from `RecommendationEngine.artistCatalog` through `HomeArtistSection`; `home_artists_test.dart` (aggregation, row generation, render/tap) |
 | Scheduled backup (Android WorkManager 6 h, desktop 30 min timer, every interval/off) | Implemented and wired; schedule logic unit-tested | `backup_schedule_test.dart` |
 | Android MediaSession + media notification + media buttons | Implemented (compiled into APK) | not device-verified |
 | Android Auto / Wear OS `MediaBrowserService` | Implemented (compiled into APK) | not device-verified |
-| Home-screen now-playing widget + controls | Implemented (compiled into APK) | not device-verified |
+| Home-screen now-playing widget + controls (cover art, per-style picker entries, transport buttons) | Implemented (compiled into APK) | not device-verified |
 | Chromecast discovery/connect/local-file streaming/controls | Implemented (compiled into APK) | not device-verified |
 | Desktop targets (Linux, Windows, macOS) with titles, sizes, icons, install rules | Generated; Linux built | Windows/macOS builds require their host OS |
-| App icons (Android legacy + adaptive + monochrome, Linux hicolor, macOS appiconset, Windows `.ico`, store PNGs) | Regenerated from `store/icon/sayuri-icon-v9.svg` via `tool/render_app_icons.py` | sizes verified, APK built |
+| App icons (Android legacy + adaptive + monochrome, Linux hicolor, iOS and macOS appiconsets, Windows `.ico`, store PNGs) | Regenerated via `tool/render_app_icons.py`: the colour master for everything else, and the flower glyph vector for the Android 13 monochrome layer (`drawable-*/ic_launcher_monochrome.png`, referenced by `mipmap-anydpi-v26/ic_launcher.xml`) | sizes verified, monochrome drawable packaged in the APK, no alpha channel in the iOS/macOS sets, APK built |
 | Automatic app icons source workflow | `store/icon/`, `tool/render_app_icons.py`, pubspec `flutter_launcher_icons` pointed at the new master | — |
 
 ## Remaining work and gaps
 
 A complete, evidence-based comparison against the decompiled Oto Music 5.1.8 is
-in [OTO_GAP_LIST.md](OTO_GAP_LIST.md): 31 concrete gaps (G1–G31), including
-the release `INTERNET` permission, runtime permission onboarding, Cast
-discovery permissions, the missing six widget styles (G6 - 7 styles now implemented),
-playlist import/export, sorting beyond songs, automatic library scans and
-artist images/info (G10 - Last.fm metadata added).
+in [OTO_GAP_LIST.md](OTO_GAP_LIST.md): 31 concrete gaps (G1–G31), now **20
+closed, 1 partial and 10 open**. The open rows are shortcut categories (G14),
+localisation (G16), wider tag formats (G17), scoped-storage writes (G18),
+recommendation jobs (G22), migrations (G23), the external-player task (G24),
+Android Auto/Cast declarations (G28), the media-button receiver (G30) and the
+editorial letter animation (G31). Partial: word-level lyrics animation (G26).
 
 ### Blocking gaps found by the Oto comparison
 
-1. **`INTERNET` is only in the debug/profile manifests.** Release builds cannot
-   reach LRCLIB, iTunes, MusicBrainz, cover art or Cast artwork. (G1)
-2. **No runtime permission onboarding.** `permission_handler` is never used in
-   `lib/`; `READ_MEDIA_AUDIO` and `POST_NOTIFICATIONS` may never be granted on
-   Android 13+. (G2, G4)
-3. **Cast discovery permissions are missing** (`NEARBY_WIFI_DEVICES`,
-   `ACCESS_LOCAL_NETWORK`, `ACCESS_WIFI_STATE`,
-   `CHANGE_WIFI_MULTICAST_STATE`). (G3)
+All three original blockers are closed: `INTERNET`/`ACCESS_NETWORK_STATE` are in
+the main manifest (G1), runtime permission onboarding runs on first start (G2,
+G4), and the Cast/Wi-Fi permissions are declared with `neverForLocation` (G3).
+The open gap list is now documentation and polish; see
+[OTO_GAP_LIST.md](OTO_GAP_LIST.md).
 
 ### Must be verified on hardware (no device/receiver on this host)
 
@@ -101,16 +120,26 @@ artist images/info (G10 - Last.fm metadata added).
 5. **MusicBrainz throttling.** The client sends a descriptive User-Agent and
    retries 503/429, but this IP is rate-limited right now; the live test skips
    after retries and still passes through the combined service (iTunes).
-6. **Distribution packaging.** The APK is signed with debug keys; a release
-   keystore, store listing copy and a project licence are not in the repository
-   yet. Store PNGs exist (`store/playstore.png`, `store/appstore.png`).
-7. **iOS.** Not a target (see GOALS.md: Android, Linux, Windows, macOS). The
-   Cast/Car plist keys for iOS are therefore not present.
+6. **Distribution packaging.** `.github/workflows/release.yml` and
+   `packaging/` build APKs, an unsigned IPA, deb/rpm/pkg.tar.zst/AppImage/
+   Flatpak/tarball, Windows installer + zip and macOS dmg + zip. Release APKs
+   need the four `ANDROID_KEYSTORE_*` secrets to keep one signing key across
+   versions; without them Gradle falls back to the debug key, which cannot
+   upgrade a released install. The IPA is unsigned (no Apple certificate here).
+   The workflow has a `validate` job (validator + actionlint + shellcheck +
+   analyze + tests) that every build job depends on, but the workflow itself has
+   not run on GitHub from this host. Store listing copy and a project licence
+   are still open.
+7. **iOS.** Target generated (`ios/`, `media_kit_libs_ios_audio`, background
+   audio, Now Playing/remote commands, Chromecast Bonjour keys, Documents as the
+   library). It has not been built or run — this host has no Xcode — so the iOS
+   audio session and lock-screen controls are unverified.
 
 ### Documentation and housekeeping
 
 - [x] `docs/OTO_GAP_LIST.md`: complete Sayuri vs Oto Music 5.1.8 gap register.
-- [ ] Close or revise each G1–G31 item there as work lands, with evidence.
+- [x] Reconcile every G1–G31 row with the code: closed rows name their file,
+  partial/open rows name what is missing.
 
 
 - [x] `README.md`, `AGENTS.md`, `docs/GOALS.md`, `docs/ARCHITECTURE.md` and this

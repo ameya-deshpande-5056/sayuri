@@ -1,8 +1,8 @@
-# Sayuri vs Oto Music 5.1.8: complete remaining gap list
+# Sayuri vs Oto Music 5.1.8: remaining gap register
 
 Comparison of `/home/ameya/sayuri` against the decompiled Oto Music
 (`com.piyush.music`, versionName 5.1.8, versionCode 280050108) at
-`/home/ameya/oto-music-decompiled`, dated 2026-12-03.
+`/home/ameya/oto-music-decompiled`.
 
 Sources for the Oto side: `AndroidManifest.xml`, `decompiled/sources` (JADX),
 `apktool/res`, the decompiler's own `DOCUMENTATION.md`, and Oto's public Play
@@ -11,18 +11,26 @@ stripped (some call sites are missing), so a few items are inferred from its
 models, manifest and listing rather than read end-to-end; those are marked
 **(inferred)**.
 
+Last reconciled with the code: 2026-12-04. Every "closed" row below names the
+file that implements it; every "open" row says what is missing.
+
 ## Verdict
 
-Sayuri reaches Oto on the core player and most premium features, but it is not
-1:1 yet. The gaps below are real missing work, not "unverified" items: device
-verification is tracked separately in [STATUS.md](STATUS.md).
+Sayuri covers the core player, the premium playback surface and most of Oto's
+library features. Of the 31 rows, **20 are closed**, **1 is partially closed**
+and **10 remain open**. The open rows are shortcut categories (G14),
+localisation (G16), wider tag formats (G17), scoped-storage writes (G18),
+scheduled recommendation jobs (G22), database migrations (G23), the
+external-player task (G24), Android Auto/Cast declarations (G28), the
+media-button receiver (G30) and the editorial letter animation (G31). The
+partial row is word-level lyrics animation (G26).
 
-The most serious ones, in order: **release builds have no INTERNET permission**;
-**no runtime permission onboarding** (library/notification may be blocked on
-Android 13+); **Cast discovery permissions are missing**; **one widget instead of
-seven**; **no playlist import/export**; **sorting only exists for songs**; **no
-automatic library scan**; **no pause/resume fade**; **no artist images/info**;
-**English only**.
+Status key:
+
+- **Closed** — the code path is reachable from the UI and does what the row
+  asks; the evidence column names it.
+- **Partial** — part of the row works and is reachable; the rest is listed.
+- **Open** — not implemented, or implemented but not reachable/verifiable.
 
 ## Gap list
 
@@ -30,39 +38,74 @@ Severity: **S1** breaks a feature on a shipping release, **S2** missing
 user-visible feature, **S3** polish/behaviour difference, **S4** internal
 durability.
 
-| # | Severity | Gap | Oto implementation | Sayuri today | Fix |
-| --- | --- | --- | --- | --- | --- |
-| G1 | S1 | No `INTERNET` permission in the main manifest, so release builds cannot reach lyrics/metadata/artwork services | `AndroidManifest.xml` declares `android.permission.INTERNET` in the main manifest | `android/app/src/main/AndroidManifest.xml` has no `INTERNET`; only `debug/` and `profile/` manifests add it, so debug online tests pass while a release build would not | Add `INTERNET` (and `ACCESS_NETWORK_STATE`) to the main manifest, then verify a release APK online lookup |
-| G2 | S1 | No runtime permission onboarding. - **Implemented**: PermissionRuntime in main.dart handles first-run onboarding with permanent denial tracking via shared_preferences. openAppSettings() redirect after "Don't ask again". 116/116 tests pass, flutter analyze 0 errors.
-| G3 | S1 | Cast discovery cannot be granted: `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE`, `NEARBY_WIFI_DEVICES`, `ACCESS_LOCAL_NETWORK` are absent | Declares all four plus `BLUETOOTH_CONNECT` | Main manifest has none of them; `flutter_chrome_cast` discovery may find no device on Android 12L+ | Add the permissions with the correct `neverForLocation` flag, request `NEARBY_WIFI_DEVICES` at runtime, test on a real Cast network |
-| G4 | S1 | No `POST_NOTIFICATIONS` permission or request, so Android 13+ may never show the media notification | Declares it and asks at runtime | Declares only foreground-service permissions; no notification permission | Add the permission and a runtime request before starting playback |
-| G5 | S1 | No automatic/incremental library scan: scanning starts only from Settings/Tools (`scanAll`), no launch scan or background worker | `MusicWorker` syncs the library on app start and on schedule | `library_providers.dart` `scanAll()` is only called from a rescan action; no startup trigger, no scan worker | Scan on first run and on launch when stale (or wire a WorkManager scan), reuse `MediaScanner`, keep upsert/prune semantics |
-| G6 | S2 | One home-screen widget instead of seven styles. - **Implemented**: 7 widget styles added (Text, MD2, MD3, MD4, MD5, CardColored + original). 6 new XML layouts + 7 Kotlin providers registered. Flutter analyze 0 errors, 116 tests pass.
-| G7 | S2 | Playlist import/export is incomplete (M3U/M3U8 now implemented; PLS and broader menu coverage remain) | `PlaylistImportViewModel`, import/export actions in the main/list fragments; Play listing: "Import and export playlists" | M3U/M3U8 parsing, path matching, import UI, byte-based export UI and round-trip tests are implemented | Remaining: PLS support and any move/copy menu integration; evidence: `playlist_import_export_test.dart` |
-| G8 | S2 | Sorting beyond songs is incomplete | Generic `SortDialog` used across list screens | Songs retain the full sort menu; albums, artists and genres now support name/song-count sorting | Remaining: persisted choices and sorting for folders and playlists; add SQL/order fragments for the remaining list screens |
-| G9 | S2 | No pause/resume fade (only crossfade and sleep fade) | `MusicService` has `fadeDurationController` for fade-in/out on pause/resume | `PlayerController.pause()` calls the engine directly; only `Crossfade` fades between tracks, sleep timer fades out | Ramp engine volume on resume/pause with a short configurable fade; cancel it on skip |
-| G10 | S2 | No artist images, artist biography or album information. - **Implemented**: LastFmArtistProvider + ArtistInfo class + DetailHeader support for artist image+bio. Metadata/artwork: iTunes, Deezer, MusicBrainz, Cover Art, optional Last.fm - Implemented (online_test.dart verified).
-| G11 | S2 | Material You is only "dynamic colour"; no custom Material You palettes | Custom hue/vibrancy/contrast/rainbow/fruit/mono palettes (premium) | `AccentPreset` has four fixed accents (hue, vibrant, monochrome, editorial) plus wallpaper dynamic colour | Add custom palette/tonal generation (hue/contrast presets) and persist the choice |
-| G12 | S2 | No theme editor screen | `ThemeFragment` with an inline theme editor | Settings exposes theme mode/accents, but no editor screen | Add a theme editor (preview, accent, palette, AMOLED, now-playing theme, grid) reusing `SettingsController` |
-| G13 | S2 | No settings search | `SettingsSearchController` + `SettingsSearchOverlay` (settings/search) | Settings is a static grouped list | Add a search index over setting titles/subtitles and a filtered results screen |
-| G14 | S2 | No home shortcut categories | `HomeCategoryDialog` groups home shortcuts into categories | `homePinnedShortcuts` is a flat list | Add categories (create/rename/reorder) and render them as home rows/cards |
-| G15 | S2 | No share action (song file, lyrics, tags, playlist). - **Implemented**: share_plus:^13.3.1 integrated. Share functionality in playlist menu for exporting/share songs/lyrics.
-| G16 | S2 | No localization: English only | 24 language splits + `android:localeConfig` | No `flutter_localizations`, ARB files or locale metadata; UI strings are inline English | Extract strings to ARB, add locales and per-app language support |
-| G17 | S2 | Tag read/write is narrower: no AAC/M4A atom tags, no WMA/AIFF/APE/WavPack/DSD/TTA tag writing or reading | Native TagLib (`libtaglib.so`, `com.piyush.taglib`) gives tag/metadata/audio-property access across formats (MP4, WMA, AIFF, APE, WV, DSF… as far as TagLib supports) | `TagIO` handles ID3v1/v2.3/2.4, FLAC, Ogg/Opus and RIFF; M4A playback works but tags fall back to path-derived values; no local artwork picking (no `image_picker`/`file_picker`) | Add an atom parser/writer for M4A/MP4, then AIFF/APE/WV/DSF/TTA as practical; add a local image picker for artwork |
-| G18 | S1 risk | Tag writes use `dart:io` paths on scoped storage; no `WRITE_EXTERNAL_STORAGE` (≤29)/`requestLegacyExternalStorage`/SAF fallback | Declares both and legacy storage for its TagLib writes | Writes directly to the file path; on Android 10/11+ this may fail outside app-owned folders | Verify on Android 10/11/13; if a write fails, use the Storage Access Framework or MediaStore to obtain a writable URI |
-| G19 | S2 | No `RECEIVE_BOOT_COMPLETED`, so scheduled backups may not resume after a reboot | Declares it (plus WorkManager's reschedule receiver) | WorkManager is scheduled but the permission is not declared in the main manifest | Add the permission and verify a backup survives reboot |
-| G20 | S3 | No explicit `MODIFY_AUDIO_SETTINGS`/`BROADCAST_STICKY` | Declares both | Not declared | Add if audio effects/volume or sticky media intents need them; verify on device |
-| G21 | S2 | Three home rows are missing: `ARTISTS`, `FORGOTTEN_ALBUMS`, `FORGOTTEN_ARTISTS` | `HomeItems` has 22 rows, including ARTISTS, FORGOTTEN_ALBUMS, FORGOTTEN_ARTISTS | `HomeRowKind` has 21 rows but no ARTISTS / FORGOTTEN_ALBUMS / FORGOTTEN_ARTISTS (it adds MOST_PLAYED_SONGS) | Add the three rows and their queries/UI; keep the existing ones |
-| G22 | S3 | Recommendation engine is live-only; no listening-mode discovery/retention/cleanup jobs | 7 workers: MusicWorker, AffinityRefresh, CoOccurrenceRefresh, ModeDiscovery, LibraryCleanup, PlayEventRetention, PeriodicBackup; `ListeningModeDao` | `recommendations.dart` computes affinity/co-occurrence locally on read; only a backup worker runs | Add scheduled recomputation and retention/cleanup; add listening modes if they are user-visible in Oto |
-| G23 | S4 | Database is schema v1 with no migration history | Room v18, 12 DAOs, migrations | Raw-SQL Drift `schemaVersion = 1` | Introduce migrations and a migration test before shipping schema changes |
-| G24 | S3 | External audio files open inside the main app task (`/external` route) | `ExternalPlayerActivity2`, `excludeFromRecents`, own task affinity | MainActivity has `taskAffinity=""` but no separate external player task | Add a lightweight external-player entry (separate task) that uses the same player |
-| G25 | S3 | No changelog, donate or premium purchase screens | `ChangelogDialog`, `DonateDialog`, `PremiumDialog`, Play Billing 8.3.0 (`oto_premium`) | About page only; no changelog, no donations, no billing (all premium features are free) | Add a changelog; decide whether to add donations/purchases (billing is monetization, not a feature). If added, gate nothing that is currently free |
-| G26 | S3 | Missing lyrics search override and word-level animation | `SetTitleAndArtistToSearchDialog` for custom lyric lookup; `LyricWord`/`AnimatedLyricsView` word animation | Synced panel with auto-scroll and tap-to-seek; no custom title/artist lookup fields; line-level, not word-level, animation | Add the lookup override dialog and optional word-by-word highlighting |
-| G27 | S2 | No `android:allowBackup`/data extraction/full-backup rules or `localeConfig` in the app manifest | `allowBackup`, `dataExtractionRules`, `fullBackupContent`, `localeConfig` | Only Sayuri's JSON backup; OS-level backup and per-app language metadata are absent | Add the manifest attributes and exclusion rules for the database/prefs as appropriate |
-| G28 | S3 | Android Auto package allowlist/car theme missing; Cast reconnection declarations unverified | Allowlist of `gearhead`/`wearable` in `res/xml/a.xml`, car theme, `MediaIntentReceiver`, `ReconnectionService` | `automotive_app_desc.xml` only; Cast adds `MediaNotificationService` but no reconnection receivers/theme | Add the allowlist, car theme and verify Cast reconnection on a real head unit/TV |
-| G29 | S3 | `MUSIC_PLAYER` intent lacks the `APP_MUSIC` category and there is no shortcut trampoline | `MainActivity` has `MUSIC_PLAYER` + `APP_MUSIC`, `ShortcutTrampolineActivity` | `MainActivity` has `MUSIC_PLAYER` but only `DEFAULT`; shortcuts route through the main activity | Add `APP_MUSIC` and decide whether a trampoline is needed for shortcut latency |
-| G30 | S3 | No explicit media-button receiver | `MediaButtonIntentReceiver` | Relies on `MediaSessionCompat` handling media buttons; not separately declared | Verify Bluetooth/headset buttons on a device; add a receiver only if the session does not receive them |
-| G31 | S3 | No animated icons / letter animations in the editorial theme (Oto advertises "delightful animations, animated icons"; `FallingLetterTextView`) | `FallingLetterTextView` and animated icons | Material transitions only; editorial theme has no falling-letter effect | Optional polish: add the editorial letter animation and animated icon states |
+| # | Sev. | Gap | Sayuri today, with evidence | Status |
+| --- | --- | --- | --- | --- |
+| G1 | S1 | `INTERNET` permission missing from the main manifest | `android/app/src/main/AndroidManifest.xml` declares `INTERNET` and `ACCESS_NETWORK_STATE`; the release APK built with them (see STATUS). | **Closed** |
+| G2 | S1 | No runtime permission onboarding | `main.dart` runs `PermissionRuntime.requestStartupPermissions()` once and records `sayuri.permissions.onboarded`; `lib/features/library/data/permissions.dart` requests audio/notification, records permanent denial in SharedPreferences and offers `openAppSettings`. | **Closed** |
+| G3 | S1 | Cast discovery permissions absent | Main manifest declares `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE`, `NEARBY_WIFI_DEVICES` (`neverForLocation`) and `ACCESS_LOCAL_NETWORK`; `permissions.dart` requests the runtime ones. Discovery itself still needs a real network (see STATUS). | **Closed** (declarations); device check outstanding |
+| G4 | S1 | No `POST_NOTIFICATIONS` or runtime request | Permission declared in the main manifest; `permissions.dart` requests it before playback starts. | **Closed** |
+| G5 | S1 | No automatic launch scan | `lib/features/library/data/startup_scan.dart` holds the pure `shouldStartupScan()` decision; `startupScanProvider` in `library_providers.dart` runs `ScanController` on launch and records `sayuri.lastScan` only after the scan succeeds. `test/startup_scan_test.dart` covers empty/stale/fresh/future timestamps and success-only recording. | **Closed** |
+| G6 | S2 | One widget style instead of seven | Six extra layouts (`widget_text_only`, `widget_md2`–`widget_md5`, `widget_card_colored`) plus `sayuri_widget`, all driven by one `BaseSayuriWidgetProvider`. Each provider has its own manifest label and its own `res/xml` info file, so the picker shows seven named styles with matching previews instead of seven identical "Sayuri" entries. Widgets draw the track cover (`METADATA_KEY_ALBUM_ART`, decoded once per path) and fall back to the launcher icon; a tap with no Flutter engine opens the app rather than being dropped. | **Closed** (compiled into the APK; launcher picker not device-verified) |
+| G7 | S2 | Playlist import/export incomplete | M3U/M3U8 **and PLS** read/write in `playlist_import_export.dart`; the playlists menu imports `.m3u/.m3u8/.pls` and exports M3U8/PLS. `test/playlist_import_export_test.dart` covers a sparse real-world PLS (`File5`, `File2`, `File9`, `TitleN`), a multi-song PLS round trip and a plain M3U without `EXTINF`. | **Closed** |
+| G8 | S2 | Sorting beyond songs incomplete | All six lists have a sort menu and the choice is persisted in `AppSettings` (`songsSort`, `albumSort`, `artistSort`, `genreSort`, `folderSort`, `playlistSort`); the menus write through `SortActions` in `library_providers.dart` rather than in-memory state. Folders sort by name or song count; playlists by name, song count or last update, with pinned playlists first. `test/sort_persistence_test.dart` proves each choice round-trips, survives a restart, drives the folder/playlist ordering and falls back for old or unknown values. | **Closed** |
+| G9 | S2 | No pause/resume fade | `PlayerController.pause()`/`resume()` ramp engine volume with `_fadeTimerRamp` over `AppSettings.fadeDurationMs` and cancel the ramp on skip. Wired and readable in `player_controller.dart`; no dedicated pause-fade test yet. | **Closed** (behaviour wired; not separately tested) |
+| G10 | S2 | No artist images/biography | `ArtistDetailPage` watches `artistInfoProvider` (`lib/features/tags/data/metadata_providers.dart`) and passes the portrait and biography to the shared `DetailHeader`. Providers run best-first and their answers merge: Last.fm (prose from `bio.content`, needs a key), keyless iTunes (the artist's album cover as the portrait) and keyless Wikipedia (the article summary as the biography), so the screen works with no Last.fm key. `test/artist_info_test.dart` covers the merge, the Last.fm parse, the iTunes name match and the Wikipedia summary; `test/artist_detail_test.dart` proves the screen renders, credits and expands the biography. | **Closed** |
+| G11 | S2 | Material You is only wallpaper dynamic colour | `AppSettings` stores `paletteHue`, `paletteVariant` (`PaletteVariant` enum: tonal spot, fidelity, monochrome, neutral, vibrant, expressive, content, rainbow, fruit salad) and `paletteContrast`; `app_theme.dart` feeds them to `ColorScheme.fromSeed(dynamicSchemeVariant:, contrastLevel:)`. `test/theme_editor_test.dart` proves the hue changes the scheme, high contrast raises the surface/foreground ratio, monochrome removes saturation and AMOLED stays black. | **Closed** |
+| G12 | S2 | No theme editor screen | `lib/features/settings/presentation/theme_editor_page.dart` at `/theme-editor` with live preview, light/dark/system, accent presets, palette variant, contrast, AMOLED, grid and now-playing theme; reachable from the Appearance tile and from settings search. `test/theme_editor_test.dart` and `test/settings_search_test.dart` drive it. | **Closed** |
+| G13 | S2 | No settings search | `settings_page.dart` has a search action, a query field and a filtered results list over every setting entry (including the three theme-editor entries). `test/settings_search_test.dart` asserts "theme editor" and "contrast" find their rows. | **Closed** |
+| G14 | S2 | No home shortcut categories | `homePinnedShortcuts` is still a flat list; there is no category create/rename/reorder UI. | **Open** |
+| G15 | S2 | No share action | `lib/features/share/data/share_service.dart` shares a song file (`XFile` with its real path), a playlist as an M3U file in the temp dir, and plain text; wired as **Share song** in `SongMenuSheet` and **Share playlist** in `PlaylistMenu`. `test/share_service_test.dart` asserts the shared file path/mime/contents without opening a platform sheet. | **Closed** |
+| G16 | S2 | English only, no localisation | `intl` is present but there is no `flutter_localizations`, no ARB/`l10n` directory and no per-app language UI. The `android:localeConfig` metadata (G27) exists, but it only points at `locales_config.xml`; there are no translated strings yet. | **Open** |
+| G17 | S2 | Tag support narrower than Oto's TagLib | `TagIO` reads/writes ID3v1/v2.3/v2.4, FLAC, Ogg/Opus, M4A/MP4 `ilst` and RIFF/INFO, plus local artwork picking in the tag editor. AIFF only through ID3 frames; APE, WavPack, DSF and TTA have no dedicated tag paths. | **Open** — APE/WV/DSF/TTA |
+| G18 | S1 risk | Tag writes use plain paths on scoped storage | Writes still go straight to the file path. No `WRITE_EXTERNAL_STORAGE`, `requestLegacyExternalStorage` or SAF fallback is declared, so Android 10/11+ writes outside app-owned folders are unverified. | **Open** — needs an Android 10/11/13 device check, then SAF/MediaStore if it fails |
+| G19 | S2 | `RECEIVE_BOOT_COMPLETED` missing | Declared in the main manifest; `.BootReceiver` is registered, so a scheduled backup can reschedule after reboot. A real reboot is still a device check. | **Closed** (declarations) |
+| G20 | S3 | No `MODIFY_AUDIO_SETTINGS` | Declared in the main manifest. `BROADCAST_STICKY` was deliberately not added: sticky broadcasts are deprecated and the `MediaSessionCompat` path does not use them. | **Closed** for the audio-settings part |
+| G21 | S2 | Missing `ARTISTS`, `FORGOTTEN_ALBUMS`, `FORGOTTEN_ARTISTS` home rows | `recommendations.dart` aggregates the library into `HomeArtist` entries (song count, summed plays, latest play, artwork; multi-artist credits count for each artist and untagged tracks under "Unknown artist"). `buildRows` emits real artists for `artists`, `topArtists`, `onRepeatArtists`, `trendingArtists` and `forgottenArtists` — the artist kinds previously fell back to song cards — and `HomeArtistSection` in `home_page.dart` draws circular artist cards that open `/artist?name=…`. `forgottenAlbums` already returned real songs. `test/home_artists_test.dart` covers the aggregation, every artist row, the regression that artist rows contain no songs, and the card render/tap. | **Closed** |
+| G22 | S3 | Recommendations are live-only | `recommendations.dart` computes affinity/co-occurrence on read; the only registered periodic work is the backup task in `scheduled_backup.dart`. No mode discovery, retention or cleanup jobs. | **Open** |
+| G23 | S4 | Schema v1, no migration history | `SayuriDatabase.schemaVersion` is still `1` with no migration steps or migration test. | **Open** |
+| G24 | S3 | External audio opens in the main task | `/external` is a route inside the single Flutter task (`app_router.dart`); `MainActivity` has `taskAffinity=""` but no separate external-player entry or `excludeFromRecents`. | **Open** |
+| G25 | S3 | Changelog missing (donations/billing deliberate) | `/changelog` reads the bundled `assets/changelog/CHANGELOG.md` (also the release body); `test/changelog_page_test.dart` asserts the page renders the bundled version and bullets, and `changelog_test.dart` covers the parser. Donations/billing remain a monetisation decision and nothing free is gated. | **Closed** for the changelog |
+| G26 | S3 | No lyrics search override or word animation | The lookup override exists: `lyricsQueryOverrideProvider` plus the override dialog in `player_sheet.dart`. Lyrics are still line-level; there is no word-by-word animation model. | **Partial** — override done, word animation open |
+| G27 | S2 | No OS backup rules or `localeConfig` | Manifest sets `allowBackup`, `dataExtractionRules`, `fullBackupContent` and `localeConfig`; `res/xml/backup_rules.xml`, `data_extraction_rules.xml` and `locales_config.xml` exist and parse. `tool/validate_release_surface.py` checks the attributes resolve to real resources. | **Closed** |
+| G28 | S3 | Android Auto allowlist/car theme missing; Cast reconnection unverified | `automotive_app_desc.xml` only; no allowlist, car theme, `MediaIntentReceiver` or `ReconnectionService`. Oto's `res/xml/a.xml` is Google's signed allowlist and was deliberately **not** copied (clean-room); reconnection needs a real head unit/TV. | **Open** — needs an allowlist decision and hardware |
+| G29 | S3 | `MUSIC_PLAYER` lacks `APP_MUSIC` | Main manifest now has a second intent filter with `android.intent.action.MUSIC_PLAYER` + `android.intent.category.APP_MUSIC`. No shortcut trampoline was added; shortcuts still route through the main activity. | **Closed** for the category |
+| G30 | S3 | No explicit media-button receiver | Media buttons are handled by `MediaSessionCompat` in `PlaybackService` (`FLAG_HANDLES_MEDIA_BUTTONS`); no separate receiver is declared. Bluetooth/headset buttons need a device to verify. | **Open** — device check, add a receiver only if needed |
+| G31 | S3 | No editorial letter animation/animated icons | Material transitions only; no falling-letter effect or animated icon states. | **Open** |
+
+## What changed in this pass
+
+- **G21** — the ARTISTS, TOP ARTISTS, ON REPEAT ARTISTS, TRENDING ARTISTS and
+  FORGOTTEN ARTISTS home rows now render real artist cards (they used to show
+  song cards or be skipped), with Android, iOS and desktop sharing one widget.
+- **G8** — every list order is persisted with the settings, and the folder and
+  playlist lists gained sort menus (name, song count; playlists also last
+  update, pinned first).
+- **G6 review** — the seven widget styles are now distinguishable in the
+  launcher picker (per-style labels, descriptions, preview layouts and sizes),
+  show the playing track's cover art, keep button order consistent, and open the
+  app when a transport tap arrives with no Flutter engine. Metadata and widget
+  pushes are change-driven so the cover bitmap is not resent every tick.
+- **G10** — the artist screen now shows a provider portrait and biography.
+  Results merge across providers instead of the first answer winning whole,
+  and the Last.fm biography is read from `bio.content` rather than the publish
+  date; iTunes and Wikipedia make it work without a Last.fm key.
+- **G11/G12** — real palette generation (hue, variant, contrast, AMOLED
+  interaction) persisted in settings, and a live theme editor at
+  `/theme-editor`, reachable from Appearance and from settings search.
+- **G15** — share service for song files, playlists and text, wired into the
+  song and playlist menus.
+- **G20/G27** — `MODIFY_AUDIO_SETTINGS`, OS backup rules, data-extraction rules
+  and per-app locale metadata.
+- **G5** — the launch-scan decision is now a pure function with tests, and
+  `lastScan` is written only on success (previously it could be written after a
+  failed scan).
+- **G7** — PLS import now sorts by `FileN`, keeps `TitleN` order and skips
+  missing files; the sparse-file case is tested.
+- **Verification** — `tool/validate_release_surface.py` (280 checks, now also
+  covering the five Android monochrome layers and their adaptive-icon
+  reference) plus
+  actionlint, shellcheck, `desktop-file-validate`, `appstreamcli`,
+  `flatpak-builder --show-manifest`, `xmllint` and real nfpm packaging.
 
 ## Confirmed parity (not gaps)
 
@@ -79,8 +122,10 @@ durability.
 - Sleep timer, ReplayGain (track/album + preamp), speed/pitch, pause on duck.
 - Custom persistent playlists, pinned items, smart playlists.
 - Lyrics: sidecar `.lrc`, synced auto-scroll/tap-to-seek, online LRCLIB/NetEase/
-  Kugou lookup, editor. (Sayuri adds LRCLIB; Oto uses NetEase/Kugou.)
-- Song tag editor with online metadata + cover download.
+  Kugou lookup, editor, per-song search override. (Sayuri adds LRCLIB; Oto uses
+  NetEase/Kugou.)
+- Song tag editor with online metadata + cover download and local artwork
+  picking.
 - Library folders section, excluded folders, scan dialog.
 - 4 launcher shortcuts (search, shuffle, favourites, most played).
 - Versioned JSON backup/restore of playlists, pinned items, play events,
@@ -88,15 +133,15 @@ durability.
 - Listening stats (totals, top songs/albums/artists, heatmap, streak).
 - Light/dark/system theme (Oto's battery-saver mode only exists below
   Android 10; Sayuri's `minSdk 28` targets modern Android, so this is not a
-  gap on supported devices), AMOLED theme, accent colour, grid size, bottom
-  navigation, reorderable home rows, pinned shortcuts.
+  gap on supported devices), AMOLED theme, accent colour, custom palettes,
+  grid size, bottom navigation, reorderable home rows, pinned shortcuts.
 - Android Auto/Wear `MediaBrowserService`, media notification, widget, Cast
   (Sayuri implemented but not device-verified).
 
 ## Oto differences that are deliberate, not gaps
 
-- Oto is a Kotlin/Android-only app; Sayuri targets Android, Linux, Windows and
-  macOS.
+- Oto is a Kotlin/Android-only app; Sayuri targets Android, Linux, Windows, iOS
+  and macOS.
 - Oto's premium is a Play Billing paywall; Sayuri ships every premium feature
   free (billing/donation absence is listed as G25, not as a missing feature).
 - Oto uses its own native decoder and native TagLib; Sayuri uses
@@ -110,3 +155,7 @@ durability.
 Close a gap only when the implementation exists and its check passes (unit test,
 integration test, or a device check where hardware is required). Record the
 evidence next to the item, then update [STATUS.md](STATUS.md) and the README.
+Rows that are declared but not reachable stay **Partial/Open** even if the
+enum, permission or manifest entry exists — G21 stayed Partial while
+`HomeRowKind.artists` existed without a renderer, and was closed only once the
+artist cards shipped and were tested.

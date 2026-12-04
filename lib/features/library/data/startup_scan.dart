@@ -1,0 +1,72 @@
+import 'dart:io';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/settings/settings_controller.dart';
+import '../../player/data/player_controller.dart';
+import 'library_providers.dart';
+
+/// Preference key recording when the library was last scanned end to end.
+const lastScanPreferenceKey = 'sayuri.lastScan';
+
+/// How long a populated library can go without a rescan before launch triggers
+/// one.
+const startupScanInterval = Duration(days: 7);
+
+/// Shortest gap between launch scans when the library is still empty, so a
+/// restart loop does not rescan a device that genuinely has no music.
+const emptyLibraryScanCooldown = Duration(minutes: 1);
+
+/// Whether the launch scan should run.
+///
+/// Pure, so the three launch cases (empty library, stale scan, fresh scan) are
+/// covered by tests instead of only by the app's startup sequence.
+bool shouldStartupScan({
+  required int songCount,
+  required DateTime? lastScanAt,
+  required DateTime now,
+}) {
+  if (lastScanAt == null) return true;
+  final age = now.difference(lastScanAt);
+  if (age.isNegative) return false;
+  if (songCount <= 0) return age >= emptyLibraryScanCooldown;
+  return age > startupScanInterval;
+}
+
+/// Scans the library on launch when it is empty or stale (G5).
+///
+/// Oto's `MusicWorker` syncs on start and on a schedule; Sayuri previously only
+/// scanned from Settings, so a fresh install showed an empty library until the
+/// user found "Rescan". This provider runs the same [ScanController] the settings
+/// screen uses, so progress and the library revision stay consistent.
+///
+/// The scan itself is skipped under `FLUTTER_TEST` and while a scan is already
+/// running, so it never duplicates work or slows the widget tests down.
+final startupScanProvider = Provider<void>((ref) {
+  if (Platform.environment['FLUTTER_TEST'] == 'true') return;
+
+  final preferences = ref.read(sharedPreferencesProvider);
+  final database = ref.read(databaseProvider);
+  final controller = ref.read(scanControllerProvider.notifier);
+
+  // Defer past the first frame: launch stays instant even when the library is
+  // large, and the scan's progress is visible if the user opens the library.
+  Future<void>(() async {
+    try {
+      final count = await database.songCount();
+      final lastScan =
+          DateTime.tryParse(preferences.getString(lastScanPreferenceKey) ?? '');
+      if (!shouldStartupScan(
+        songCount: count,
+        lastScanAt: lastScan,
+        now: DateTime.now(),
+      )) {
+        return;
+      }
+      await controller.scanAll();
+    } catch (_) {
+      // A failed startup scan must never block the app; the user can rescan
+      // from Settings once storage is reachable.
+    }
+  });
+});

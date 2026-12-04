@@ -39,6 +39,21 @@ app.*.symbols
 # Obfuscation related
 app.*.map.json
 
+# Packaging build scratch (tools and staged bundles are downloaded per build).
+.flatpak-builder/
+packaging/appimage/appimagetool-*.AppImage
+packaging/flatpak/bundle/
+packaging/flatpak/icons/
+packaging/flatpak/repo/
+packaging/flatpak/build-dir/
+packaging/nfpm-build/
+packaging/windows/dist/
+
+# Release signing material must never be committed.
+android/key.properties
+*.jks
+*.keystore
+
 # Android Studio will place build artifacts here
 /android/app/debug
 /android/app/profile

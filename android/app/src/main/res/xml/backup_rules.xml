@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android's Auto Backup (API 30 and below) keeps the small, portable state:
+  settings, playlists and preferences live in shared_preferences. The library
+  database and its cached artwork are excluded because they are large, full of
+  device-specific file paths, and rebuilt by the launch scan on the new device
+  (Sayuri also has its own versioned JSON backup for library data).
+-->
+<full-backup-content>
+    <exclude domain="database" path="sayuri.sqlite" />
+    <exclude domain="database" path="sayuri.sqlite-wal" />
+    <exclude domain="database" path="sayuri.sqlite-shm" />
+    <exclude domain="file" path="artwork" />
+</full-backup-content>

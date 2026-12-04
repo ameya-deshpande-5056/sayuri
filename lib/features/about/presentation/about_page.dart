@@ -112,6 +112,13 @@ class AboutPage extends ConsumerWidget {
             trailing: const Icon(Icons.chevron_right_rounded),
           ),
           ListTile(
+            leading: const Icon(Icons.new_releases_outlined),
+            title: const Text("What's new"),
+            subtitle: const Text('Release notes for this and earlier builds'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => context.push('/changelog'),
+          ),
+          ListTile(
             leading: const Icon(Icons.description_outlined),
             title: const Text('Open-source licences'),
             subtitle: const Text('Packages bundled with Sayuri'),

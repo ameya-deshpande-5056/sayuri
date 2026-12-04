@@ -10,13 +10,38 @@ class HomeRow {
     required this.kind,
     required this.songs,
     this.mixes = const [],
+    this.artists = const [],
   });
 
   final HomeRowKind kind;
   final List<Song> songs;
   final List<SmartMix> mixes;
+  final List<HomeArtist> artists;
 
-  bool get isEmpty => songs.isEmpty && mixes.isEmpty && kind != HomeRowKind.folders;
+  bool get isEmpty =>
+      songs.isEmpty &&
+      mixes.isEmpty &&
+      artists.isEmpty &&
+      kind != HomeRowKind.folders;
+}
+
+/// An artist as it appears in a generated home row (G21).
+class HomeArtist {
+  const HomeArtist({
+    required this.name,
+    required this.songCount,
+    required this.playCount,
+    this.lastPlayed,
+    this.artworkPath,
+  });
+
+  final String name;
+  final int songCount;
+  final int playCount;
+  final DateTime? lastPlayed;
+  final String? artworkPath;
+
+  String get subtitle => songCount == 1 ? '1 song' : '$songCount songs';
 }
 
 /// A generated mix: one anchor artist plus its closest neighbours.
@@ -198,6 +223,99 @@ class RecommendationEngine {
     return mixes;
   }
 
+  /// Every artist in the library, aggregated across the songs crediting them.
+  ///
+  /// A multi-artist track counts towards each credited artist, matching the
+  /// artist list, so the home rows and the Artists tab agree (G21).
+  List<HomeArtist> get artistCatalog {
+    final tallies = <String, _ArtistTally>{};
+    for (final song in songs) {
+      for (final name in song.artists.isEmpty
+          ? [song.displayArtist]
+          : song.artists) {
+        final tally = tallies.putIfAbsent(name, () => _ArtistTally(name));
+        tally.songCount++;
+        tally.playCount += song.playCount;
+        final played = song.lastPlayed;
+        if (played != null &&
+            (tally.lastPlayed == null || played.isAfter(tally.lastPlayed!))) {
+          tally.lastPlayed = played;
+        }
+        tally.artworkPath ??= song.artworkPath;
+      }
+    }
+    return [for (final tally in tallies.values) tally.toArtist()];
+  }
+
+  /// The whole library's artists, alphabetically.
+  List<HomeArtist> get artists {
+    final catalog = artistCatalog
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return catalog.take(20).toList();
+  }
+
+  /// Artists ranked by how often their songs have been played.
+  List<HomeArtist> get topArtists =>
+      _rankedArtists(artistCatalog, minPlays: 1);
+
+  /// Artists the user keeps coming back to.
+  List<HomeArtist> get onRepeatArtists =>
+      _rankedArtists(artistCatalog, minPlays: 2);
+
+  /// Artists played in the last two weeks, most played first.
+  List<HomeArtist> get trendingArtists => _trendingArtists(artistCatalog);
+
+  List<HomeArtist> _trendingArtists(List<HomeArtist> catalog) {
+    final since = now.subtract(const Duration(days: 14));
+    final byId = {for (final song in songs) song.id: song};
+    final counts = <String, int>{};
+    for (final event in events) {
+      if (event.playedAt.isBefore(since)) continue;
+      final song = byId[event.songId];
+      if (song == null) continue;
+      for (final name in song.artists.isEmpty
+          ? [song.displayArtist]
+          : song.artists) {
+        counts[name] = (counts[name] ?? 0) + 1;
+      }
+    }
+    final ranked = catalog.where((a) => counts.containsKey(a.name)).toList()
+      ..sort((a, b) => (counts[b.name] ?? 0).compareTo(counts[a.name] ?? 0));
+    if (ranked.isNotEmpty) return ranked.take(15).toList();
+    return _rankedArtists(catalog, minPlays: 1);
+  }
+
+  /// Artists not played in the last month, most neglected first.
+  List<HomeArtist> get forgottenArtists => _staleArtists(artistCatalog);
+
+  List<HomeArtist> _staleArtists(List<HomeArtist> catalog) {
+    final cutoff = now.subtract(const Duration(days: 30));
+    final stale = catalog
+        .where((a) => a.lastPlayed == null || a.lastPlayed!.isBefore(cutoff))
+        .toList()
+      ..sort((a, b) {
+        final byRecency = (a.lastPlayed ?? DateTime(0))
+            .compareTo(b.lastPlayed ?? DateTime(0));
+        if (byRecency != 0) return byRecency;
+        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
+    return stale.take(15).toList();
+  }
+
+  List<HomeArtist> _rankedArtists(
+    List<HomeArtist> catalog, {
+    required int minPlays,
+    int limit = 15,
+  }) {
+    final played = catalog.where((a) => a.playCount >= minPlays).toList()
+      ..sort((a, b) {
+        final byPlays = b.playCount.compareTo(a.playCount);
+        if (byPlays != 0) return byPlays;
+        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
+    return played.take(limit).toList();
+  }
+
   /// Albums not played recently (for the Forgotten albums home row, G21).
   List<Song> get forgottenAlbums {
     final cutoff = now.subtract(const Duration(days: 30));
@@ -217,20 +335,30 @@ class RecommendationEngine {
   /// Builds the configured home rows, skipping empty ones.
   List<HomeRow> buildRows(List<HomeRowKind> kinds) {
     final rows = <HomeRow>[];
+    final catalog = artistCatalog;
     for (final kind in kinds) {
       final row = switch (kind) {
         HomeRowKind.recentSongs => HomeRow(kind: kind, songs: recentlyPlayed),
         HomeRowKind.recentAlbums => HomeRow(kind: kind, songs: recentlyAdded),
         HomeRowKind.onRepeatSongs => HomeRow(kind: kind, songs: onRepeat),
         HomeRowKind.onRepeatAlbums => HomeRow(kind: kind, songs: onRepeat),
-        HomeRowKind.onRepeatArtists => HomeRow(kind: kind, songs: onRepeat),
+        HomeRowKind.onRepeatArtists => HomeRow(
+            kind: kind,
+            songs: const [],
+            artists: _rankedArtists(catalog, minPlays: 2),
+          ),
         HomeRowKind.topSongs => HomeRow(kind: kind, songs: topSongs),
         HomeRowKind.topAlbums => HomeRow(kind: kind, songs: topSongs),
-        HomeRowKind.topArtists => HomeRow(kind: kind, songs: topSongs),
+        HomeRowKind.topArtists => HomeRow(
+            kind: kind,
+            songs: const [],
+            artists: _rankedArtists(catalog, minPlays: 1),
+          ),
         HomeRowKind.mostPlayedSongs => HomeRow(kind: kind, songs: mostPlayed),
         HomeRowKind.trendingSongs => HomeRow(kind: kind, songs: trending),
         HomeRowKind.trendingAlbums => HomeRow(kind: kind, songs: trending),
-        HomeRowKind.trendingArtists => HomeRow(kind: kind, songs: trending),
+        HomeRowKind.trendingArtists =>
+          HomeRow(kind: kind, songs: const [], artists: _trendingArtists(catalog)),
         HomeRowKind.forgotten => HomeRow(kind: kind, songs: forgotten),
         HomeRowKind.hiddenGems => HomeRow(kind: kind, songs: hiddenGems),
         HomeRowKind.favorites =>
@@ -242,14 +370,44 @@ class RecommendationEngine {
         HomeRowKind.folders => const HomeRow(kind: HomeRowKind.folders, songs: []),
         HomeRowKind.listeningStats => const HomeRow(kind: HomeRowKind.listeningStats, songs: []),
         HomeRowKind.smartPlaylists => const HomeRow(kind: HomeRowKind.smartPlaylists, songs: []),
-        HomeRowKind.artists => const HomeRow(kind: HomeRowKind.artists, songs: []),
+        HomeRowKind.artists => HomeRow(
+            kind: kind,
+            songs: const [],
+            artists: (List<HomeArtist>.of(catalog)
+                  ..sort((a, b) =>
+                      a.name.toLowerCase().compareTo(b.name.toLowerCase())))
+                .take(20)
+                .toList(),
+          ),
         HomeRowKind.forgottenAlbums =>
           HomeRow(kind: kind, songs: forgottenAlbums),
-        HomeRowKind.forgottenArtists =>
-          HomeRow(kind: kind, songs: const []),
+        HomeRowKind.forgottenArtists => HomeRow(
+            kind: kind,
+            songs: const [],
+            artists: _staleArtists(catalog),
+          ),
       };
       if (!row.isEmpty) rows.add(row);
     }
     return rows;
   }
+}
+
+/// Mutable per-artist totals while the library is aggregated.
+class _ArtistTally {
+  _ArtistTally(this.name);
+
+  final String name;
+  int songCount = 0;
+  int playCount = 0;
+  DateTime? lastPlayed;
+  String? artworkPath;
+
+  HomeArtist toArtist() => HomeArtist(
+        name: name,
+        songCount: songCount,
+        playCount: playCount,
+        lastPlayed: lastPlayed,
+        artworkPath: artworkPath,
+      );
 }

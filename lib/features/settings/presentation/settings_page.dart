@@ -27,7 +27,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   bool _searching = false;
 
   static const _entries = <(String, String, String, _Section)>[
+    ('Theme editor', 'Live preview of palette, contrast and layout', 'Appearance', _Section.appearance),
     ('Theme mode', 'Light, dark or follow the system', 'Appearance', _Section.appearance),
+    ('Tonal variant', 'Tonal spot, vibrant, expressive and more', 'Appearance', _Section.appearance),
+    ('Contrast level', 'Standard, medium or high contrast', 'Appearance', _Section.appearance),
     ('Accent colour', 'Hue, vibrant, monochrome or editorial', 'Appearance', _Section.appearance),
     ('Dynamic colour', 'Match the wallpaper palette', 'Appearance', _Section.appearance),
     ('AMOLED black', 'Pure black surfaces', 'Appearance', _Section.appearance),
@@ -53,6 +56,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     ('Metadata providers', 'iTunes, Deezer, MusicBrainz, Cover Art', 'Tags', _Section.tags),
     ('Last.fm key', 'Optional key for Last.fm lookups', 'Tags', _Section.tags),
     ('Backup and restore', 'Versioned JSON backup of your library', 'Backup', _Section.backup),
+    ('What\'s new', 'Release notes for this build', 'About', _Section.about),
     ('About Sayuri', 'Version, licences and credits', 'About', _Section.about),
   ];
 
@@ -186,6 +190,13 @@ class SettingsSectionPage extends ConsumerWidget {
     switch (section) {
       case 'appearance':
         children.addAll([
+          ListTile(
+            leading: const Icon(Icons.palette_rounded),
+            title: const Text('Theme editor'),
+            subtitle: const Text('Preview palettes, contrast and layout live'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => context.push('/theme-editor'),
+          ),
           const _GroupHeader('Theme'),
           SegmentedPills<ThemeMode>(
             values: ThemeMode.values,
@@ -741,6 +752,13 @@ class SettingsSectionPage extends ConsumerWidget {
             title: const Text('Version 1.0.0'),
             subtitle: const Text('Clean-room, open-source music player'),
             onTap: () => context.push('/about'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.new_releases_outlined),
+            title: const Text("What's new"),
+            subtitle: const Text('Release notes for this and earlier builds'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => context.push('/changelog'),
           ),
           ListTile(
             leading: const Icon(Icons.description_outlined),

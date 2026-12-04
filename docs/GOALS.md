@@ -3,7 +3,7 @@
 ## Vision
 
 A local-first music player that behaves like Oto Music — including the features
-Oto sells as premium — on Android, Linux, Windows and macOS, without streaming,
+Oto sells as premium — on Android, iOS, Linux, Windows and macOS, without streaming,
 accounts or lock-in. The library belongs to the listener; Sayuri reads it,
 plays it and writes back to it safely.
 
@@ -96,7 +96,7 @@ does not want a cloud service between them and their files.
 
 ### Desktop
 
-- [x] Linux, Windows and macOS targets generated with titles, sizes, install
+- [x] Android, iOS, Linux, Windows and macOS targets generated with titles, sizes, install
   rules and icons.
 - [x] Linux bundle builds on this host.
 

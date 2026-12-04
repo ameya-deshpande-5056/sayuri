@@ -33,6 +33,8 @@ dependencies:
   media_kit_libs_linux: ^1.2.1
   media_kit_libs_windows_audio: ^1.0.9
   media_kit_libs_macos_audio: ^1.1.4
+  # iOS bundles libmpv/FFmpeg so the universal engine works there too.
+  media_kit_libs_ios_audio: ^1.1.4
   workmanager: ^0.10.10
   flutter_chrome_cast: ^1.5.0
   file_picker: 13.4.1
@@ -47,6 +49,10 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    # One changelog: the in-app "What's new" page and the release workflow both
+    # read this file, so they cannot drift apart.
+    - assets/changelog/CHANGELOG.md
 
 flutter_launcher_icons:
   # One design for every platform: store/icon/sayuri-icon-v9.svg is the source,
@@ -55,6 +61,7 @@ flutter_launcher_icons:
   android: true
   adaptive_icon_background: "#3A1518"
   adaptive_icon_foreground: assets/icons/sayuri_foreground.png
+  adaptive_icon_monochrome: assets/icons/sayuri_monochrome.png
   windows:
     generate: true
     image_path: store/icon/sayuri-icon-1024.png

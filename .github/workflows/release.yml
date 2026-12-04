@@ -1,0 +1,442 @@
+name: Release
+
+# Builds and publishes Sayuri for every supported target whenever a `v*` tag is
+# pushed. All builds use the same identities (applicationId / bundle id / AppId
+# / package name) and a monotonically increasing build number, so installing a
+# new release upgrades the existing app without uninstalling it first.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to publish, e.g. v1.0.0'
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: '3.41.9'
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      build: ${{ steps.meta.outputs.build }}
+    steps:
+      - name: Derive version and build number
+        id: meta
+        run: |
+          tag="${TAG}"
+          case "$tag" in
+            v*) echo "version=${tag#v}" >> "$GITHUB_OUTPUT" ;;
+            *)  echo "version=${tag}" >> "$GITHUB_OUTPUT" ;;
+          esac
+          # Monotonic on every release: a newer build must never carry a lower
+          # versionCode/bundle version than the installed one, or the platform
+          # refuses the in-place upgrade.
+          echo "build=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+  validate:
+    name: Validate release surface
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install validator dependencies
+        run: pip install --disable-pip-version-check pyyaml
+      - name: Check packaging and native project wiring
+        run: python3 tool/validate_release_surface.py
+
+      - name: Lint every workflow with actionlint
+        run: |
+          set -euo pipefail
+          tag=$(curl -fsSL https://api.github.com/repos/rhysd/actionlint/releases/latest \
+            | grep -oP '"tag_name": "\K[^"]+')
+          curl -fsSL -o /tmp/actionlint.tgz \
+            "https://github.com/rhysd/actionlint/releases/download/${tag}/actionlint_${tag#v}_linux_amd64.tar.gz"
+          tar -xzf /tmp/actionlint.tgz -C /tmp actionlint
+          /tmp/actionlint -color
+
+      - name: Lint the packaging scripts
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq shellcheck
+          shellcheck -x packaging/appimage/build-appimage.sh \
+            packaging/arch/build-pkg.sh
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Analyse
+        run: |
+          flutter pub get
+          flutter analyze
+
+      - name: Test
+        run: flutter test
+
+  android:
+    name: Android APKs
+    needs: [version, validate]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Configure release signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 is missing. Releases must all use the same signing key, otherwise Android refuses to install an update over the installed app."
+            exit 1
+          fi
+          # `set -x` is off so the decoded key never reaches the log.
+          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/sayuri-release.jks
+          {
+            echo "storeFile=app/sayuri-release.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > android/key.properties
+      - name: Build universal and per-ABI APKs
+        run: |
+          set -euo pipefail
+          version="${{ needs.version.outputs.version }}"
+          build="${{ needs.version.outputs.build }}"
+          flutter pub get
+          flutter build apk --release --build-name "$version" --build-number "$build"
+          flutter build apk --release --build-name "$version" --build-number "$build" --split-per-abi
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk \
+            "dist/Sayuri-${version}-universal.apk"
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
+            "dist/Sayuri-${version}-arm64-v8a.apk"
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk \
+            "dist/Sayuri-${version}-armeabi-v7a.apk"
+          cp build/app/outputs/flutter-apk/app-x86_64-release.apk \
+            "dist/Sayuri-${version}-x86_64.apk"
+          ( cd dist && sha256sum *.apk > SHA256SUMS-android.txt )
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: dist/*
+          if-no-files-found: error
+
+  ios:
+    name: iOS IPA (unsigned)
+    needs: [version, validate]
+    # An unsigned IPA is still the artefact: signing needs the owner's Apple
+    # developer certificate, which is not part of a public repository.
+    continue-on-error: true
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Build the iOS app
+        run: |
+          set -euo pipefail
+          version="${{ needs.version.outputs.version }}"
+          build="${{ needs.version.outputs.build }}"
+          flutter pub get
+          ( cd ios && pod install --repo-update )
+          flutter build ios --release --no-codesign \
+            --build-name "$version" --build-number "$build"
+      - name: Package the IPA
+        run: |
+          set -euo pipefail
+          version="${{ needs.version.outputs.version }}"
+          mkdir -p dist Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/Sayuri.app
+          zip -qry "dist/Sayuri-${version}-ios-unsigned.ipa" Payload
+          ( cd dist && sha256sum *.ipa > SHA256SUMS-ios.txt )
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios
+          path: dist/*
+          if-no-files-found: error
+
+  linux:
+    name: Linux ${{ matrix.arch }} packages
+    needs: [version, validate]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+            deb_arch: amd64
+            pkg_arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+            deb_arch: arm64
+            pkg_arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Install build and packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang cmake ninja-build pkg-config libgtk-3-dev libmpv-dev \
+            libasound2-dev liblzma-dev libarchive-tools zstd rpm gettext \
+            flatpak flatpak-builder
+      - name: Build the Linux bundle
+        run: |
+          set -euo pipefail
+          version="${{ needs.version.outputs.version }}"
+          flutter pub get
+          flutter build linux --release --build-name "$version" \
+            --build-number "${{ needs.version.outputs.build }}"
+          test -x build/linux/x64/release/bundle/sayuri -o -x build/linux/arm64/release/bundle/sayuri
+      - name: Locate the bundle
+        id: bundle
+        run: |
+          set -euo pipefail
+          for candidate in build/linux/x64/release/bundle build/linux/arm64/release/bundle; do
+            if [ -x "$candidate/sayuri" ]; then
+              echo "dir=$candidate" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "::error::No Linux release bundle was produced"
+          exit 1
+      - name: Tarball
+        run: |
+          set -euo pipefail
+          version="${{ needs.version.outputs.version }}"
+          mkdir -p dist
+          tar -C "${{ steps.bundle.outputs.dir }}" -czf \
+            "dist/Sayuri-${version}-linux-${{ matrix.arch }}.tar.gz" .
+      - name: Deb and RPM (nfpm)
+        run: |
+          set -euo pipefail
+          version="${{ needs.version.outputs.version }}"
+          nfpm_tag=$(curl -fsSL https://api.github.com/repos/goreleaser/nfpm/releases/latest \
+            | grep -oP '"tag_name": "\K[^"]+')
+          nfpm_arch=$([ "${{ matrix.arch }}" = "aarch64" ] && echo arm64 || echo x86_64)
+          curl -fsSL -o /tmp/nfpm.tgz \
+            "https://github.com/goreleaser/nfpm/releases/download/${nfpm_tag}/nfpm_${nfpm_tag#v}_Linux_${nfpm_arch}.tar.gz"
+          tar -xzf /tmp/nfpm.tgz -C /tmp nfpm
+          mkdir -p packaging/nfpm-build/dist dist
+          cp -a "${{ steps.bundle.outputs.dir }}" packaging/nfpm-build/bundle
+          cp linux/data/sayuri.desktop packaging/nfpm-build/
+          mkdir -p packaging/nfpm-build/icons
+          cp -a linux/data/icons/hicolor packaging/nfpm-build/icons/
+          NAME=sayuri VERSION="$version" ARCH="${{ matrix.deb_arch }}" \
+            envsubst '${NAME} ${VERSION} ${ARCH}' \
+            < packaging/nfpm.yaml > packaging/nfpm-build/nfpm.yaml
+          ( cd packaging/nfpm-build && /tmp/nfpm package -f nfpm.yaml -p deb -t dist )
+          ( cd packaging/nfpm-build && /tmp/nfpm package -f nfpm.yaml -p rpm -t dist )
+          cp packaging/nfpm-build/dist/*.deb packaging/nfpm-build/dist/*.rpm dist/
+      - name: Arch Linux package
+        run: |
+          set -euo pipefail
+          version="${{ needs.version.outputs.version }}"
+          chmod +x packaging/arch/build-pkg.sh
+          packaging/arch/build-pkg.sh "${{ steps.bundle.outputs.dir }}" \
+            "$version" "${{ matrix.pkg_arch }}" dist
+      - name: AppImage
+        run: |
+          set -euo pipefail
+          version="${{ needs.version.outputs.version }}"
+          chmod +x packaging/appimage/build-appimage.sh
+          packaging/appimage/build-appimage.sh "${{ steps.bundle.outputs.dir }}" \
+            "dist/Sayuri-${version}-linux-${{ matrix.arch }}.AppImage" \
+            "${{ matrix.arch }}"
+      - name: Flatpak bundle
+        run: |
+          set -euo pipefail
+          version="${{ needs.version.outputs.version }}"
+          flatpak remote-add --user --if-not-exists flathub \
+            https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub \
+            org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08
+          rm -rf packaging/flatpak/bundle packaging/flatpak/icons
+          cp -a "${{ steps.bundle.outputs.dir }}" packaging/flatpak/bundle
+          mkdir -p packaging/flatpak/icons
+          cp -a linux/data/icons/hicolor packaging/flatpak/icons/
+          flatpak-builder --user --disable-rofiles-fuse --force-clean \
+            --repo=packaging/flatpak/repo packaging/flatpak/build-dir \
+            packaging/flatpak/com.sayuri.sayuri.yml
+          mkdir -p dist
+          flatpak build-bundle packaging/flatpak/repo \
+            "dist/Sayuri-${version}-linux-${{ matrix.arch }}.flatpak" \
+            com.sayuri.sayuri
+      - name: Checksums
+        run: |
+          set -euo pipefail
+          ( cd dist && sha256sum * > "SHA256SUMS-linux-${{ matrix.arch }}.txt" )
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  windows:
+    name: Windows ${{ matrix.arch }}
+    needs: [version, validate]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            arch: x64
+          - runner: windows-11-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    # Flutter's Windows arm64 toolchain is newer than x64; a failure there must
+    # not block the other platforms' releases.
+    continue-on-error: ${{ matrix.arch == 'arm64' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Build
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter pub get
+          flutter build windows --release \
+            --build-name "${{ needs.version.outputs.version }}" \
+            --build-number "${{ needs.version.outputs.build }}"
+      - name: Package portable ZIP and installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ needs.version.outputs.version }}"
+          bundle="build/windows/${{ matrix.arch }}/runner/Release"
+          if [ ! -d "$bundle" ]; then
+            echo "::error::$bundle was not produced"
+            exit 1
+          fi
+          mkdir -p dist
+          7z a -tzip "dist/Sayuri-${version}-windows-${{ matrix.arch }}.zip" "$bundle/*" >/dev/null
+      - name: Install Inno Setup
+        if: matrix.arch == 'x64'
+        run: choco install innosetup --no-progress -y
+      - name: Build installer (x64)
+        if: matrix.arch == 'x64'
+        run: |
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" `
+            /DMyAppVersion=${{ needs.version.outputs.version }} `
+            /DMyArch=x64 `
+            /DBundleDir=build\windows\x64\runner\Release `
+            packaging\windows\sayuri.iss
+      - name: Checksums
+        shell: bash
+        run: ( cd dist && sha256sum * > "SHA256SUMS-windows-${{ matrix.arch }}.txt" )
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  macos:
+    name: macOS ${{ matrix.arch }}
+    needs: [version, validate]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            arch: x64
+          - runner: macos-14
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Build
+        run: |
+          set -euo pipefail
+          flutter pub get
+          ( cd macos && pod install )
+          flutter build macos --release \
+            --build-name "${{ needs.version.outputs.version }}" \
+            --build-number "${{ needs.version.outputs.build }}"
+      - name: Package DMG and ZIP
+        run: |
+          set -euo pipefail
+          version="${{ needs.version.outputs.version }}"
+          app=$(ls -d build/macos/Build/Products/Release/*.app | head -1)
+          mkdir -p dist
+          # Ad-hoc sign so Gatekeeper can at least verify the bundle integrity;
+          # a Developer ID signature needs the owner's certificate.
+          codesign --force --deep --sign - "$app" || true
+          ditto -c -k --keepParent "$app" \
+            "dist/Sayuri-${version}-macos-${{ matrix.arch }}.zip"
+          hdiutil create -volname "Sayuri" -srcfolder "$app" -ov -format UDZO \
+            "dist/Sayuri-${version}-macos-${{ matrix.arch }}.dmg"
+          ( cd dist && sha256sum * > "SHA256SUMS-macos-${{ matrix.arch }}.txt" )
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub release
+    needs: [version, validate, android, ios, linux, windows, macos]
+    if: always() && !cancelled() && needs.android.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Show artefacts
+        run: ls -lh dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: Sayuri ${{ needs.version.outputs.version }}
+          # The same changelog the app shows under "What's new".
+          body_path: assets/changelog/CHANGELOG.md
+          files: dist/*
+          fail_on_unmatched_files: false

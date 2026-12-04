@@ -59,7 +59,7 @@ class GenresPage extends ConsumerWidget {
                         tooltip: 'Sort',
                         initialValue: ref.watch(genreSortProvider),
                         onSelected: (value) =>
-                            ref.read(genreSortProvider.notifier).state = value,
+                            ref.read(sortActionsProvider).genres(value),
                         itemBuilder: (_) => [
                           for (final value in CollectionSort.values)
                             PopupMenuItem(value: value, child: Text(value.label)),

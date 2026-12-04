@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/about/presentation/about_page.dart';
+import '../../features/about/presentation/changelog_page.dart';
 import '../../features/albums/presentation/album_detail_page.dart';
 import '../../features/albums/presentation/albums_page.dart';
 import '../../features/artists/presentation/artist_detail_page.dart';
@@ -17,6 +18,7 @@ import '../../features/lyrics/presentation/lyrics_editor_page.dart';
 import '../../features/playlists/presentation/playlist_detail_page.dart';
 import '../../features/playlists/presentation/playlists_page.dart';
 import '../../features/settings/presentation/settings_page.dart';
+import '../../features/settings/presentation/theme_editor_page.dart';
 import '../../features/shell/presentation/library_shell.dart';
 import '../../features/songs/presentation/songs_page.dart';
 import '../../features/stats/presentation/stats_page.dart';
@@ -103,6 +105,10 @@ final GoRouter appRouter = GoRouter(
       builder: (context, state) => const SettingsPage(),
     ),
     GoRoute(
+      path: ThemeEditorPage.routeName,
+      builder: (context, state) => const ThemeEditorPage(),
+    ),
+    GoRoute(
       path: '/settings/:section',
       builder: (context, state) => SettingsSectionPage(
         section: state.pathParameters['section'] ?? 'appearance',
@@ -116,6 +122,10 @@ final GoRouter appRouter = GoRouter(
     GoRoute(path: '/stats', builder: (context, state) => const StatsPage()),
     GoRoute(path: '/backup', builder: (context, state) => const BackupPage()),
     GoRoute(path: '/about', builder: (context, state) => const AboutPage()),
+    GoRoute(
+      path: '/changelog',
+      builder: (context, state) => const ChangelogPage(),
+    ),
     GoRoute(
       path: '/lyrics-editor',
       builder: (context, state) => LyricsEditorPage(

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Sayuri
+Comment=Clean-room, open-source music player for your own library
+Exec=sayuri %U
+Icon=com.sayuri.sayuri
+Terminal=false
+Type=Application
+Categories=AudioVideo;Audio;Player;
+Keywords=music;player;audio;local;
+MimeType=audio/mpeg;audio/flac;audio/ogg;audio/x-vorbis+ogg;audio/opus;audio/mp4;audio/x-m4a;audio/x-wav;
+StartupWMClass=sayuri

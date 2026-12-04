@@ -3,6 +3,8 @@ package com.sayuri.sayuri
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -27,6 +29,11 @@ import java.lang.ref.WeakReference
  */
 class MainActivity : FlutterActivity() {
     private var pendingPermissionResult: MethodChannel.Result? = null
+
+    // State arrives on every position tick, so the cover is decoded once per
+    // track rather than on every update.
+    private var artworkPath: String? = null
+    private var artwork: Bitmap? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -64,12 +71,17 @@ class MainActivity : FlutterActivity() {
         val duration = call.argument<Number>("durationMs")?.toLong() ?: 0L
         val position = call.argument<Number>("positionMs")?.toLong() ?: 0L
         val playing = call.argument<Boolean>("playing") ?: false
-        val metadata = MediaMetadataCompat.Builder()
+        val builder = MediaMetadataCompat.Builder()
             .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
             .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, artist)
             .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, album)
             .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, duration)
-            .build()
+        // The widget and notification show the track's own cover; the launcher
+        // icon is only the fallback when a file has no artwork.
+        artworkFor(call.argument<String>("artworkPath"))?.let {
+            builder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, it)
+        }
+        val metadata = builder.build()
         val state = PlaybackStateCompat.Builder()
             .setActions(ACTIONS)
             .setState(
@@ -80,6 +92,30 @@ class MainActivity : FlutterActivity() {
             )
             .build()
         PlaybackService.instance?.update(state, metadata)
+    }
+
+    /** Decodes [path] once, capped so a RemoteViews update stays small. */
+    private fun artworkFor(path: String?): Bitmap? {
+        if (path.isNullOrEmpty()) {
+            artworkPath = null
+            artwork = null
+            return null
+        }
+        if (path == artworkPath) return artwork
+        artworkPath = path
+        artwork = runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, bounds)
+            var sample = 1
+            while (bounds.outWidth / sample > 256 || bounds.outHeight / sample > 256) {
+                sample *= 2
+            }
+            BitmapFactory.decodeFile(
+                path,
+                BitmapFactory.Options().apply { inSampleSize = sample },
+            )
+        }.getOrNull()
+        return artwork
     }
 
     private fun pushLibrary(call: io.flutter.plugin.common.MethodCall) {

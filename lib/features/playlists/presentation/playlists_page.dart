@@ -10,6 +10,7 @@ import '../../../core/widgets/common.dart';
 import '../../library/data/library_providers.dart';
 import '../../player/data/player_controller.dart';
 import '../../player/data/queue.dart';
+import '../../share/data/share_service.dart';
 
 import '../data/playlist_import_export.dart';
 
@@ -72,21 +73,34 @@ class PlaylistsPage extends ConsumerWidget {
                       ],
                     ),
                   ),
+                  PopupMenuButton<PlaylistSort>(
+                    tooltip: 'Sort',
+                    initialValue: ref.watch(playlistSortProvider),
+                    onSelected: (value) =>
+                        ref.read(sortActionsProvider).playlists(value),
+                    itemBuilder: (_) => [
+                      for (final value in PlaylistSort.values)
+                        PopupMenuItem(value: value, child: Text(value.label)),
+                    ],
+                    icon: const Icon(Icons.sort_rounded),
+                  ),
                   IconButton(
-                    tooltip: 'Import M3U playlist',
+                    tooltip: 'Import playlist (M3U, M3U8, PLS)',
                     onPressed: () async {
                       final result = await FilePicker.pickFiles(
                         type: FileType.custom,
-                        allowedExtensions: const ['m3u', 'm3u8'],
+                        allowedExtensions: const ['m3u', 'm3u8', 'pls'],
                       );
                       final path = result.isEmpty ? null : result.single.path;
                       if (path == null || !context.mounted) return;
                       final separator = path.lastIndexOf(RegExp(r'[/\\]'));
                       final baseDir = separator >= 0 ? path.substring(0, separator + 1) : null;
                       final fileName = separator >= 0 ? path.substring(separator + 1) : path;
-                      final name = fileName.replaceAll(RegExp(r'\.(m3u8?|M3U8?)$'), '').trim();
+                      final name = fileName
+                          .replaceAll(RegExp(r'\.(m3u8?|pls)$', caseSensitive: false), '')
+                          .trim();
                       final db = ref.read(databaseProvider);
-                      final imported = await PlaylistImportExport.importM3u8(
+                      final imported = await PlaylistImportExport.importPlaylist(
                         db,
                         path,
                         name.isEmpty ? 'Imported playlist' : name,
@@ -323,13 +337,45 @@ class PlaylistMenu extends ConsumerWidget {
               final db = ref.read(databaseProvider);
               final songs = await db.playlistSongs(playlist.id);
               final text = PlaylistImportExport.buildM3u8(songs);
-              final destination = await FilePicker.saveFile(
+              final safeName =
+                  playlist.name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+              await FilePicker.saveFile(
                 dialogTitle: 'Export playlist',
-                fileName: '${playlist.name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')}.m3u8',
+                fileName: '$safeName.m3u8',
                 bytes: utf8.encode(text),
                 mimeType: 'audio/x-mpegurl',
               );
-              if (destination == null) return;
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.playlist_add_rounded),
+            title: const Text('Export playlist as PLS'),
+            onTap: () async {
+              final db = ref.read(databaseProvider);
+              final songs = await db.playlistSongs(playlist.id);
+              final text = PlaylistImportExport.buildPls(songs);
+              final safeName =
+                  playlist.name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+              await FilePicker.saveFile(
+                dialogTitle: 'Export playlist',
+                fileName: '$safeName.pls',
+                bytes: utf8.encode(text),
+                mimeType: 'audio/x-scpls',
+              );
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.ios_share_rounded),
+            title: const Text('Share playlist'),
+            subtitle: const Text('Send it as an M3U file'),
+            onTap: () async {
+              final db = ref.read(databaseProvider);
+              final songs = await db.playlistSongs(playlist.id);
+              if (context.mounted) Navigator.pop(context);
+              await ref.read(shareServiceProvider).playlistFile(
+                    name: playlist.name,
+                    contents: PlaylistImportExport.buildM3u8(songs),
+                  );
             },
           ),
         ],

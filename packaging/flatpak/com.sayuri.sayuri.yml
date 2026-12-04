@@ -1,0 +1,43 @@
+# Flatpak manifest for Sayuri.
+#
+# The workflow builds the Flutter Linux release bundle first, then copies it to
+# `packaging/flatpak/bundle`; flatpak-builder only packages it, so the sandbox
+# does not need a Flutter SDK. The app id and the /opt-style layout are stable
+# across releases, which is what allows `flatpak update` to replace the
+# installed app in place.
+app-id: com.sayuri.sayuri
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+command: sayuri
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  # Music lives in the user's Music/Downloads folders; read-only is enough.
+  - --filesystem=xdg-music:ro
+  - --filesystem=xdg-download:ro
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.mpris.MediaPlayer2.*
+modules:
+  - name: sayuri
+    buildsystem: simple
+    build-commands:
+      - install -d /app/sayuri /app/bin /app/share/applications /app/share/metainfo /app/share/icons
+      - cp -a data lib sayuri /app/sayuri/
+      - ln -s /app/sayuri/sayuri /app/bin/sayuri
+      - install -Dm644 com.sayuri.sayuri.desktop /app/share/applications/com.sayuri.sayuri.desktop
+      - install -Dm644 com.sayuri.sayuri.metainfo.xml /app/share/metainfo/com.sayuri.sayuri.metainfo.xml
+      - cp -a icons/hicolor /app/share/icons/
+    sources:
+      - type: dir
+        path: bundle
+      - type: file
+        path: com.sayuri.sayuri.desktop
+      - type: file
+        path: com.sayuri.sayuri.metainfo.xml
+      - type: dir
+        path: icons

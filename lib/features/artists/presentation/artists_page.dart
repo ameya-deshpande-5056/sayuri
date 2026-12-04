@@ -59,7 +59,7 @@ class ArtistsPage extends ConsumerWidget {
                         tooltip: 'Sort',
                         initialValue: ref.watch(artistSortProvider),
                         onSelected: (value) =>
-                            ref.read(artistSortProvider.notifier).state = value,
+                            ref.read(sortActionsProvider).artists(value),
                         itemBuilder: (_) => [
                           for (final value in CollectionSort.values)
                             PopupMenuItem(value: value, child: Text(value.label)),

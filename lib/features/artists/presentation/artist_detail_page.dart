@@ -10,6 +10,7 @@ import '../../library/data/library_providers.dart';
 import '../../player/data/player_controller.dart';
 import '../../player/data/queue.dart';
 import '../../shell/presentation/selection.dart';
+import '../../tags/data/metadata_providers.dart';
 
 /// All songs by an artist, with their albums and a shared header.
 class ArtistDetailPage extends ConsumerWidget {
@@ -21,6 +22,10 @@ class ArtistDetailPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final songs = ref.watch(artistSongsProvider(name));
     final albums = ref.watch(allAlbumsProvider);
+    // Portrait and biography from Last.fm, iTunes or Wikipedia (G10). The
+    // header renders with the local artwork until this resolves, so the screen
+    // never waits on the network.
+    final info = ref.watch(artistInfoProvider(name)).valueOrNull;
 
     return Scaffold(
       appBar: AppBar(
@@ -53,6 +58,9 @@ class ArtistDetailPage extends ConsumerWidget {
                   title: name,
                   subtitle: '${artistAlbums.length} albums · ${plural(list.length, 'song')}',
                   artworkPath: list.first.artworkPath,
+                  networkImageUrl: info?.imageUrl,
+                  bio: info?.bio,
+                  bioSource: info?.bioSource,
                   trailingText: formatTotalDuration(total),
                   circular: true,
                   onPlay: () => player.playQueue(

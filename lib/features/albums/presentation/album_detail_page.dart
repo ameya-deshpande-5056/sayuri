@@ -10,15 +10,7 @@ import '../../player/data/player_controller.dart';
 import '../../player/data/queue.dart';
 import '../../shell/presentation/selection.dart';
 
-/// Artist information from metadata providers.
-class ArtistInfo {
-  const ArtistInfo({this.imageUrl, this.bio});
-  final String? imageUrl;
-  final String? bio;
-}
-
-/// A shared artwork header used by album, artist, genre and playlist detail.
-/// A shared artwork header used by album, artist, genre and playlist detail.
+/// The shared artwork header used by album, artist, genre and playlist detail.
 class DetailHeader extends StatelessWidget {
   const DetailHeader({
     super.key,
@@ -29,7 +21,9 @@ class DetailHeader extends StatelessWidget {
     required this.onPlay,
     required this.onShuffle,
     this.circular = false,
-    this.artistInfo,
+    this.networkImageUrl,
+    this.bio,
+    this.bioSource,
   });
 
   final String title;
@@ -39,15 +33,19 @@ class DetailHeader extends StatelessWidget {
   final VoidCallback onPlay;
   final VoidCallback onShuffle;
   final bool circular;
-  final ArtistInfo? artistInfo;
+  /// A provider portrait (G10), used only when the files carry no artwork.
+  final String? networkImageUrl;
+  final String? bio;
+  final String? bioSource;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final width = MediaQuery.sizeOf(context).width;
     final artSize = (width * 0.34).clamp(120.0, 180.0);
-    final art = AlbumArtwork(
+    final art = _HeaderArtwork(
       path: artworkPath,
+      networkUrl: providerPortraitUrl(providerImageUrl: networkImageUrl),
       label: title,
       size: artSize,
       borderRadius: circular ? artSize / 2 : 18,
@@ -100,45 +98,11 @@ class DetailHeader extends StatelessWidget {
               ),
             ],
           ),
-          if (artistInfo case final info?) ...[
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                if (info.imageUrl != null)
-                  Expanded(
-                    child: Image.network(
-                      info.imageUrl!,
-                      fit: BoxFit.cover,
-                      width: artSize,
-                      height: artSize,
-                      errorBuilder: (context, error, stackTrace) =>
-                          const Icon(Icons.error_outline),
-                    ),
-                  )
-                else
-                  SizedBox(width: artSize),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        info.bio ?? '',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                            ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-          ] else ...[
-            const SizedBox(height: 14),
+          if (bio != null && bio!.trim().isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _ArtistBio(text: bio!.trim(), source: bioSource),
           ],
+          const SizedBox(height: 14),
           Row(
             children: [
               FilledButton.icon(
@@ -156,6 +120,126 @@ class DetailHeader extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The provider portrait URL for a header, or null when it is unusable.
+///
+/// An artist page shows the artist, not the first song's album cover, so the
+/// portrait wins; the files' artwork is the fallback the header draws when the
+/// image cannot be loaded (G10).
+String? providerPortraitUrl({required String? providerImageUrl}) {
+  final url = providerImageUrl?.trim();
+  if (url == null || url.isEmpty) return null;
+  final uri = Uri.tryParse(url);
+  return uri != null && uri.hasScheme && uri.host.isNotEmpty ? url : null;
+}
+
+class _HeaderArtwork extends StatelessWidget {
+  const _HeaderArtwork({
+    required this.path,
+    required this.networkUrl,
+    required this.label,
+    required this.size,
+    required this.borderRadius,
+    required this.icon,
+  });
+
+  final String? path;
+  final String? networkUrl;
+  final String? label;
+  final double size;
+  final double borderRadius;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final placeholder = AlbumArtwork(
+      path: path,
+      label: label,
+      size: size,
+      borderRadius: borderRadius,
+      icon: icon,
+    );
+    if (networkUrl == null) return placeholder;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(borderRadius),
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: Image.network(
+          networkUrl!,
+          fit: BoxFit.cover,
+          // The files' artwork holds the frame while the portrait downloads,
+          // and stays if the URL is blocked or dead, so the header is never an
+          // empty circle.
+          frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>
+              wasSynchronouslyLoaded || frame != null ? child : placeholder,
+          errorBuilder: (_, __, ___) => placeholder,
+        ),
+      ),
+    );
+  }
+}
+
+/// A short provider biography with an expand toggle for the long ones.
+class _ArtistBio extends StatefulWidget {
+  const _ArtistBio({required this.text, this.source});
+
+  final String text;
+  final String? source;
+
+  @override
+  State<_ArtistBio> createState() => _ArtistBioState();
+}
+
+class _ArtistBioState extends State<_ArtistBio> {
+  bool _expanded = false;
+
+  /// Only prose that would actually be cut gets the toggle.
+  bool get _collapsible => widget.text.length > 220;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          widget.text,
+          maxLines: _expanded ? null : 3,
+          overflow: _expanded ? TextOverflow.clip : TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+                height: 1.45,
+              ),
+        ),
+        if (_collapsible || widget.source != null)
+          Row(
+            children: [
+              if (_collapsible)
+                TextButton(
+                  onPressed: () => setState(() => _expanded = !_expanded),
+                  style: TextButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size(0, 32),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: Text(_expanded ? 'Show less' : 'Read more'),
+                ),
+              if (widget.source != null) ...[
+                if (_collapsible) const SizedBox(width: 12),
+                Text(
+                  'Biography from ${widget.source}',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                ),
+              ],
+            ],
+          ),
+      ],
     );
   }
 }
