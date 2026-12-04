@@ -144,7 +144,7 @@ jobs:
             "dist/Sayuri-${version}-armeabi-v7a.apk"
           cp build/app/outputs/flutter-apk/app-x86_64-release.apk \
             "dist/Sayuri-${version}-x86_64.apk"
-          ( cd dist && sha256sum *.apk > SHA256SUMS-android.txt )
+          ( cd dist && sha256sum -- *.apk > SHA256SUMS-android.txt )
       - uses: actions/upload-artifact@v4
         with:
           name: android
@@ -195,7 +195,7 @@ jobs:
           mkdir -p dist Payload
           cp -R build/ios/iphoneos/Runner.app Payload/Sayuri.app
           zip -qry "dist/Sayuri-${version}-ios-unsigned.ipa" Payload
-          ( cd dist && sha256sum *.ipa > SHA256SUMS-ios.txt )
+          ( cd dist && sha256sum -- *.ipa > SHA256SUMS-ios.txt )
       - uses: actions/upload-artifact@v4
         with:
           name: ios
@@ -274,9 +274,8 @@ jobs:
           cp linux/data/sayuri.desktop packaging/nfpm-build/
           mkdir -p packaging/nfpm-build/icons
           cp -a linux/data/icons/hicolor packaging/nfpm-build/icons/
-          NAME=sayuri VERSION="$version" ARCH="${{ matrix.deb_arch }}" \
-            envsubst '${NAME} ${VERSION} ${ARCH}' \
-            < packaging/nfpm.yaml > packaging/nfpm-build/nfpm.yaml
+          # shellcheck disable=SC2016
+          NAME=sayuri VERSION="$version" ARCH="${{ matrix.deb_arch }}" envsubst '${NAME} ${VERSION} ${ARCH}' < packaging/nfpm.yaml > packaging/nfpm-build/nfpm.yaml
           ( cd packaging/nfpm-build && /tmp/nfpm package -f nfpm.yaml -p deb -t dist )
           ( cd packaging/nfpm-build && /tmp/nfpm package -f nfpm.yaml -p rpm -t dist )
           cp packaging/nfpm-build/dist/*.deb packaging/nfpm-build/dist/*.rpm dist/
@@ -317,7 +316,7 @@ jobs:
       - name: Checksums
         run: |
           set -euo pipefail
-          ( cd dist && sha256sum * > "SHA256SUMS-linux-${{ matrix.arch }}.txt" )
+          ( cd dist && sha256sum -- * > "SHA256SUMS-linux-${{ matrix.arch }}.txt" )
       - uses: actions/upload-artifact@v4
         with:
           name: linux-${{ matrix.arch }}
@@ -371,6 +370,7 @@ jobs:
         run: choco install innosetup --no-progress -y
       - name: Build installer (x64)
         if: matrix.arch == 'x64'
+        shell: pwsh
         run: |
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" `
             /DMyAppVersion=${{ needs.version.outputs.version }} `
@@ -379,7 +379,7 @@ jobs:
             packaging\windows\sayuri.iss
       - name: Checksums
         shell: bash
-        run: ( cd dist && sha256sum * > "SHA256SUMS-windows-${{ matrix.arch }}.txt" )
+        run: ( cd dist && sha256sum -- * > "SHA256SUMS-windows-${{ matrix.arch }}.txt" )
       - uses: actions/upload-artifact@v4
         with:
           name: windows-${{ matrix.arch }}
@@ -426,13 +426,13 @@ jobs:
       - name: Verify the widget extension shipped
         run: |
           set -euo pipefail
-          app=$(ls -d build/macos/Build/Products/Release/*.app | head -1)
+          app=$(find build/macos/Build/Products/Release -maxdepth 1 -type d -name '*.app' | head -1)
           test -d "$app/Contents/PlugIns/SayuriWidget.appex"
       - name: Package DMG and ZIP
         run: |
           set -euo pipefail
           version="${{ needs.version.outputs.version }}"
-          app=$(ls -d build/macos/Build/Products/Release/*.app | head -1)
+          app=$(find build/macos/Build/Products/Release -maxdepth 1 -type d -name '*.app' | head -1)
           mkdir -p dist
           # Ad-hoc sign so Gatekeeper can at least verify the bundle integrity;
           # a Developer ID signature needs the owner's certificate.
@@ -441,7 +441,7 @@ jobs:
             "dist/Sayuri-${version}-macos-${{ matrix.arch }}.zip"
           hdiutil create -volname "Sayuri" -srcfolder "$app" -ov -format UDZO \
             "dist/Sayuri-${version}-macos-${{ matrix.arch }}.dmg"
-          ( cd dist && sha256sum * > "SHA256SUMS-macos-${{ matrix.arch }}.txt" )
+          ( cd dist && sha256sum -- * > "SHA256SUMS-macos-${{ matrix.arch }}.txt" )
       - uses: actions/upload-artifact@v4
         with:
           name: macos-${{ matrix.arch }}
