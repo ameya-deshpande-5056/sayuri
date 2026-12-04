@@ -1,9 +1,19 @@
+<div align="center">
+
 # Sayuri
 
-Sayuri is a clean-room, open-source local music player for Android, iOS, Linux,
-Windows and macOS. It is built to match Oto Music feature-for-feature —
-including the features Oto sells as premium — while keeping every asset, preset
-and filter written from scratch.
+<img src="store/icon/sayuri-icon-1024.png" alt="Sayuri app icon" width="128" height="128" />
+
+**A clean-room, open-source local music player for Android, iOS, Linux, Windows and macOS.**
+
+Built to match Oto Music feature-for-feature — including the features Oto sells as premium — while keeping every asset, preset and filter written from scratch.
+
+[![Flutter](https://img.shields.io/badge/Flutter-3.x-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
+[![Dart](https://img.shields.io/badge/Dart-3.5%2B-0175C2?logo=dart&logoColor=white)](https://dart.dev)
+[![Platforms](https://img.shields.io/badge/platforms-Android%20%7C%20iOS%20%7C%20Linux%20%7C%20Windows%20%7C%20macOS-lightgrey)](#)
+[![License](https://img.shields.io/badge/license-MIT-green)](#)
+
+</div>
 
 - **Your files, your player.** Point Sayuri at one or more folders; it reads the
   tags and artwork already in your library and never phones home to play a song.

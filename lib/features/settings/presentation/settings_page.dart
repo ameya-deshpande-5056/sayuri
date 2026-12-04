@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:path/path.dart' as p;
 
+import '../../../core/app_version.dart';
 import '../../../core/settings/app_settings.dart';
 import '../../../core/settings/settings_controller.dart';
 import '../../../core/theme/color_presets.dart';
@@ -130,7 +131,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   child: Text(
-                    'Sayuri 1.0.0 · clean-room, open source',
+                    'Sayuri ${ref.watch(appVersionProvider).valueOrNull ?? appVersionFallback} · clean-room, open source',
                     style: Theme.of(context).textTheme.labelSmall,
                   ),
                 ),
@@ -749,7 +750,7 @@ class SettingsSectionPage extends ConsumerWidget {
           const _GroupHeader('Sayuri'),
           ListTile(
             leading: const Icon(Icons.music_note_rounded),
-            title: const Text('Version 1.0.0'),
+            title: Text('Version ${ref.watch(appVersionProvider).valueOrNull ?? appVersionFallback}'),
             subtitle: const Text('Clean-room, open-source music player'),
             onTap: () => context.push('/about'),
           ),

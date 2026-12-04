@@ -8,8 +8,8 @@ Last verified: 2026-12-04, on the owner's Linux machine
 | Check | Command | Result |
 | --- | --- | --- |
 | Static analysis | `flutter analyze` | 0 issues |
-| Unit/widget tests | `flutter test` | 204 / 204 pass |
-| Release surface | `python3 tool/validate_release_surface.py` | 280 checks pass (workflow uploads vs producers, nfpm, Flatpak, desktop/AppStream, Inno, iOS/macOS wiring, Android ids, iOS icon set against `Contents.json`: size, no alpha, no unreferenced files; Android monochrome layers exist in all five densities and `mipmap-anydpi-v26/ic_launcher.xml` references the generated layer) |
+| Unit/widget tests | `flutter test` | 208 / 208 pass |
+| Release surface | `python3 tool/validate_release_surface.py` | 320 checks pass (previous 280 plus 40 for the iOS/macOS WidgetKit extensions and the Windows transport surface: shared App Group store, entitlements, channel agreement, widget extension point, deep-link scheme, CMake/SMTC wiring, CI compile steps) |
 | Workflow lint | `actionlint` 1.7.12 | clean on every workflow |
 | Script lint | `shellcheck -x packaging/*/*.sh` 0.10.0 | clean |
 | Package metadata | `desktop-file-validate`, `appstreamcli validate`, `flatpak-builder --show-manifest`, `xmllint` | clean |
@@ -38,6 +38,7 @@ Last verified: 2026-12-04, on the owner's Linux machine
 | Artist portrait + biography on the artist screen | Implemented (G10) | `artistInfoProvider` merges Last.fm, keyless iTunes and keyless Wikipedia; `artist_info_test.dart`, `artist_detail_test.dart` |
 | Sharing (song file, playlist M3U, text) | Implemented (G15) | `share_service_test.dart` |
 | Seven widget styles | Implemented (G6) | six extra layouts + providers, each with its own picker label, description and preview layout; widgets draw the track cover and cold-start taps open the app |
+| iOS/macOS WidgetKit widgets and Windows transport controls | Implemented, unverified (compiled in CI) | shared App Group snapshot store, `com.sayuri/now-playing` channel, SwiftUI widget (artwork, title/artist, transport Links), MPNowPlayingInfoCenter + remote commands on macOS, Windows System Media Transport Controls with artwork; WidgetKit extension targets injected by `tool/configure_widget_targets.rb` in CI; not built on this host |
 | iOS target (audio session, Now Playing + remote commands, Documents library, Cast entitlements) | Generated and wired | not built (no Xcode on this host) |
 | Release workflow for Android/iOS/Linux/Windows/macOS with in-place upgrades | Implemented | workflow + packaging YAML validated; not yet run on CI |
 | Database (songs, playlists, play events, pinned items, impressions, folder rules; schema v1, raw SQL) | Implemented | database tests |

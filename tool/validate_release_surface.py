@@ -744,6 +744,148 @@ def validate_android_icons() -> None:
     )
 
 
+NOW_PLAYING_CHANNEL = "com.sayuri/now-playing"
+APP_GROUP = "group.com.sayuri.sayuri"
+
+
+def validate_native_widgets() -> None:
+    """iOS/macOS WidgetKit extensions and the Windows transport surface.
+
+    These targets cannot be built on this host, so the wiring is checked
+    statically here and compiled by the macOS/iOS/Windows CI jobs. See the
+    `validate_native_widgets` notes in STATUS.md.
+    """
+    # Shared stores and bridges.
+    for path in [
+        "ios/Shared/NowPlayingSnapshot.swift",
+        "ios/Runner/NowPlayingWidgetBridge.swift",
+        "macos/Shared/NowPlayingSnapshot.swift",
+        "macos/Runner/NowPlayingBridge.swift",
+    ]:
+        check(exists(path), f"{path} exists")
+
+    for path in [
+        "ios/SayuriWidget/SayuriWidget.swift",
+        "ios/SayuriWidget/SayuriWidgetBundle.swift",
+        "ios/SayuriWidget/Info.plist",
+        "ios/SayuriWidget/SayuriWidget.entitlements",
+        "macos/SayuriWidget/SayuriWidget.swift",
+        "macos/SayuriWidget/SayuriWidgetBundle.swift",
+        "macos/SayuriWidget/Info.plist",
+        "macos/SayuriWidget/SayuriWidget.entitlements",
+    ]:
+        check(exists(path), f"{path} exists")
+
+    # The extension Info.plist must declare the WidgetKit extension point.
+    for path in [
+        "ios/SayuriWidget/Info.plist",
+        "macos/SayuriWidget/Info.plist",
+    ]:
+        if not exists(path):
+            continue
+        with open(ROOT / path, "rb") as handle:
+            plist = plistlib.load(handle)
+        extension = plist.get("NSExtension") or {}
+        check(
+            extension.get("NSExtensionPointIdentifier")
+            == "com.apple.widgetkit-extension",
+            f"{path} declares the WidgetKit extension point",
+        )
+
+    # App Group entitlements, identical across every target.
+    entitlement_files = [
+        "ios/Runner/Runner.entitlements",
+        "ios/SayuriWidget/SayuriWidget.entitlements",
+        "macos/Runner/Release.entitlements",
+        "macos/Runner/DebugProfile.entitlements",
+        "macos/SayuriWidget/SayuriWidget.entitlements",
+    ]
+    for path in entitlement_files:
+        if not exists(path):
+            continue
+        with open(ROOT / path, "rb") as handle:
+            plist = plistlib.load(handle)
+        groups = plist.get("com.apple.security.application-groups") or []
+        check(
+            APP_GROUP in groups,
+            f"{path} grants the {APP_GROUP} App Group",
+        )
+    # The group string must agree everywhere it appears.
+    groups_seen = set()
+    for path in entitlement_files:
+        if not exists(path):
+            continue
+        with open(ROOT / path, "rb") as handle:
+            plist = plistlib.load(handle)
+        groups_seen.update(plist.get("com.apple.security.application-groups") or [])
+    check(
+        groups_seen == {APP_GROUP},
+        f"every entitlement uses the same App Group (found {sorted(groups_seen)})",
+    )
+
+    # The Dart and native sides must agree on the channel name.
+    dart = read("lib/features/player/data/now_playing_widget.dart")
+    check(NOW_PLAYING_CHANNEL in dart,
+          f"Dart widget bridge talks on {NOW_PLAYING_CHANNEL}")
+    for path in [
+        "ios/Runner/NowPlayingWidgetBridge.swift",
+        "macos/Runner/NowPlayingBridge.swift",
+        "windows/runner/now_playing.cpp",
+    ]:
+        if exists(path):
+            check(NOW_PLAYING_CHANNEL in read(path),
+                  f"{path} registers {NOW_PLAYING_CHANNEL}")
+
+    # Every command the widget can send must already be handled in Dart.
+    dart_handled = set(re.findall(r"case '(\w+)':", read(
+        "lib/features/player/data/native_media_session.dart")))
+    for action in ("play", "pause", "toggle", "next", "previous"):
+        check(
+            action in dart_handled,
+            f"widget command '{action}' is handled in Dart",
+        )
+
+    # Deep-link scheme the widget buttons open.
+    for path in ["ios/Runner/Info.plist", "macos/Runner/Info.plist"]:
+        if not exists(path):
+            continue
+        with open(ROOT / path, "rb") as handle:
+            plist = plistlib.load(handle)
+        schemes = []
+        for entry in plist.get("CFBundleURLTypes") or []:
+            schemes.extend(entry.get("CFBundleURLSchemes") or [])
+        check("sayuri" in schemes, f"{path} registers the sayuri URL scheme")
+
+    # Windows transport surface.
+    cmake = read("windows/runner/CMakeLists.txt")
+    check("now_playing.cpp" in cmake,
+          "Windows runner compiles now_playing.cpp")
+    check("windowsapp.lib" in cmake,
+          "Windows runner links windowsapp.lib for WinRT")
+    flutter_window = read("windows/runner/flutter_window.cpp")
+    check("NowPlayingController::Create" in flutter_window,
+          "Windows flutter window creates the now-playing controller")
+    check("now_playing.h" in read("windows/runner/flutter_window.h"),
+          "Windows flutter window header includes now_playing.h")
+
+    # CI must actually compile these targets.
+    workflow = read(".github/workflows/release.yml")
+    check("configure_widget_targets.rb ios" in workflow,
+          "workflow adds the iOS WidgetKit target")
+    check("configure_widget_targets.rb macos" in workflow,
+          "workflow adds the macOS WidgetKit target")
+    check("--dry-run" in workflow,
+          "workflow dry-runs the widget target script first")
+    check("ruby -c tool/configure_widget_targets.rb" in workflow,
+          "workflow syntax-checks the widget target script first")
+    check("PlugIns/SayuriWidget.appex" in workflow,
+          "workflow verifies the iOS widget extension shipped")
+    check("Contents/PlugIns/SayuriWidget.appex" in workflow,
+          "workflow verifies the macOS widget extension shipped")
+    check("gem install xcodeproj" in workflow,
+          "workflow installs xcodeproj for the widget targets")
+
+
 def main() -> int:
     validate_workflow()
     validate_nfpm({})
@@ -756,6 +898,7 @@ def main() -> int:
     validate_macos()
     validate_android()
     validate_android_icons()
+    validate_native_widgets()
 
     print(f"{CHECKS} release-surface checks")
     for message in WARNINGS:

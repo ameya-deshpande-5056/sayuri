@@ -27,6 +27,12 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
+  // The Windows media flyout, lock screen and volume overlay all hang off the
+  // System Media Transport Controls. It is created here, after the engine, so
+  // the method channel can be wired to the same messenger.
+  now_playing_ = NowPlayingController::Create(
+      GetHandle(), flutter_controller_->engine()->messenger());
+
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
   });

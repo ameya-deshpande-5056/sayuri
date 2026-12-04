@@ -28,5 +28,18 @@
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<!-- The Notification Centre widget opens Sayuri with `sayuri://<command>`;
+	     the now-playing bridge forwards the transport command to the player. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.sayuri.sayuri</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>sayuri</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

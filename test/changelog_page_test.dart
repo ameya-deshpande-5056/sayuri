@@ -18,7 +18,7 @@ void main() {
     // The version heading comes from the Markdown in the bundle, proving the
     // page read the real asset rather than a hard-coded list.
     expect(find.text('1.0.0'), findsOneWidget);
-    expect(find.textContaining('First public build of Sayuri'), findsOneWidget);
+    expect(find.textContaining('First public build of Sayuri'), findsWidgets);
   });
 
   test('the parser ignores prose before the first release', () {

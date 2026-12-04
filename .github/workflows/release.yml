@@ -165,6 +165,15 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
+      - name: Add the WidgetKit extension target
+        run: |
+          set -euo pipefail
+          gem install xcodeproj --no-document
+          flutter pub get
+          ruby -c tool/configure_widget_targets.rb
+          ruby tool/configure_widget_targets.rb ios --dry-run
+          ruby tool/configure_widget_targets.rb ios
+
       - name: Build the iOS app
         run: |
           set -euo pipefail
@@ -174,6 +183,11 @@ jobs:
           ( cd ios && pod install --repo-update )
           flutter build ios --release --no-codesign \
             --build-name "$version" --build-number "$build"
+
+      - name: Verify the widget extension shipped
+        run: |
+          set -euo pipefail
+          test -d build/ios/iphoneos/Runner.app/PlugIns/SayuriWidget.appex
       - name: Package the IPA
         run: |
           set -euo pipefail
@@ -391,6 +405,15 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
+      - name: Add the WidgetKit extension target
+        run: |
+          set -euo pipefail
+          gem install xcodeproj --no-document
+          flutter pub get
+          ruby -c tool/configure_widget_targets.rb
+          ruby tool/configure_widget_targets.rb macos --dry-run
+          ruby tool/configure_widget_targets.rb macos
+
       - name: Build
         run: |
           set -euo pipefail
@@ -399,6 +422,12 @@ jobs:
           flutter build macos --release \
             --build-name "${{ needs.version.outputs.version }}" \
             --build-number "${{ needs.version.outputs.build }}"
+
+      - name: Verify the widget extension shipped
+        run: |
+          set -euo pipefail
+          app=$(ls -d build/macos/Build/Products/Release/*.app | head -1)
+          test -d "$app/Contents/PlugIns/SayuriWidget.appex"
       - name: Package DMG and ZIP
         run: |
           set -euo pipefail

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../../../core/app_version.dart';
 import '../../../core/database/sayuri_database.dart';
 import '../../../core/settings/app_settings.dart';
 
@@ -24,7 +25,7 @@ class BackupBundle {
     required this.playEvents,
     required this.favorites,
     required this.folderRules,
-    this.appVersion = '1.0.0',
+    this.appVersion = appVersionFallback,
   });
 
   final int version;
@@ -229,6 +230,7 @@ class BackupService {
     }
     return BackupBundle(
       version: backupVersion,
+      appVersion: await loadAppVersion(),
       exportedAt: _clock(),
       settings: settings,
       playlists: playlists,

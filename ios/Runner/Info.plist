@@ -107,5 +107,18 @@
 		<string>_googlecast._tcp</string>
 		<string>_CC1AD845._googlecast._tcp</string>
 	</array>
+	<!-- The home-screen widget opens Sayuri with `sayuri://<command>`; the URL
+	     handler forwards the transport command to the Flutter player. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.sayuri.sayuri</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>sayuri</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

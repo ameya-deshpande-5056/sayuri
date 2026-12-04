@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../library/data/library_providers.dart';
+import 'now_playing_widget.dart';
 import 'player_controller.dart';
 
 /// Bridges the single Flutter player to the OS media surfaces.
@@ -14,49 +15,67 @@ import 'player_controller.dart';
 /// current song and state from here and route their transport commands back to
 /// [PlayerController]; commands never touch the audio engine directly, so there
 /// is one playback path.
+///
+/// macOS and Windows have no in-process media session, but the WidgetKit
+/// extensions and the Windows transport controls still need the same snapshot,
+/// so every target also feeds [nowPlayingWidgetProvider].
 final nativeMediaSessionProvider = Provider<void>((ref) {
   if (Platform.isAndroid) {
     _bind(ref, const MethodChannel('com.sayuri/playback'), withLibrary: true);
   } else if (Platform.isIOS) {
     _bind(ref, const MethodChannel('com.sayuri/ios-playback'), withLibrary: false);
   }
+  ref.watch(nowPlayingWidgetProvider);
 });
 
-void _bind(Ref ref, MethodChannel channel, {required bool withLibrary}) {
+/// Applies one transport command a native surface sent.
+///
+/// Shared by the media session and the widget channels so a widget tap and a
+/// headset button take exactly the same path into the player.
+Future<void> handleNativePlaybackCommand(
+  Ref ref,
+  String action,
+  Object? argument,
+) async {
   final controller = ref.read(playerControllerProvider.notifier);
+  switch (action) {
+    case 'play':
+    case 'resume':
+      await controller.resume();
+    case 'pause':
+    case 'stop':
+      await controller.pause();
+    case 'toggle':
+      await controller.toggle();
+    case 'next':
+      await controller.skipToNext();
+    case 'previous':
+      await controller.skipToPrevious();
+    case 'seek':
+      final ms = argument is num ? argument.toInt() : 0;
+      await controller.seek(Duration(milliseconds: ms));
+    case 'playId':
+      final id = '$argument';
+      final songs = await ref.read(allSongsProvider.future);
+      for (final song in songs) {
+        if (song.id.toString() == id) {
+          await controller.playSong(song, context: songs);
+          break;
+        }
+      }
+  }
+}
 
+void _bind(Ref ref, MethodChannel channel, {required bool withLibrary}) {
   channel.setMethodCallHandler((call) async {
+    final arguments = (call.arguments as Map?) ?? const {};
     switch (call.method) {
       case 'command':
-        final arguments = (call.arguments as Map?) ?? const {};
-        final action = arguments['action'] as String? ?? '';
-        final argument = arguments['argument'];
-        switch (action) {
-          case 'play':
-          case 'resume':
-            await controller.resume();
-          case 'pause':
-          case 'stop':
-            await controller.pause();
-          case 'toggle':
-            await controller.toggle();
-          case 'next':
-            await controller.skipToNext();
-          case 'previous':
-            await controller.skipToPrevious();
-          case 'seek':
-            final ms = argument is num ? argument.toInt() : 0;
-            await controller.seek(Duration(milliseconds: ms));
-          case 'playId':
-            final id = '$argument';
-            final songs = await ref.read(allSongsProvider.future);
-            for (final song in songs) {
-              if (song.id.toString() == id) {
-                await controller.playSong(song, context: songs);
-                break;
-              }
-            }
-        }
+        await handleNativePlaybackCommand(
+          ref,
+          '${arguments['action'] ?? ''}',
+          arguments['argument'],
+        );
       case 'requestLibrary':
         if (!withLibrary) break;
         final songs =

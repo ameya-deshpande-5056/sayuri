@@ -2,13 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/app_version.dart';
 import '../../library/data/library_providers.dart';
 
 /// About Sayuri: version, design notes and licences.
 class AboutPage extends ConsumerWidget {
   const AboutPage({super.key});
 
-  static const String version = '1.0.0';
+  // Version is read from the bundled pubspec.yaml via appVersionProvider.
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -27,19 +28,14 @@ class AboutPage extends ConsumerWidget {
               children: [
                 Row(
                   children: [
-                    Container(
-                      width: 64,
-                      height: 64,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(18),
-                        gradient: LinearGradient(
-                          colors: [scheme.primary, scheme.tertiary],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(18),
+                      child: Image.asset(
+                        'assets/icons/sayuri.png',
+                        width: 64,
+                        height: 64,
+                        fit: BoxFit.cover,
                       ),
-                      child: Icon(Icons.graphic_eq_rounded,
-                          color: scheme.onPrimary, size: 34),
                     ),
                     const SizedBox(width: 16),
                     Expanded(
@@ -54,7 +50,7 @@ class AboutPage extends ConsumerWidget {
                                 ?.copyWith(fontWeight: FontWeight.w800),
                           ),
                           Text(
-                            'Music player · version $version',
+                            'Music player · version ${ref.watch(appVersionProvider).valueOrNull ?? appVersionFallback}',
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
                         ],
@@ -126,7 +122,8 @@ class AboutPage extends ConsumerWidget {
             onTap: () => showLicensePage(
               context: context,
               applicationName: 'Sayuri',
-              applicationVersion: version,
+              applicationVersion:
+                  ref.watch(appVersionProvider).valueOrNull ?? appVersionFallback,
               applicationLegalese: 'Clean-room, open-source music player.',
             ),
           ),

@@ -1,7 +1,7 @@
 name: sayuri
 description: "Sayuri — a clean-room, open-source music player for your own library."
 publish_to: 'none'
-version: 1.0.0+1
+version: 0.0.1+1
 
 environment:
   sdk: ^3.5.0
@@ -56,6 +56,10 @@ flutter:
     # One changelog: the in-app "What's new" page and the release workflow both
     # read this file, so they cannot drift apart.
     - assets/changelog/CHANGELOG.md
+    # The app version is read from here at runtime so it can never drift from
+    # the value declared in this file.
+    - pubspec.yaml
+    - assets/icons/sayuri.png
 
 flutter_launcher_icons:
   # One design for every platform: store/icon/sayuri-icon-v9.svg is the source,

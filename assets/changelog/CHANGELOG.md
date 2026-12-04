@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0 — 2026-12-04
+## 0.0.1 — 2026-12-04
 
 - First public build of Sayuri for Android, iOS, Linux, Windows and macOS.
 - One player for every surface: speaker, headphones, Bluetooth, notification,
@@ -17,3 +17,4 @@
 - M3U/M3U8 and PLS playlist import and export.
 - Listening statistics, smart playlists, scheduled JSON backups.
 - Automatic library scan on launch and a manual rescan in Settings.
+- iOS/macOS WidgetKit now-playing widgets and Windows transport controls.

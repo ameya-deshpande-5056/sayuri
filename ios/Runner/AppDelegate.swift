@@ -6,6 +6,7 @@ import UIKit
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var mediaSession: SayuriMediaSession?
+  private var nowPlayingWidget: SayuriNowPlayingWidgetBridge?
 
   override func application(
     _ application: UIApplication,
@@ -23,6 +24,21 @@ import UIKit
     // application-level channels are created here from the engine bridge.
     let messenger = engineBridge.applicationRegistrar.messenger()
     mediaSession = SayuriMediaSession(messenger: messenger)
+    // WidgetKit renders in its own process, so the app publishes a snapshot
+    // through this bridge instead of handing the widget a live player.
+    nowPlayingWidget = SayuriNowPlayingWidgetBridge(messenger: messenger)
+  }
+
+  /// Transport taps inside the widget arrive as `sayuri://` URLs.
+  override func application(
+    _ app: UIApplication,
+    open url: URL,
+    options: [UIApplication.OpenURLOptionsKey: Any] = [:]
+  ) -> Bool {
+    if nowPlayingWidget?.handle(url: url) == true {
+      return true
+    }
+    return super.application(app, open: url, options: options)
   }
 }
 
