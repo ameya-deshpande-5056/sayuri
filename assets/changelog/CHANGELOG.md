@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.0.2 — 2026-12-07
+
+- Global sliding player overlay with smooth expand/dismiss and swipe gestures,
+  updated queue sheet, and a new `materialYou2` Now Playing theme.
+- Fast Android `MediaStoreScanner` and batch tag reading in `TagIO`, plus
+  seeking FLAC/Ogg/ID3v2/RIFF tag readers and streaming Ogg tag writes.
+- Content-keyed `ArtworkCache` with background-isolate cover downscaling and
+  orphan cleanup, and `EngineRegistry` player disposal on app exit.
+- `OtoFastScroller` across library lists, dynamic grid layouts, Home quick
+  actions, customizable shortcut categories, dedicated search page, and
+  equalizer rotary controls.
+- Refreshed Android home-screen widget layouts (`md2`–`md5`, `text_only`),
+  in-app widget preview, and native media-session favorite action.
+- Deferred Android 13+ runtime permission requests until after the first frame,
+  improved lyrics provider error handling, and expanded test coverage.
+
 ## 0.0.1 — 2026-12-04
 
 - First public build of Sayuri for Android, iOS, Linux, Windows and macOS.

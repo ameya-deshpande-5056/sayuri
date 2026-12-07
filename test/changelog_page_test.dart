@@ -17,8 +17,9 @@ void main() {
     expect(find.text('What’s new'), findsOneWidget);
     // The version heading comes from the Markdown in the bundle, proving the
     // page read the real asset rather than a hard-coded list.
+    expect(find.text('0.0.2'), findsOneWidget);
     expect(find.text('0.0.1'), findsOneWidget);
-    expect(find.textContaining('First public build of Sayuri'), findsWidgets);
+    expect(find.textContaining('Global sliding player overlay'), findsWidgets);
   });
 
   test('the parser ignores prose before the first release', () {

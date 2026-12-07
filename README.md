@@ -2,7 +2,7 @@
 
 # Sayuri
 
-<img src="store/icon/sayuri-icon-1024.png" alt="Sayuri app icon" width="128" height="128" />
+<img src="assets/icons/sayuri.png" alt="Sayuri app icon" width="128" height="128" />
 
 **A clean-room, open-source local music player for Android, iOS, Linux, Windows and macOS.**
 
