@@ -180,6 +180,9 @@ jobs:
           ruby -c tool/configure_widget_targets.rb
           ruby tool/configure_widget_targets.rb ios --dry-run
           ruby tool/configure_widget_targets.rb ios
+          # Normalise and fail here rather than after a 4-minute Xcode build if
+          # the embed phase slipped behind Thin Binary ("Cycle inside Runner").
+          python3 tool/check_ios_widget_phases.py ios --fix
 
       - name: Build the iOS app
         run: |
@@ -188,6 +191,9 @@ jobs:
           build="${{ needs.version.outputs.build }}"
           flutter pub get
           ( cd ios && pod install --repo-update )
+          # CocoaPods appends its own phases after pod install; re-assert that
+          # the extension embed still precedes Thin Binary.
+          python3 tool/check_ios_widget_phases.py ios --fix
           flutter build ios --release --no-codesign \
             --build-name "$version" --build-number "$build"
 
@@ -437,6 +443,7 @@ jobs:
           ruby -c tool/configure_widget_targets.rb
           ruby tool/configure_widget_targets.rb macos --dry-run
           ruby tool/configure_widget_targets.rb macos
+          python3 tool/check_ios_widget_phases.py macos --fix
 
       - name: Build
         run: |
