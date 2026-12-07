@@ -357,9 +357,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # The Dart SDK shipped for Windows is still x64 even on Arm64 hosts, so
+          # Flutter would otherwise assume an x64 host and emit an x64 binary.
+          # FLUTTER_HOST_ARCH makes it target the runner's real architecture.
+          if [ "${{ matrix.arch }}" = "arm64" ]; then
+            export FLUTTER_HOST_ARCH=arm64
+          fi
           flutter pub get
           flutter build windows --release \
-            --target-platform windows-${{ matrix.arch == 'arm64' && 'arm64' || 'x64' }} \
             --build-name "${{ needs.version.outputs.version }}" \
             --build-number "${{ needs.version.outputs.build }}"
       - name: Package portable ZIP and installer

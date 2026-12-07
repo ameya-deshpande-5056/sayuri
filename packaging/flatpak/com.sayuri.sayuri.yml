@@ -45,7 +45,9 @@ modules:
       # shipped it as `sayuri.png`, so rename it in place when needed.
       - |
         for f in /app/share/icons/hicolor/*/apps/sayuri.png; do
-          [ -e "$f" ] && mv "$f" "${f%/*}/com.sayuri.sayuri.png"
+          if [ -e "$f" ]; then
+            mv "$f" "${f%/*}/com.sayuri.sayuri.png"
+          fi
         done
     sources:
       - type: dir
