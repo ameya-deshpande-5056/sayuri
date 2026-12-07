@@ -1,6 +1,6 @@
 # Sayuri implementation status
 
-Last verified: 2026-12-07, on the owner's Linux machine
+Last verified: 2026-12-08, on the owner's Linux machine
 (`/home/ameya/sayuri`, Flutter from `$HOME/develop/flutter/bin`).
 
 ## Verification snapshot
@@ -8,7 +8,7 @@ Last verified: 2026-12-07, on the owner's Linux machine
 | Check | Command | Result |
 | --- | --- | --- |
 | Static analysis | `flutter analyze` | 0 issues |
-| Unit/widget tests | `flutter test` | 277 / 277 pass |
+| Unit/widget tests | `flutter test` | 283 / 283 pass |
 | Release surface | `python3 tool/validate_release_surface.py` | 324 checks pass across the release workflow, nfpm, Flatpak (including the manifest↔workflow runtime pin), Inno Setup, packaging scripts, pubspec pins, the iOS appiconset, macOS, the Android manifest and monochrome icons, and the iOS/macOS/Windows now-playing surfaces (App Group store, channel agreement, widget extension point, deep-link scheme, CMake/SMTC wiring, the artwork path and thumbnail construction, CI compile steps). Database migrations are not checked here; `database_migration_test.dart` covers them under `flutter test`. |
 | Workflow lint | `actionlint` 1.7.12 | clean on every workflow |
 | Script lint | `shellcheck -x packaging/*/*.sh` 0.10.0 | clean |

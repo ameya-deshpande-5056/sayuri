@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.0.4 — 2026-12-08
+
+- Floating popup external audio player (`ExternalPlayerActivity` +
+  `ExternalPlayerPage`): translucent dimmed scrim, swipe-down-to-dismiss,
+  `300 ms` compact/expanded toggle, custom `InlineSlider` seekbar, `-10s` /
+  `+10s` skip controls, format/sample-rate/size chips, and `"Open in Sayuri"`
+  handoff to `PlayerController`.
+- Horizontally scrolling `MarqueeText` for overflowing titles and artists in
+  the Now Playing screen, miniplayers, external popup player, and song details
+  header.
+- Home screen polish: 4-circle quick actions (`History`, `Favorites`,
+  `Most played`, `Shuffle`), arrowed section headers, `124×124` cards, and a
+  2×2 `Listening stats` card while keeping the time-of-day greeting.
+- Miniplayer & navigation polish: swiping down to dismiss the miniplayer clips
+  cleanly beneath the bottom navigation bar; single-back exit on Home without a
+  double-back prompt; and fixed a blank media notification after dismissing the
+  miniplayer.
+- Now Playing `"Show volume slider"` setting (defaults to `false`).
+- Fixed Now Playing codec/bitrate telemetry (preserving `>1000 kbps` lossless
+  bitrates and normalizing tag-container labels) and added the **Song details**
+  bottom sheet with audio specs, file info, and full embedded metadata
+  (descriptions/comments, composer, ReplayGain, and custom tags).
+
 ## 0.0.3.2 — 2026-12-07
 
 - Release pipeline fixes: pinned `workmanager` (`0.9.2` / `workmanager_apple`

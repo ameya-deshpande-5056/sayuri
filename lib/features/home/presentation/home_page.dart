@@ -78,7 +78,6 @@ class HomePage extends ConsumerWidget {
               )
             else ...[
               const SliverToBoxAdapter(child: _OtoQuickActionsRow()),
-              const SliverToBoxAdapter(child: _ShortcutRow()),
               ...rows.when(
                 data: (list) => [
                   for (final row in list)
@@ -215,8 +214,9 @@ class _OtoQuickActionsRow extends ConsumerWidget {
     final player = ref.read(playerControllerProvider.notifier);
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 14, 12, 4),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
       child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Expanded(
             child: _QuickCircle(
@@ -232,14 +232,14 @@ class _OtoQuickActionsRow extends ConsumerWidget {
           ),
           Expanded(
             child: _QuickCircle(
-              icon: Icons.add_box_outlined,
-              label: 'Last added',
+              icon: Icons.favorite_rounded,
+              label: 'Favorites',
               bgColor:
-                  isDark ? const Color(0xFF3E2E14) : const Color(0xFFFFF8E1),
+                  isDark ? const Color(0xFF3D1E26) : const Color(0xFFFCE4EC),
               iconColor:
-                  isDark ? const Color(0xFFFFC107) : const Color(0xFFF57F17),
+                  isDark ? const Color(0xFFF48FB1) : const Color(0xFFC2185B),
               onTap: () =>
-                  context.push('/playlist?smart=${SmartPlaylist.recentlyAdded.name}'),
+                  context.push('/playlist?smart=${SmartPlaylist.favorites.name}'),
             ),
           ),
           Expanded(
@@ -307,40 +307,26 @@ class _QuickCircle extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 54,
-              height: 54,
+              width: 56,
+              height: 56,
               decoration: BoxDecoration(
                 color: bgColor,
                 shape: BoxShape.circle,
               ),
               child: Icon(icon, color: iconColor, size: 24),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Text(
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w500,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
             ),
           ],
         ),
       ),
-    );
-  }
-}
-
-/// Feeds [HomeShortcutSection] from the persisted settings and the player.
-class _ShortcutRow extends ConsumerWidget {
-  const _ShortcutRow();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final actions = _ShortcutActions(ref);
-    return HomeShortcutSection(
-      categories: ref.watch(settingsProvider).shortcutCategories,
-      onSelected: (shortcut) => actions.run(shortcut, context),
     );
   }
 }
@@ -507,58 +493,74 @@ class _HomeRowSection extends ConsumerWidget {
         ),
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SectionHeader(
-          title: row.kind.label,
-          action: TextButton(
-            onPressed: () async {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            onTap: () async {
               await ref.read(playerControllerProvider.notifier).playQueue(
                     List<Song>.of(row.songs)..shuffle(),
                     source: PlaybackSource(row.kind.label),
                     shuffle: ShuffleMode.songs,
                   );
             },
-            child: const Text('Shuffle'),
-          ),
-        ),
-        if (row.kind == HomeRowKind.recentSongs)
-          SizedBox(
-            height: 76,
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              itemCount: row.songs.length,
-              itemBuilder: (context, index) => _RecentSongPill(
-                song: row.songs[index],
-                context_: row.songs,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 13, 16, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      row.kind.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w600,
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Icon(
+                    Icons.arrow_forward_rounded,
+                    size: 20,
+                    color: scheme.primary,
+                  ),
+                ],
               ),
             ),
-          )
-        else
-          SizedBox(
-            height: 188,
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              itemCount: row.songs.length,
-              itemBuilder: (context, index) {
-                final song = row.songs[index];
-                return _SongCard(song: song, context_: row.songs);
-              },
-            ),
           ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 6, 20, 8),
-          child: Text(
-            '${row.songs.length} tracks',
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
+          const SizedBox(height: 21),
+          if (row.kind == HomeRowKind.recentSongs)
+            SizedBox(
+              height: 72,
+              child: ListView.builder(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                itemCount: row.songs.length,
+                itemBuilder: (context, index) => _RecentSongPill(
+                  song: row.songs[index],
+                  context_: row.songs,
                 ),
-          ),
-        ),
-      ],
+              ),
+            )
+          else
+            SizedBox(
+              height: 170,
+              child: ListView.builder(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                itemCount: row.songs.length,
+                itemBuilder: (context, index) {
+                  final song = row.songs[index];
+                  return _SongCard(song: song, context_: row.songs);
+                },
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -649,35 +651,46 @@ class _SongCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.only(right: 12),
+      padding: const EdgeInsets.only(right: 16),
       child: SizedBox(
-        width: 136,
+        width: 124,
         child: InkWell(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(12),
           onTap: () => ref
               .read(playerControllerProvider.notifier)
               .playSong(song, context: context_),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              AlbumArtwork(
-                path: song.artworkPath,
-                label: song.displayAlbum,
-                size: 136,
-                borderRadius: 16,
+              Material(
+                elevation: 3,
+                borderRadius: BorderRadius.circular(10),
+                clipBehavior: Clip.antiAlias,
+                child: AlbumArtwork(
+                  path: song.artworkPath,
+                  label: song.displayAlbum,
+                  size: 124,
+                  borderRadius: 10,
+                ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 4),
               Text(
                 song.title,
+                textAlign: TextAlign.center,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w600),
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
               Text(
                 song.displayArtist,
+                textAlign: TextAlign.center,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      fontSize: 12,
                       color: scheme.onSurfaceVariant,
                     ),
               ),
@@ -791,70 +804,133 @@ class _StatsCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final events = ref.watch(homeEventsProvider);
+    final songs = ref.watch(allSongsProvider).valueOrNull ?? const <Song>[];
     final scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-      child: Card(
+      padding: const EdgeInsets.fromLTRB(16, 13, 16, 13),
+      child: Material(
+        color: scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(24),
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
-          borderRadius: BorderRadius.circular(20),
           onTap: () => context.push('/stats'),
           child: Padding(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Icon(Icons.insights_rounded, color: scheme.primary),
-                    const SizedBox(width: 10),
-                    Text(
-                      'Listening stats',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const Spacer(),
-                    const Icon(Icons.chevron_right_rounded),
-                  ],
+                Text(
+                  'YOUR LIBRARY',
+                  style: TextStyle(
+                    fontSize: 11,
+                    letterSpacing: 1.98,
+                    fontWeight: FontWeight.w500,
+                    color: scheme.primary,
+                  ),
                 ),
-                const SizedBox(height: 12),
+                Text(
+                  'Listening stats',
+                  style: TextStyle(
+                    fontSize: 26,
+                    fontWeight: FontWeight.w600,
+                    color: scheme.onSurface,
+                  ),
+                ),
+                const SizedBox(height: 16),
                 events.when(
                   data: (list) {
                     final total = list.fold(
                       Duration.zero,
                       (sum, event) => sum + event.listened,
                     );
-                    return Row(
+                    final uniqueSongIds = list.map((e) => e.songId).toSet();
+                    final playCounts = <int, int>{};
+                    for (final e in list) {
+                      playCounts[e.songId] = (playCounts[e.songId] ?? 0) + 1;
+                    }
+                    int? topSongId;
+                    var topCount = 0;
+                    playCounts.forEach((id, count) {
+                      if (count > topCount) {
+                        topCount = count;
+                        topSongId = id;
+                      }
+                    });
+                    final topSongTitle = topSongId == null
+                        ? '-'
+                        : songs
+                                .where((s) => s.id == topSongId)
+                                .map((s) => s.title)
+                                .firstOrNull ??
+                            '-';
+
+                    return Column(
                       children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              CountUpText(
-                                value: total.inMinutes,
-                                suffix: ' min',
-                                style: Theme.of(context).textTheme.headlineSmall,
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _StatMetric(
+                                value: CountUpText(
+                                  value: list.length,
+                                  style: TextStyle(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w600,
+                                    color: scheme.onSurface,
+                                  ),
+                                ),
+                                label: 'PLAYS',
                               ),
-                              Text(
-                                'listened on this device',
-                                style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: _StatMetric(
+                                value: CountUpText(
+                                  value: total.inMinutes,
+                                  suffix: ' min',
+                                  style: TextStyle(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w600,
+                                    color: scheme.onSurface,
+                                  ),
+                                ),
+                                label: 'LISTENED',
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              CountUpText(
-                                value: list.length,
-                                suffix: ' plays',
-                                style: Theme.of(context).textTheme.headlineSmall,
+                        const SizedBox(height: 20),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _StatMetric(
+                                value: CountUpText(
+                                  value: uniqueSongIds.length,
+                                  style: TextStyle(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w600,
+                                    color: scheme.onSurface,
+                                  ),
+                                ),
+                                label: 'EXPLORED',
                               ),
-                              Text(
-                                'since you started',
-                                style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: _StatMetric(
+                                value: Text(
+                                  topSongTitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w600,
+                                    color: scheme.onSurface,
+                                  ),
+                                ),
+                                label: 'TOP TRACK',
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
                       ],
                     );
@@ -867,6 +943,35 @@ class _StatsCard extends ConsumerWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _StatMetric extends StatelessWidget {
+  const _StatMetric({required this.value, required this.label});
+
+  final Widget value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        value,
+        const SizedBox(height: 2),
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 11,
+            letterSpacing: 1.65,
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+      ],
     );
   }
 }

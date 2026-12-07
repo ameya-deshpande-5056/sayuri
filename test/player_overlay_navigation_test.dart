@@ -1,7 +1,7 @@
 import 'dart:ui' show Size;
 
 import 'package:flutter/material.dart'
-    show PageView, SizedBox, ValueKey, showModalBottomSheet;
+    show NavigationBar, PageView, SizedBox, ValueKey, showModalBottomSheet;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sayuri/app.dart';
@@ -156,7 +156,7 @@ void main() {
   });
 
   testWidgets(
-      'global speed-dial FAB is absent, subpage modals have no bottom gap, and Home requires double-back',
+      'global speed-dial FAB is absent, subpage modals have no bottom gap, and Home exits on single back',
       (tester) async {
     tester.view.physicalSize = const Size(500, 915);
     tester.view.devicePixelRatio = 1.0;
@@ -175,10 +175,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Your library is empty'), findsOneWidget);
 
-    // First back on Home shows the "Press back again to exit" prompt.
+    // Back on Home exits immediately without a double-back prompt.
     await tester.binding.handlePopRoute();
     await tester.pump();
-    expect(find.text('Press back again to exit'), findsOneWidget);
+    expect(find.text('Press back again to exit'), findsNothing);
 
     // Pushing a sub-route and opening a modal clears the bottom miniplayer padding.
     appRouter.push('/album?name=Test%20Album&artist=Test%20Artist');
@@ -340,6 +340,34 @@ void main() {
     final pageView = tester.widget<PageView>(find.byType(PageView));
     expect(pageView.controller?.page?.round(), 1);
     expect(find.text('Second Track'), findsWidgets);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('swiping down on miniplayer clips above bottom navigation bar',
+      (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await _pumpSayuriApp(tester);
+
+    final navRect = tester.getRect(find.byType(NavigationBar));
+    final miniFinder = find.byKey(const ValueKey('player_sheet_pos'));
+    final initialRect = tester.getRect(miniFinder);
+    expect(initialRect.bottom, lessThanOrEqualTo(navRect.top + 0.5));
+
+    final gesture = await tester.startGesture(initialRect.center);
+    await gesture.moveBy(const Offset(0, 32));
+    await tester.pump();
+
+    final draggedRect = tester.getRect(miniFinder);
+    expect(draggedRect.top, greaterThan(initialRect.top));
+    expect(draggedRect.bottom, lessThanOrEqualTo(navRect.top + 0.5));
+
+    await gesture.up();
+    await tester.pumpAndSettle();
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();

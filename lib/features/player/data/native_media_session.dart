@@ -1,9 +1,13 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/models/models.dart';
 import '../../library/data/library_providers.dart';
+import '../../tags/data/tag_io.dart';
+import '../presentation/sliding_player_overlay.dart';
 import 'now_playing_widget.dart';
 import 'player_controller.dart';
 
@@ -68,6 +72,43 @@ Future<void> handleNativePlaybackCommand(
           break;
         }
       }
+    case 'handoff':
+      if (argument is! Map) break;
+      final path = argument['path'] as String? ?? '';
+      if (path.isEmpty) break;
+      final positionMs = (argument['positionMs'] as num?)?.toInt() ?? 0;
+      Song? target;
+      final songs = await ref.read(allSongsProvider.future);
+      for (final song in songs) {
+        if (song.path == path) {
+          target = song;
+          break;
+        }
+      }
+      if (target == null) {
+        final file = File(path);
+        final tags = await file.exists() ? TagIO.read(file) : const AudioTags();
+        final fallbackTitle = path.split('/').last;
+        target = Song(
+          id: -path.hashCode.abs() - 1,
+          path: path,
+          title: (argument['title'] as String?)?.trim().isNotEmpty == true
+              ? (argument['title'] as String).trim()
+              : (tags.title ?? fallbackTitle),
+          artist: (argument['artist'] as String?) ?? tags.artist,
+          album: (argument['album'] as String?) ?? tags.album,
+          duration: tags.duration ?? Duration.zero,
+          sampleRate: tags.sampleRate,
+          bitrate: tags.bitrate,
+          channels: tags.channels,
+          format: tags.container,
+        );
+      }
+      await controller.playSong(target);
+      if (positionMs > 0) {
+        await controller.seek(Duration(milliseconds: positionMs));
+      }
+      sayuriOverlayKey.currentState?.expand();
   }
 }
 
@@ -101,6 +142,19 @@ void _bind(Ref ref, MethodChannel channel, {required bool withLibrary}) {
     return null;
   });
 
+  if (withLibrary) {
+    unawaited(
+      channel.invokeMethod<Map<Object?, Object?>>('consumePendingHandoff').then(
+        (pending) async {
+          if (pending != null) {
+            await handleNativePlaybackCommand(ref, 'handoff', pending);
+          }
+        },
+        onError: (_) {},
+      ),
+    );
+  }
+
   ref.listen(playerControllerProvider, (previous, next) {
     channel.invokeMethod<void>('state', mediaStatePayload(next));
   }, fireImmediately: true);
@@ -114,6 +168,7 @@ void _bind(Ref ref, MethodChannel channel, {required bool withLibrary}) {
 Map<String, Object?> mediaStatePayload(PlayerState state) {
   final song = state.current;
   return {
+    'hasSong': song != null,
     'title': song?.title ?? '',
     'artist': song?.displayArtist ?? '',
     'album': song?.album ?? '',

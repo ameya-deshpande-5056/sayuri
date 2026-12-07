@@ -66,10 +66,8 @@ class MiniPlayer extends ConsumerWidget {
                                     song.title,
                                     style: const TextStyle(fontWeight: FontWeight.w600),
                                   ),
-                                  Text(
+                                  MarqueeText(
                                     song.displayArtist,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
                                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                                           color: scheme.onSurfaceVariant,
                                         ),

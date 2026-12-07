@@ -31,7 +31,6 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
   bool _searching = false;
-  DateTime? _lastBackPressedAt;
 
   static const _tabs = <String, (String, IconData, IconData)>{
     'home': ('Home', Icons.home_outlined, Icons.home_rounded),
@@ -105,20 +104,6 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
         }
         if (widget.shell.currentIndex != 0) {
           widget.shell.goBranch(0);
-          return;
-        }
-        final now = DateTime.now();
-        if (_lastBackPressedAt == null ||
-            now.difference(_lastBackPressedAt!) > const Duration(seconds: 2)) {
-          _lastBackPressedAt = now;
-          ScaffoldMessenger.of(context)
-            ..hideCurrentSnackBar()
-            ..showSnackBar(
-              const SnackBar(
-                content: Text('Press back again to exit'),
-                duration: Duration(seconds: 2),
-              ),
-            );
           return;
         }
         unawaited(_moveToBackground());

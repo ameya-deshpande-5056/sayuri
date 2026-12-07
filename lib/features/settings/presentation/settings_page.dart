@@ -271,6 +271,14 @@ class SettingsSectionPage extends ConsumerWidget {
               ],
             ),
           ),
+          SwitchListTile(
+            title: const Text('Show volume slider'),
+            subtitle: const Text('Show volume slider in the main player'),
+            value: settings.showVolumeSlider,
+            onChanged: (value) => update(
+              (s) => s.copyWith(showVolumeSlider: value),
+            ),
+          ),
           const _GroupHeader('Layout'),
           ListTile(
             title: const Text('Grid size'),

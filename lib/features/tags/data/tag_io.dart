@@ -29,6 +29,7 @@ class AudioTags {
     this.artworkMime,
     this.lyrics,
     this.container,
+    this.extraTags = const {},
   });
 
   final String? title;
@@ -49,6 +50,7 @@ class AudioTags {
   final String? artworkMime;
   final String? lyrics;
   final String? container;
+  final Map<String, String> extraTags;
 
   bool get isEmpty => title == null && artist == null && album == null;
 
@@ -84,6 +86,7 @@ class AudioTags {
         artworkMime: artworkMime,
         lyrics: lyrics ?? this.lyrics,
         container: container,
+        extraTags: extraTags,
       );
 
   Map<String, Object?> toJson() => {
@@ -517,6 +520,7 @@ class TagIO {
       artworkMime: mime,
       lyrics: _nullIfEmpty(comments['lyrics'] ?? comments['unsyncedlyrics']),
       container: 'FLAC',
+      extraTags: _extractExtraVorbisTags(comments),
     );
   }
 
@@ -644,7 +648,45 @@ class TagIO {
       artworkMime: mime,
       lyrics: _nullIfEmpty(comments['lyrics'] ?? comments['unsyncedlyrics']),
       container: isOpus ? 'OGG Opus' : 'OGG Vorbis',
+      extraTags: _extractExtraVorbisTags(comments),
     );
+  }
+
+  static const _standardVorbisKeys = <String>{
+    'title',
+    'artist',
+    'albumartist',
+    'album',
+    'genre',
+    'date',
+    'year',
+    'tracknumber',
+    'discnumber',
+    'replaygain_track_gain',
+    'replaygain_album_gain',
+    'lyrics',
+    'unsyncedlyrics',
+    'metadata_block_picture',
+  };
+
+  static Map<String, String> _extractExtraVorbisTags(
+    Map<String, String> comments,
+  ) {
+    final extra = <String, String>{};
+    for (final entry in comments.entries) {
+      final key = entry.key.trim().toLowerCase();
+      final val = entry.value.trim();
+      if (key.isEmpty || val.isEmpty || _standardVorbisKeys.contains(key)) {
+        continue;
+      }
+      final label = key
+          .split('_')
+          .where((s) => s.isNotEmpty)
+          .map((s) => s[0].toUpperCase() + s.substring(1))
+          .join(' ');
+      extra[label] = val;
+    }
+    return extra;
   }
 
   // --------------------------------------------------------------- write --
@@ -1335,6 +1377,7 @@ class _Id3Frames {
   double? rgAlbum;
   Uint8List? artwork;
   String? artworkMime;
+  final Map<String, String> extraTags = {};
 
   void add(String id, Uint8List frame) {
     switch (id) {
@@ -1359,13 +1402,41 @@ class _Id3Frames {
         usltLyrics ??= TagIO._decodeUsltFrame(frame);
       case 'SYLT':
         syltLyrics ??= TagIO._decodeSyltFrame(frame);
+      case 'COMM':
+        final comment = TagIO._nullIfEmpty(TagIO._decodeUsltFrame(frame));
+        if (comment != null) {
+          extraTags.putIfAbsent('Comment', () => comment);
+        }
+      case 'TCOM':
+        final v = TagIO._nullIfEmpty(TagIO._decodeTextFrame(frame));
+        if (v != null) extraTags['Composer'] = v;
+      case 'TEXT':
+        final v = TagIO._nullIfEmpty(TagIO._decodeTextFrame(frame));
+        if (v != null) extraTags['Lyricist'] = v;
+      case 'TPUB':
+        final v = TagIO._nullIfEmpty(TagIO._decodeTextFrame(frame));
+        if (v != null) extraTags['Publisher'] = v;
+      case 'TCOP':
+        final v = TagIO._nullIfEmpty(TagIO._decodeTextFrame(frame));
+        if (v != null) extraTags['Copyright'] = v;
+      case 'TBPM':
+        final v = TagIO._nullIfEmpty(TagIO._decodeTextFrame(frame));
+        if (v != null) extraTags['BPM'] = v;
+      case 'TSSE':
+        final v = TagIO._nullIfEmpty(TagIO._decodeTextFrame(frame));
+        if (v != null) extraTags['Encoder'] = v;
       case 'TXXX':
         final txxx = TagIO._decodeUserTextFrame(frame);
         if (txxx != null) {
           final key = txxx.$1.toUpperCase().replaceAll('_', '');
           final value = TagIO._gainFromText(txxx.$2);
-          if (key == 'REPLAYGAINTRACKGAIN') rgTrack = value;
-          if (key == 'REPLAYGAINALBUMGAIN') rgAlbum = value;
+          if (key == 'REPLAYGAINTRACKGAIN') {
+            rgTrack = value;
+          } else if (key == 'REPLAYGAINALBUMGAIN') {
+            rgAlbum = value;
+          } else if (txxx.$1.trim().isNotEmpty && txxx.$2.trim().isNotEmpty) {
+            extraTags[txxx.$1.trim()] = txxx.$2.trim();
+          }
         }
       case 'APIC':
         final parsed = TagIO._decodeApicFrame(frame);
@@ -1391,6 +1462,7 @@ class _Id3Frames {
         artworkMime: artworkMime,
         lyrics: TagIO._nullIfEmpty(syltLyrics ?? usltLyrics),
         container: 'ID3v2.$major',
+        extraTags: Map.unmodifiable(extraTags),
       );
 }
 

@@ -130,8 +130,10 @@ class PlaybackService : MediaBrowserServiceCompat() {
         ) {
             startForeground(NOTIFICATION_ID, buildNotification(state, metadata))
         } else if (state.state == PlaybackStateCompat.STATE_STOPPED) {
+            latestMetadata = null
+            session.setMetadata(null)
             stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
         }
     }
 

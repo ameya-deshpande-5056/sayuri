@@ -81,6 +81,7 @@ class AppSettings {
     this.lyricsFontScale = 1.0,
     this.lyricsAlignment = 'center',
     this.nowPlayingTheme = 'default',
+    this.showVolumeSlider = false,
     this.equalizerBands = 10,
     this.equalizerEnabled = false,
     this.equalizerPreset = 'flat',
@@ -131,6 +132,7 @@ class AppSettings {
   final double lyricsFontScale;
   final String lyricsAlignment;
   final String nowPlayingTheme;
+  final bool showVolumeSlider;
   final int equalizerBands;
   final bool equalizerEnabled;
   final String equalizerPreset;
@@ -166,7 +168,7 @@ class AppSettings {
     ReplayGainMode? replayGainMode, double? preampDb, bool? pauseOnDuck,
     double? speed, double? pitch, bool? sleepTimerFadeOut, bool? finishTrackOnSleep,
     int? fadeDurationMs, double? lyricsFontScale, String? lyricsAlignment,
-    String? nowPlayingTheme, int? equalizerBands, bool? equalizerEnabled,
+    String? nowPlayingTheme, bool? showVolumeSlider, int? equalizerBands, bool? equalizerEnabled,
     String? equalizerPreset, List<double>? equalizerGains,
     double? bassBoost, double? virtualizer,     String? autoEqProfileId,
     bool clearAutoEqProfile = false,
@@ -196,6 +198,7 @@ class AppSettings {
         lyricsFontScale: lyricsFontScale ?? this.lyricsFontScale,
         lyricsAlignment: lyricsAlignment ?? this.lyricsAlignment,
         nowPlayingTheme: nowPlayingTheme ?? this.nowPlayingTheme,
+        showVolumeSlider: showVolumeSlider ?? this.showVolumeSlider,
         equalizerBands: equalizerBands ?? this.equalizerBands,
         equalizerEnabled: equalizerEnabled ?? this.equalizerEnabled,
         equalizerPreset: equalizerPreset ?? this.equalizerPreset,
@@ -234,6 +237,7 @@ class AppSettings {
     'sleepTimerFadeOut': sleepTimerFadeOut, 'finishTrackOnSleep': finishTrackOnSleep,
     'fadeDurationMs': fadeDurationMs, 'lyricsFontScale': lyricsFontScale,
     'lyricsAlignment': lyricsAlignment, 'nowPlayingTheme': nowPlayingTheme,
+    'showVolumeSlider': showVolumeSlider,
     'equalizerBands': equalizerBands, 'equalizerEnabled': equalizerEnabled,
     'equalizerPreset': equalizerPreset, 'equalizerGains': equalizerGains,
     'bassBoost': bassBoost, 'virtualizer': virtualizer, 'autoEqProfileId': autoEqProfileId,
@@ -281,6 +285,7 @@ class AppSettings {
       lyricsFontScale: (pick<num>('lyricsFontScale') ?? d.lyricsFontScale).toDouble(),
       lyricsAlignment: pick<String>('lyricsAlignment') ?? d.lyricsAlignment,
       nowPlayingTheme: pick<String>('nowPlayingTheme') ?? d.nowPlayingTheme,
+      showVolumeSlider: pick<bool>('showVolumeSlider') ?? d.showVolumeSlider,
       equalizerBands: pick<int>('equalizerBands') ?? d.equalizerBands,
       equalizerEnabled: pick<bool>('equalizerEnabled') ?? d.equalizerEnabled,
       equalizerPreset: pick<String>('equalizerPreset') ?? d.equalizerPreset,

@@ -275,10 +275,14 @@ class SlidingPlayerOverlayState extends ConsumerState<SlidingPlayerOverlay>
                         (screenH - collapsedBottom - miniPlayerHeight)
                             .clamp(0.0, screenH);
 
-                    final currentTop =
-                        collapsedTop * (1.0 - t) + (_dismissDragOffset * (1.0 - t));
-                    final currentBottom = (collapsedBottom * (1.0 - t)) -
-                        (_dismissDragOffset * (1.0 - t));
+                    final minBottom = collapsedBottom * (1.0 - t);
+                    final maxTop = (screenH - minBottom).clamp(0.0, screenH);
+                    final currentTop = (collapsedTop * (1.0 - t) +
+                            (_dismissDragOffset * (1.0 - t)))
+                        .clamp(0.0, maxTop);
+                    final currentBottom = ((collapsedBottom * (1.0 - t)) -
+                            (_dismissDragOffset * (1.0 - t)))
+                        .clamp(minBottom, screenH);
 
                     final dismissOpacity = _isDraggingDownToDismiss
                         ? (1.0 - (_dismissDragOffset / 90.0)).clamp(0.2, 1.0)
@@ -308,7 +312,7 @@ class SlidingPlayerOverlayState extends ConsumerState<SlidingPlayerOverlay>
                           top: currentTop,
                           left: 0,
                           right: 0,
-                          bottom: currentBottom.clamp(0.0, screenH),
+                          bottom: currentBottom,
                           child: IgnorePointer(
                             ignoring: hiddenCollapsed,
                             child: AnimatedOpacity(
@@ -458,10 +462,8 @@ class _CollapsedMiniPlayer extends ConsumerWidget {
                                         ),
                                       ),
                                       const SizedBox(height: 1),
-                                      Text(
+                                      MarqueeText(
                                         song.displayArtist,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
                                         style: Theme.of(context)
                                             .textTheme
                                             .bodySmall

@@ -6,6 +6,7 @@ import '../../../core/models/models.dart';
 import '../../../core/widgets/common.dart';
 import '../../library/data/library_providers.dart';
 import '../../player/data/player_controller.dart';
+import '../../player/presentation/song_details_sheet.dart';
 import '../../share/data/share_service.dart';
 
 /// Multi-select state shared by every library list.
@@ -249,6 +250,14 @@ class SongMenuSheet extends ConsumerWidget {
           ),
           ListTile(
             leading: const Icon(Icons.info_outline_rounded),
+            title: const Text('Song details'),
+            onTap: () {
+              close();
+              showSongDetailsSheet(context, song);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.album_outlined),
             title: const Text('Go to album'),
             onTap: () {
               close();

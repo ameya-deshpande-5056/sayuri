@@ -291,27 +291,207 @@ class SegmentedPills<T> extends StatelessWidget {
   }
 }
 
-/// Horizontally scrolling text with a soft fade when it overflows.
-class MarqueeText extends StatelessWidget {
-  const MarqueeText(this.text, {super.key, this.style, this.maxLines = 1});
+/// Horizontally scrolling text with a soft edge fade when it overflows.
+///
+/// Renders a plain [Text] when the content fits within the available width.
+/// When it overflows, pauses briefly at the start, then smoothly scrolls
+/// horizontally in a continuous loop with edge fading.
+class MarqueeText extends StatefulWidget {
+  const MarqueeText(
+    this.text, {
+    super.key,
+    this.style,
+    this.maxLines = 1,
+    this.textAlign = TextAlign.start,
+    this.velocity = 32.0,
+    this.gap = 48.0,
+    this.pauseDuration = const Duration(milliseconds: 1200),
+  });
 
   final String text;
   final TextStyle? style;
   final int maxLines;
+  final TextAlign textAlign;
+
+  /// Scroll speed in logical pixels per second.
+  final double velocity;
+
+  /// Horizontal gap between the end of the text and its looped copy.
+  final double gap;
+
+  /// Pause at the start before each scroll cycle begins.
+  final Duration pauseDuration;
+
+  @override
+  State<MarqueeText> createState() => _MarqueeTextState();
+}
+
+class _MarqueeTextState extends State<MarqueeText>
+    with SingleTickerProviderStateMixin {
+  final ScrollController _scrollController = ScrollController();
+  AnimationController? _controller;
+  Timer? _pauseTimer;
+  double _loopDistance = 0;
+  bool _isOverflowing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(vsync: this)
+      ..addListener(_onTick);
+    _scheduleMeasure();
+  }
+
+  @override
+  void didUpdateWidget(covariant MarqueeText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.text != widget.text ||
+        oldWidget.style != widget.style ||
+        oldWidget.velocity != widget.velocity ||
+        oldWidget.gap != widget.gap) {
+      _stopAndReset();
+      _scheduleMeasure();
+    }
+  }
+
+  @override
+  void dispose() {
+    _pauseTimer?.cancel();
+    _controller?.removeListener(_onTick);
+    _controller?.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onTick() {
+    if (!_scrollController.hasClients || _loopDistance <= 0) return;
+    final maxExtent = _scrollController.position.maxScrollExtent;
+    if (maxExtent <= 0) return;
+    final target = (_controller!.value * _loopDistance).clamp(0.0, maxExtent);
+    _scrollController.jumpTo(target);
+  }
+
+  void _stopAndReset() {
+    _pauseTimer?.cancel();
+    _controller?.stop();
+    _controller?.value = 0;
+    if (_scrollController.hasClients) {
+      _scrollController.jumpTo(0);
+    }
+  }
+
+  void _scheduleMeasure() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients) return;
+      final overflows = _scrollController.position.maxScrollExtent > 0.5;
+      if (overflows != _isOverflowing) {
+        setState(() => _isOverflowing = overflows);
+      }
+      if (overflows) {
+        _startLoop();
+      } else {
+        _stopAndReset();
+      }
+    });
+  }
+
+  void _startLoop() {
+    final controller = _controller;
+    if (controller == null || !mounted || !_isOverflowing) return;
+    if (MediaQuery.disableAnimationsOf(context)) return;
+
+    final effectiveStyle = DefaultTextStyle.of(context).style.merge(widget.style);
+    final painter = TextPainter(
+      text: TextSpan(text: widget.text, style: effectiveStyle),
+      maxLines: 1,
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+
+    _loopDistance = painter.width + widget.gap;
+    final durationMs = ((_loopDistance / widget.velocity) * 1000).round().clamp(
+          500,
+          60000,
+        );
+    controller.duration = Duration(milliseconds: durationMs);
+    _pauseTimer?.cancel();
+    _pauseTimer = Timer(widget.pauseDuration, () {
+      if (!mounted || !_isOverflowing) return;
+      controller.forward(from: 0).whenComplete(() {
+        if (mounted && _isOverflowing) {
+          controller.value = 0;
+          if (_scrollController.hasClients) {
+            _scrollController.jumpTo(0);
+          }
+          _startLoop();
+        }
+      });
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    return ShaderMask(
-      shaderCallback: (bounds) => const LinearGradient(
-        colors: [Colors.white, Colors.white, Colors.transparent],
-        stops: [0, 0.94, 1],
-      ).createShader(bounds),
-      child: Text(
-        text,
-        maxLines: maxLines,
+    final effectiveStyle = DefaultTextStyle.of(context).style.merge(widget.style);
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+
+    if (disableAnimations) {
+      return Text(
+        widget.text,
+        maxLines: widget.maxLines,
+        textAlign: widget.textAlign,
         overflow: TextOverflow.ellipsis,
-        style: style,
+        style: widget.style,
+      );
+    }
+
+    final scroller = Align(
+      alignment: widget.textAlign == TextAlign.center
+          ? Alignment.center
+          : AlignmentDirectional.centerStart,
+      widthFactor: 1.0,
+      child: SingleChildScrollView(
+        controller: _scrollController,
+        scrollDirection: Axis.horizontal,
+        physics: const NeverScrollableScrollPhysics(),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              widget.text,
+              maxLines: 1,
+              softWrap: false,
+              style: effectiveStyle,
+            ),
+            if (_isOverflowing) ...[
+              SizedBox(width: widget.gap),
+              Text(
+                widget.text,
+                maxLines: 1,
+                softWrap: false,
+                style: effectiveStyle,
+              ),
+            ],
+          ],
+        ),
       ),
+    );
+
+    if (!_isOverflowing) {
+      return scroller;
+    }
+
+    return ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (bounds) => const LinearGradient(
+        colors: [
+          Colors.transparent,
+          Colors.white,
+          Colors.white,
+          Colors.transparent,
+        ],
+        stops: [0.0, 0.03, 0.94, 1.0],
+      ).createShader(bounds),
+      child: scroller,
     );
   }
 }

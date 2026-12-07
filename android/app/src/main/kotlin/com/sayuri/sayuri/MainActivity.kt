@@ -44,6 +44,7 @@ class MainActivity : FlutterActivity() {
     // track rather than on every update.
     private var artworkPath: String? = null
     private var artwork: Bitmap? = null
+    private var pendingHandoff: Map<String, Any?>? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -101,9 +102,14 @@ class MainActivity : FlutterActivity() {
                         writeMediaStoreFile(path, tempPath, result)
                     }
                 }
+                "consumePendingHandoff" -> {
+                    result.success(pendingHandoff)
+                    pendingHandoff = null
+                }
                 else -> result.notImplemented()
             }
         }
+        extractHandoff(intent)?.let { pendingHandoff = it }
         // Start the MediaBrowserService so Android Auto, Wear, Bluetooth and
         // the media notification have a live session from app start.
         startService(Intent(this, PlaybackService::class.java))
@@ -111,6 +117,18 @@ class MainActivity : FlutterActivity() {
 
     private fun pushState(call: io.flutter.plugin.common.MethodCall) {
         val title = call.argument<String>("title") ?: ""
+        val hasSong = call.argument<Boolean>("hasSong") ?: title.isNotEmpty()
+        if (!hasSong) {
+            artworkPath = null
+            artwork = null
+            PlaybackService.latestIsFavorite = false
+            val stopped = PlaybackStateCompat.Builder()
+                .setActions(ACTIONS)
+                .setState(PlaybackStateCompat.STATE_STOPPED, 0L, 0f)
+                .build()
+            PlaybackService.instance?.update(stopped, null)
+            return
+        }
         val artist = call.argument<String>("artist") ?: ""
         val album = call.argument<String>("album") ?: ""
         val duration = call.argument<Number>("durationMs")?.toLong() ?: 0L
@@ -381,9 +399,37 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        extractHandoff(intent)?.let { handoff ->
+            if (PlaybackBridge.isConnected) {
+                PlaybackBridge.send("handoff", handoff)
+            } else {
+                pendingHandoff = handoff
+            }
+        }
     }
 
-    private companion object {
+    private fun extractHandoff(intent: Intent?): Map<String, Any?>? {
+        if (intent?.action != ACTION_HANDOFF) return null
+        val path = intent.getStringExtra(EXTRA_HANDOFF_PATH)
+        if (path.isNullOrEmpty()) return null
+        val map = mapOf(
+            "path" to path,
+            "title" to intent.getStringExtra(EXTRA_HANDOFF_TITLE),
+            "artist" to intent.getStringExtra(EXTRA_HANDOFF_ARTIST),
+            "album" to intent.getStringExtra(EXTRA_HANDOFF_ALBUM),
+            "positionMs" to intent.getLongExtra(EXTRA_HANDOFF_POSITION_MS, 0L),
+        )
+        intent.action = null
+        return map
+    }
+
+    companion object {
+        const val ACTION_HANDOFF = "com.sayuri.HANDOFF"
+        const val EXTRA_HANDOFF_PATH = "handoff_path"
+        const val EXTRA_HANDOFF_TITLE = "handoff_title"
+        const val EXTRA_HANDOFF_ARTIST = "handoff_artist"
+        const val EXTRA_HANDOFF_ALBUM = "handoff_album"
+        const val EXTRA_HANDOFF_POSITION_MS = "handoff_position_ms"
         // MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH, kept as a literal so
         // the class does not need the MediaStore import.
         const val ACTION_MEDIA_PLAY_FROM_SEARCH =

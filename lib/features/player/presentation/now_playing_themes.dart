@@ -6,6 +6,7 @@ import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/utils/format.dart';
+import '../../../core/widgets/common.dart';
 import '../data/player_controller.dart';
 import '../data/queue.dart';
 
@@ -622,11 +623,26 @@ class _FallingLetterTitleState extends State<FallingLetterTitle>
 
   @override
   Widget build(BuildContext context) {
-    if (MediaQuery.disableAnimationsOf(context) || widget.text.length > 48) {
+    if (MediaQuery.disableAnimationsOf(context)) {
       return Text(
         widget.text,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
+        style: widget.style,
+      );
+    }
+    final effectiveStyle =
+        DefaultTextStyle.of(context).style.merge(widget.style);
+    final painter = TextPainter(
+      text: TextSpan(text: widget.text, style: effectiveStyle),
+      maxLines: 1,
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final availableWidth = MediaQuery.sizeOf(context).width - 40;
+    if (painter.width > availableWidth || widget.text.length > 48) {
+      return MarqueeText(
+        widget.text,
         style: widget.style,
       );
     }

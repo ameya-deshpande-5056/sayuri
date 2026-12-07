@@ -45,7 +45,9 @@ PLATFORM_DIR = platform
 if platform == 'ios'
   project_path = 'ios/Runner.xcodeproj'
   platform_sym = :ios
-  deployment = '14.0'
+  # Matches Runner's IPHONEOS_DEPLOYMENT_TARGET (15.0) and enables iOS 15+
+  # SwiftUI APIs (`foregroundStyle`, hierarchical styles, `Color(uiColor:)`).
+  deployment = '15.0'
   shared_rel = 'Shared/NowPlayingSnapshot.swift'
   bridge_rel = 'Runner/NowPlayingWidgetBridge.swift'
   widget_rels = %w[

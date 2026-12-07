@@ -82,37 +82,53 @@ class _SayuriAppState extends ConsumerState<SayuriApp>
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
-    // Start/refresh the OS backup schedule for the current interval.
-    ref.watch(backupSchedulerProvider);
-    // Run periodic recommendation retention and mode discovery (G22).
-    ref.watch(recommendationSchedulerProvider);
-    // Populate the library on launch when it is empty or stale (G5).
-    ref.watch(startupScanProvider);
-    // Mirror the player into Android's MediaSession, Android Auto, Wear OS
-    // and the home-screen widget.
-    ref.watch(nativeMediaSessionProvider);
+    final isExternalRoute = WidgetsBinding
+        .instance.platformDispatcher.defaultRouteName
+        .startsWith('/external');
+
+    if (!isExternalRoute) {
+      // Start/refresh the OS backup schedule for the current interval.
+      ref.watch(backupSchedulerProvider);
+      // Run periodic recommendation retention and mode discovery (G22).
+      ref.watch(recommendationSchedulerProvider);
+      // Populate the library on launch when it is empty or stale (G5).
+      ref.watch(startupScanProvider);
+      // Mirror the player into Android's MediaSession, Android Auto, Wear OS
+      // and the home-screen widget.
+      ref.watch(nativeMediaSessionProvider);
+    }
 
     return DynamicColorBuilder(
       builder: (light, dark) {
+        final lightTheme = buildSayuriTheme(
+          settings: settings,
+          dynamicScheme: settings.dynamicColor ? light : null,
+          brightness: Brightness.light,
+        );
+        final darkTheme = buildSayuriTheme(
+          settings: settings,
+          dynamicScheme: settings.dynamicColor ? dark : null,
+          brightness: Brightness.dark,
+        ).copyWith(
+          scaffoldBackgroundColor: settings.amoled ? Colors.black : null,
+        );
         return MaterialApp.router(
           title: 'Sayuri',
           debugShowCheckedModeBanner: false,
+          color: isExternalRoute ? Colors.transparent : null,
           scrollBehavior: _SayuriScrollBehavior(),
           themeMode: settings.themeMode,
-          theme: buildSayuriTheme(
-            settings: settings,
-            dynamicScheme: settings.dynamicColor ? light : null,
-            brightness: Brightness.light,
-          ),
-          darkTheme: buildSayuriTheme(
-            settings: settings,
-            dynamicScheme: settings.dynamicColor ? dark : null,
-            brightness: Brightness.dark,
-          ).copyWith(
-            scaffoldBackgroundColor: settings.amoled ? Colors.black : null,
-          ),
+          theme: isExternalRoute
+              ? lightTheme.copyWith(scaffoldBackgroundColor: Colors.transparent)
+              : lightTheme,
+          darkTheme: isExternalRoute
+              ? darkTheme.copyWith(scaffoldBackgroundColor: Colors.transparent)
+              : darkTheme,
           routerConfig: appRouter,
           builder: (context, child) {
+            if (isExternalRoute) {
+              return child ?? const SizedBox.shrink();
+            }
             return _GlobalPlayerHost(
               playerNavigatorKey: _playerNavigatorKey,
               child: child ?? const SizedBox.shrink(),

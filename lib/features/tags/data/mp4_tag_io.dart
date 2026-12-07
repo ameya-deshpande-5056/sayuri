@@ -43,6 +43,7 @@ class Mp4TagIO {
     double? rgTrack, rgAlbum;
     Uint8List? artwork;
     String? artworkMime;
+    final extraTags = <String, String>{};
 
     for (final child in _iterAtoms(moovBody)) {
       if (child.type == 'mvhd') {
@@ -72,6 +73,9 @@ class Mp4TagIO {
                     rgTrack = _gainFromText(freeform.$2);
                   } else if (key == 'REPLAYGAINALBUMGAIN') {
                     rgAlbum = _gainFromText(freeform.$2);
+                  } else if (freeform.$1.trim().isNotEmpty &&
+                      freeform.$2.trim().isNotEmpty) {
+                    extraTags[freeform.$1.trim()] = freeform.$2.trim();
                   }
                 }
                 continue;
@@ -114,6 +118,21 @@ class Mp4TagIO {
                   }
                 case '\u00a9lyr':
                   lyrics = _decodeUtf8Data(data);
+                case '\u00a9cmt':
+                  final v = _nullIfEmpty(_decodeUtf8Data(data));
+                  if (v != null) extraTags['Comment'] = v;
+                case 'desc':
+                  final v = _nullIfEmpty(_decodeUtf8Data(data));
+                  if (v != null) extraTags['Description'] = v;
+                case '\u00a9wrt':
+                  final v = _nullIfEmpty(_decodeUtf8Data(data));
+                  if (v != null) extraTags['Composer'] = v;
+                case 'cprt':
+                  final v = _nullIfEmpty(_decodeUtf8Data(data));
+                  if (v != null) extraTags['Copyright'] = v;
+                case '\u00a9too':
+                  final v = _nullIfEmpty(_decodeUtf8Data(data));
+                  if (v != null) extraTags['Encoder'] = v;
                 case 'covr':
                   if (artwork == null && data.payload.isNotEmpty) {
                     artwork = Uint8List.fromList(data.payload);
@@ -148,6 +167,7 @@ class Mp4TagIO {
       artworkMime: artworkMime,
       lyrics: _nullIfEmpty(lyrics),
       container: 'MP4',
+      extraTags: Map.unmodifiable(extraTags),
     );
   }
 

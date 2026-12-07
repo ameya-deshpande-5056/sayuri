@@ -12,6 +12,7 @@ import '../../../core/widgets/common.dart';
 import '../../../core/widgets/delimiter_picker.dart';
 import '../../cast/presentation/cast_button.dart';
 import '../../library/data/library_providers.dart';
+import '../../library/data/song_specs.dart';
 import '../../lyrics/data/lyrics_providers.dart';
 import '../../lyrics/presentation/karaoke_line.dart';
 import '../../shell/presentation/selection.dart';
@@ -20,6 +21,7 @@ import '../data/queue.dart';
 import 'now_playing_themes.dart';
 import 'queue_sheet.dart';
 import 'sleep_timer_dial.dart';
+import 'song_details_sheet.dart';
 
 export 'now_playing_themes.dart'
     show AnimatedPlayPauseIcon, MistBackdrop, NowPlayingBackground;
@@ -256,10 +258,8 @@ class _PlayerSheetState extends ConsumerState<PlayerSheet> {
                   beforeNavigate: widget.onCollapse ??
                       () => Navigator.maybePop(context),
                 ),
-                child: Text(
+                child: MarqueeText(
                   song.displayArtist,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                         fontSize: 13,
                         fontWeight: FontWeight.w500,
@@ -324,10 +324,8 @@ class _PlayerSheetState extends ConsumerState<PlayerSheet> {
                         '/album?name=${Uri.encodeQueryComponent(song.displayAlbum)}'
                         '&artist=${Uri.encodeQueryComponent(song.libraryArtist)}',
                       ),
-                      child: Text(
+                      child: MarqueeText(
                         song.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.titleLarge?.copyWith(
                               fontSize: 21,
                               fontWeight: FontWeight.w700,
@@ -344,10 +342,8 @@ class _PlayerSheetState extends ConsumerState<PlayerSheet> {
                         beforeNavigate: widget.onCollapse ??
                             () => Navigator.maybePop(context),
                       ),
-                      child: Text(
+                      child: MarqueeText(
                         song.displayArtist,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                               fontSize: 14,
                               color: scheme.onSurfaceVariant,
@@ -390,11 +386,9 @@ class _PlayerSheetState extends ConsumerState<PlayerSheet> {
                     horizontal: 8,
                     vertical: 2,
                   ),
-                  child: Text(
+                  child: MarqueeText(
                     song.title,
                     textAlign: TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.titleLarge?.copyWith(
                           fontSize: 22,
                           fontWeight: FontWeight.w600,
@@ -417,11 +411,9 @@ class _PlayerSheetState extends ConsumerState<PlayerSheet> {
                     horizontal: 8,
                     vertical: 2,
                   ),
-                  child: Text(
+                  child: MarqueeText(
                     song.displayArtist,
                     textAlign: TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                           fontSize: 14,
                           color: scheme.onSurfaceVariant,
@@ -438,10 +430,12 @@ class _PlayerSheetState extends ConsumerState<PlayerSheet> {
       else
         _Controls(state: state, controller: controller),
       const SizedBox(height: 8),
-      _VolumeSlider(
-        volume: state.volume,
-        onChanged: controller.setVolume,
-      ),
+      if (settings.showVolumeSlider) ...[
+        _VolumeSlider(
+          volume: state.volume,
+          onChanged: controller.setVolume,
+        ),
+      ],
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 2, 16, 12),
         child: Row(
@@ -795,6 +789,14 @@ class _PlayerSheetState extends ConsumerState<PlayerSheet> {
                 },
               ),
               ListTile(
+                leading: const Icon(Icons.info_outline_rounded),
+                title: const Text('Song details'),
+                onTap: () {
+                  Navigator.pop(sheetCtx);
+                  showSongDetailsSheet(context, song);
+                },
+              ),
+              ListTile(
                 leading: const Icon(Icons.edit_outlined),
                 title: const Text('Tag editor'),
                 onTap: () {
@@ -961,7 +963,7 @@ class _VolumeSlider extends StatelessWidget {
   }
 }
 
-class _Progress extends StatefulWidget {
+class _Progress extends ConsumerStatefulWidget {
   const _Progress({
     required this.state,
     required this.song,
@@ -975,31 +977,11 @@ class _Progress extends StatefulWidget {
   final bool compactTelemetry;
 
   @override
-  State<_Progress> createState() => _ProgressState();
+  ConsumerState<_Progress> createState() => _ProgressState();
 }
 
-class _ProgressState extends State<_Progress> {
+class _ProgressState extends ConsumerState<_Progress> {
   double? _dragValue;
-
-  String _audioTelemetry(Song song) {
-    final parts = <String>[];
-    final fmt = (song.format ?? '').trim();
-    if (fmt.isNotEmpty) {
-      parts.add(fmt.toUpperCase());
-    } else {
-      final ext = song.path.split('.').last.trim();
-      if (ext.isNotEmpty && ext.length <= 6) parts.add(ext.toUpperCase());
-    }
-    if (song.bitrate != null && song.bitrate! > 0) {
-      final kbps = song.bitrate! > 1000 ? song.bitrate! ~/ 1000 : song.bitrate!;
-      parts.add('$kbps kbps');
-    }
-    if (song.sampleRate != null && song.sampleRate! > 0) {
-      final khz = (song.sampleRate! / 1000).toStringAsFixed(1);
-      parts.add('$khz kHz');
-    }
-    return parts.join(' • ');
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -1008,7 +990,11 @@ class _ProgressState extends State<_Progress> {
     final current = widget.state.position.inMilliseconds.toDouble();
     final value = _dragValue ?? current.clamp(0, total <= 0 ? 1 : total).toDouble();
     final shown = Duration(milliseconds: value.round());
-    final telemetry = _audioTelemetry(widget.song);
+    final probed = (widget.song.bitrate == null ||
+            widget.song.sampleRate == null)
+        ? ref.watch(songAudioSpecsProvider(widget.song.path)).valueOrNull
+        : null;
+    final telemetry = formatAudioTelemetry(widget.song, probed);
     final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),

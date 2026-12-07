@@ -111,7 +111,7 @@ struct SayuriWidgetView: View {
         .lineLimit(1)
       Text("Open Sayuri to start.")
         .font(.caption)
-        .foregroundStyle(.secondary)
+        .foregroundColor(.secondary)
         .lineLimit(2)
     }
   }
@@ -124,7 +124,7 @@ struct SayuriWidgetView: View {
         .lineLimit(1)
       Text(snapshot.artist)
         .font(.system(size: 12))
-        .foregroundStyle(.secondary)
+        .foregroundColor(.secondary)
         .lineLimit(1)
       transport
     }
@@ -138,7 +138,7 @@ struct SayuriWidgetView: View {
         .multilineTextAlignment(.center)
       Text(snapshot.artist)
         .font(.system(size: 13))
-        .foregroundStyle(.secondary)
+        .foregroundColor(.secondary)
         .lineLimit(1)
       transport
         .padding(.top, 4)
@@ -151,11 +151,11 @@ struct SayuriWidgetView: View {
       VStack(alignment: .leading, spacing: 6) {
         Text(snapshot.title)
           .font(.system(size: 14, weight: .bold))
-          .foregroundStyle(.white)
+          .foregroundColor(.white)
           .lineLimit(1)
         Text(snapshot.artist)
           .font(.system(size: 12))
-          .foregroundStyle(.white.opacity(0.78))
+          .foregroundColor(.white.opacity(0.78))
           .lineLimit(1)
         Spacer(minLength: 0)
         transport
@@ -178,7 +178,7 @@ struct SayuriWidgetView: View {
           .lineLimit(1)
         Text(snapshot.artist)
           .font(.system(size: 12))
-          .foregroundStyle(.secondary)
+          .foregroundColor(.secondary)
           .lineLimit(1)
         Spacer(minLength: 0)
         HStack(spacing: 12) {
@@ -207,7 +207,7 @@ struct SayuriWidgetView: View {
         .lineLimit(1)
       Text(snapshot.artist)
         .font(.system(size: 12, weight: .medium))
-        .foregroundStyle(.secondary)
+        .foregroundColor(.secondary)
         .lineLimit(1)
       HStack(spacing: 12) {
         link("previous", systemImage: "backward.fill", enabled: snapshot.canSkipPrevious)
@@ -240,7 +240,7 @@ struct SayuriWidgetView: View {
           .lineLimit(2)
         Text(snapshot.artist)
           .font(.system(size: 12, weight: .medium))
-          .foregroundStyle(.secondary)
+          .foregroundColor(.secondary)
           .lineLimit(1)
       }
       Spacer(minLength: 0)
@@ -272,11 +272,11 @@ struct SayuriWidgetView: View {
         Spacer(minLength: 0)
         Text(snapshot.title)
           .font(.system(size: 15, weight: .semibold))
-          .foregroundStyle(.white)
+          .foregroundColor(.white)
           .lineLimit(1)
         Text(snapshot.artist)
           .font(.system(size: 12, weight: .medium))
-          .foregroundStyle(.white.opacity(0.9))
+          .foregroundColor(.white.opacity(0.9))
           .lineLimit(1)
         link(
           snapshot.playing ? "pause" : "play",

@@ -12,7 +12,7 @@ void main() {
 
   test('loadAppVersion returns version without build number', () async {
     final version = await loadAppVersion();
-    expect(version, '0.0.3');
+    expect(version, '0.0.4');
     expect(version.contains('+'), isFalse);
   });
 }
