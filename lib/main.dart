@@ -33,13 +33,13 @@ Future<void> main() async {
   final preferences = await SharedPreferences.getInstance();
   final database = await SayuriDatabase.openDefault();
 
-  // First-run: request permissions before the user gets to the library (G2, G4).
-  // On Android 13+ this asks for media and notification permissions; on earlier
-  // versions only media. The prompt is shown once and persisted.
+  // First-run: request permissions after the first frame so the Android
+  // Activity is guaranteed to be attached before permission_handler runs.
+  var shouldRequestPermissions = false;
   if (Platform.isAndroid) {
     final onboarded = preferences.getBool('sayuri.permissions.onboarded') ?? false;
     if (!onboarded) {
-      unawaited(PermissionRuntime.requestStartupPermissions());
+      shouldRequestPermissions = true;
       await preferences.setBool('sayuri.permissions.onboarded', true);
     }
   }
@@ -53,4 +53,10 @@ Future<void> main() async {
       child: const SayuriApp(),
     ),
   );
+
+  if (shouldRequestPermissions) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(PermissionRuntime.requestStartupPermissions());
+    });
+  }
 }

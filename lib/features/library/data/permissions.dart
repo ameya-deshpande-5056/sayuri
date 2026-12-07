@@ -68,23 +68,31 @@ class PermissionRuntime {
   /// Request media permission (READ_MEDIA_AUDIO on Android 13+)
   static Future<bool> requestMedia() async {
     if (!Platform.isAndroid) return true;
-    final status = await permission_handler.Permission.audio.request();
-    // Mark as permanently denied if user selected "Don't ask again"
-    if (!status.isGranted) {
-      await markPermanentlyDenied(permission_handler.Permission.audio);
+    try {
+      final status = await permission_handler.Permission.audio.request();
+      // Mark as permanently denied if user selected "Don't ask again"
+      if (!status.isGranted) {
+        await markPermanentlyDenied(permission_handler.Permission.audio);
+      }
+      return status.isGranted;
+    } catch (_) {
+      return false;
     }
-    return status.isGranted;
   }
 
   /// Request notification permission (POST_NOTIFICATIONS on Android 13+)
   static Future<bool> requestNotifications() async {
     if (!Platform.isAndroid) return true;
-    final status = await permission_handler.Permission.notification.request();
-    // Mark as permanently denied if user selected "Don't ask again"
-    if (!status.isGranted) {
-      await markPermanentlyDenied(permission_handler.Permission.notification);
+    try {
+      final status = await permission_handler.Permission.notification.request();
+      // Mark as permanently denied if user selected "Don't ask again"
+      if (!status.isGranted) {
+        await markPermanentlyDenied(permission_handler.Permission.notification);
+      }
+      return status.isGranted;
+    } catch (_) {
+      return false;
     }
-    return status.isGranted;
   }
 
   /// Open app settings page for the user to grant permissions manually
