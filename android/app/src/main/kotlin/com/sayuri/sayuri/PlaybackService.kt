@@ -234,5 +234,7 @@ class PlaybackService : MediaBrowserServiceCompat() {
             private set
         var latestMetadata: MediaMetadataCompat? = null
         var latestState: PlaybackStateCompat? = null
+        var latestIsFavorite: Boolean = false
+        var latestDominantColor: Int = 0xFF2A2635.toInt()
     }
 }

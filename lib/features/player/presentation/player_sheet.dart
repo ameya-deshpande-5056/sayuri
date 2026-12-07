@@ -29,6 +29,7 @@ const List<(String, String)> nowPlayingThemes = [
   ('gradientBlur', 'Gradient blur'),
   ('glow', 'Glow'),
   ('materialYou', 'Material You'),
+  ('materialYou2', 'Material You 2'),
   ('shimmer', 'Shimmer'),
   ('editorial', 'Editorial'),
   ('editorialBlur', 'Editorial blur'),
@@ -154,6 +155,9 @@ class _PlayerSheetState extends ConsumerState<PlayerSheet> {
                           currentIndex: queueIndex,
                           playing: state.playing,
                           editorial: editorial,
+                          artworkRadius: editorial
+                              ? 6.0
+                              : (theme == 'materialYou2' ? 28.0 : 18.0),
                           controller: _artPageController!,
                           onPageChanged: (page) {
                             if (_syncingFromQueue) return;
@@ -460,6 +464,7 @@ class _ArtworkPager extends StatelessWidget {
     required this.currentIndex,
     required this.playing,
     required this.editorial,
+    required this.artworkRadius,
     required this.controller,
     required this.onPageChanged,
   });
@@ -468,6 +473,7 @@ class _ArtworkPager extends StatelessWidget {
   final int currentIndex;
   final bool playing;
   final bool editorial;
+  final double artworkRadius;
   final PageController controller;
   final ValueChanged<int> onPageChanged;
 
@@ -495,7 +501,7 @@ class _ArtworkPager extends StatelessWidget {
                 width: dimension,
                 height: dimension,
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(editorial ? 6 : 24),
+                  borderRadius: BorderRadius.circular(artworkRadius),
                   child: AlbumArtwork(
                     path: item.artworkPath,
                     label: item.displayAlbum,
@@ -748,8 +754,24 @@ class _BottomAction extends StatelessWidget {
   }
 }
 
+final _artworkColorsProvider =
+    FutureProvider.family<(Color, Color)?, String?>((ref, path) async {
+  if (path == null || path.isEmpty) return null;
+  final file = File(path);
+  if (!file.existsSync()) return null;
+  try {
+    final scheme = await ColorScheme.fromImageProvider(
+      provider: FileImage(file),
+      brightness: Brightness.dark,
+    );
+    return (scheme.primary, scheme.secondary);
+  } catch (_) {
+    return null;
+  }
+});
+
 /// Builds the themed backdrop behind the player sheet.
-class NowPlayingBackground extends StatelessWidget {
+class NowPlayingBackground extends ConsumerWidget {
   const NowPlayingBackground({
     super.key,
     required this.theme,
@@ -762,10 +784,18 @@ class NowPlayingBackground extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
     final file = artworkPath == null ? null : File(artworkPath!);
     final hasArt = file != null && file.existsSync();
+    final extracted = ref.watch(_artworkColorsProvider(artworkPath)).valueOrNull;
+    final dominant = extracted?.$1 ?? scheme.primaryContainer;
+    final secondary = extracted?.$2 ?? scheme.secondaryContainer;
+    final isDarkTheme = theme == 'blur' ||
+        theme == 'editorialBlur' ||
+        theme == 'gradient' ||
+        theme == 'gradientBlur';
+
     Widget artwork({double blur = 0}) {
       if (!hasArt) return const SizedBox.shrink();
       final image = Image.file(
@@ -782,54 +812,60 @@ class NowPlayingBackground extends StatelessWidget {
             );
     }
 
+    Widget backdrop;
     switch (theme) {
       case 'colored':
-        return Material(
-          color: scheme.primaryContainer,
-          child: child,
-        );
+        backdrop = ColoredBox(color: scheme.primaryContainer);
       case 'gradient':
-        return Container(
+        backdrop = DecoratedBox(
           decoration: BoxDecoration(
             gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [scheme.primaryContainer, scheme.surface],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                dominant.withValues(alpha: 0.92),
+                Color.lerp(secondary, Colors.black, 0.58)!,
+                const Color(0xFF0E0E12),
+              ],
             ),
           ),
-          child: child,
         );
       case 'blur':
-        return Material(
-          color: scheme.surface,
-          child: Stack(fit: StackFit.expand, children: [
-            Opacity(opacity: 0.35, child: artwork(blur: 42)),
-            Container(color: scheme.surface.withValues(alpha: 0.55)),
-            child,
-          ]),
+      case 'editorialBlur':
+        backdrop = Stack(
+          fit: StackFit.expand,
+          children: [
+            ColoredBox(color: scheme.surface),
+            artwork(blur: 48),
+            ColoredBox(
+              color: Colors.black.withValues(
+                alpha: theme == 'editorialBlur' ? 0.62 : 0.50,
+              ),
+            ),
+          ],
         );
       case 'gradientBlur':
-        return Material(
-          color: scheme.surface,
-          child: Stack(fit: StackFit.expand, children: [
-            Opacity(opacity: 0.4, child: artwork(blur: 50)),
-            Container(
+        backdrop = Stack(
+          fit: StackFit.expand,
+          children: [
+            ColoredBox(color: scheme.surface),
+            artwork(blur: 36),
+            DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    scheme.surface.withValues(alpha: 0.2),
-                    scheme.surface.withValues(alpha: 0.96),
+                    dominant.withValues(alpha: 0.55),
+                    Colors.black.withValues(alpha: 0.80),
                   ],
                 ),
               ),
             ),
-            child,
-          ]),
+          ],
         );
       case 'glow':
-        return Container(
+        backdrop = DecoratedBox(
           decoration: BoxDecoration(
             color: scheme.surface,
             gradient: RadialGradient(
@@ -841,38 +877,51 @@ class NowPlayingBackground extends StatelessWidget {
               ],
             ),
           ),
-          child: child,
         );
       case 'materialYou':
-        return Container(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                scheme.primaryContainer,
-                scheme.secondaryContainer,
-                scheme.surface,
-              ],
+      case 'materialYou2':
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        final amount = isDark ? (theme == 'materialYou2' ? 0.28 : 0.16) : 0.10;
+        final tinted = Color.lerp(scheme.surface, dominant, amount)!;
+        backdrop = ColoredBox(color: tinted);
+      case 'shimmer':
+        backdrop = _ShimmerBackdrop(scheme: scheme, child: const SizedBox.expand());
+      case 'editorial':
+      default:
+        backdrop = ColoredBox(color: scheme.surface);
+    }
+
+    final content = isDarkTheme
+        ? Theme(
+            data: Theme.of(context).copyWith(
+              brightness: Brightness.dark,
+              colorScheme: Theme.of(context).colorScheme.copyWith(
+                    brightness: Brightness.dark,
+                    primary: Color.lerp(secondary, Colors.white, 0.35),
+                    onSurface: Colors.white,
+                    onSurfaceVariant: Colors.white70,
+                  ),
+            ),
+            child: child,
+          )
+        : child;
+
+    return Material(
+      color: scheme.surface,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 420),
+            child: SizedBox.expand(
+              key: ValueKey('$theme|${artworkPath ?? ""}'),
+              child: backdrop,
             ),
           ),
-          child: child,
-        );
-      case 'shimmer':
-        return _ShimmerBackdrop(scheme: scheme, child: child);
-      case 'editorial':
-        return Material(color: scheme.surface, child: child);
-      case 'editorialBlur':
-        return Material(
-          color: scheme.surface,
-          child: Stack(fit: StackFit.expand, children: [
-            Opacity(opacity: 0.18, child: artwork(blur: 30)),
-            child,
-          ]),
-        );
-      default:
-        return Material(color: scheme.surface, child: child);
-    }
+          content,
+        ],
+      ),
+    );
   }
 }
 

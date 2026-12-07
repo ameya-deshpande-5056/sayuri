@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_md_container">#211F26</color>
+    <color name="widget_md_text_primary">#E6E0E9</color>
+    <color name="widget_md_text_secondary">#CAC4D0</color>
+    <color name="widget_md_accent">#D0BCFF</color>
+    <color name="widget_md_on_accent">#381E72</color>
+    <color name="widget_md_pill">#4F378B</color>
+    <color name="widget_md_on_pill">#EADDFF</color>
+    <color name="widget_md2_bg">#1E1E24</color>
+</resources>

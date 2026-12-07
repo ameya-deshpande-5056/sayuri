@@ -1,10 +1,13 @@
 package com.sayuri.sayuri
 
 import android.Manifest
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -56,6 +59,10 @@ class MainActivity : FlutterActivity() {
                 "requestStoragePermission" -> {
                     requestAudioPermission(result)
                 }
+                "requestPinWidget" -> {
+                    val style = call.argument<String>("style") ?: ""
+                    result.success(requestPinWidget(style))
+                }
                 else -> result.notImplemented()
             }
         }
@@ -71,6 +78,7 @@ class MainActivity : FlutterActivity() {
         val duration = call.argument<Number>("durationMs")?.toLong() ?: 0L
         val position = call.argument<Number>("positionMs")?.toLong() ?: 0L
         val playing = call.argument<Boolean>("playing") ?: false
+        val isFavorite = call.argument<Boolean>("isFavorite") ?: false
         val builder = MediaMetadataCompat.Builder()
             .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
             .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, artist)
@@ -78,9 +86,12 @@ class MainActivity : FlutterActivity() {
             .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, duration)
         // The widget and notification show the track's own cover; the launcher
         // icon is only the fallback when a file has no artwork.
-        artworkFor(call.argument<String>("artworkPath"))?.let {
+        val cover = artworkFor(call.argument<String>("artworkPath"))
+        cover?.let {
             builder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, it)
         }
+        PlaybackService.latestIsFavorite = isFavorite
+        PlaybackService.latestDominantColor = extractDominantColor(cover)
         val metadata = builder.build()
         val state = PlaybackStateCompat.Builder()
             .setActions(ACTIONS)
@@ -116,6 +127,53 @@ class MainActivity : FlutterActivity() {
             )
         }.getOrNull()
         return artwork
+    }
+
+    private fun extractDominantColor(bitmap: Bitmap?): Int {
+        if (bitmap == null || bitmap.width <= 0 || bitmap.height <= 0) {
+            return 0xFF2A2635.toInt()
+        }
+        val stepX = (bitmap.width / 8).coerceAtLeast(1)
+        val stepY = (bitmap.height / 8).coerceAtLeast(1)
+        var rSum = 0L
+        var gSum = 0L
+        var bSum = 0L
+        var count = 0L
+        var y = 0
+        while (y < bitmap.height) {
+            var x = 0
+            while (x < bitmap.width) {
+                val px = bitmap.getPixel(x, y)
+                rSum += Color.red(px)
+                gSum += Color.green(px)
+                bSum += Color.blue(px)
+                count++
+                x += stepX
+            }
+            y += stepY
+        }
+        if (count == 0L) return 0xFF2A2635.toInt()
+        return Color.rgb(
+            (rSum / count).toInt(),
+            (gSum / count).toInt(),
+            (bSum / count).toInt(),
+        )
+    }
+
+    private fun requestPinWidget(style: String): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        val manager = AppWidgetManager.getInstance(this)
+        if (!manager.isRequestPinAppWidgetSupported) return false
+        val className = when (style) {
+            "card_colored" -> "com.sayuri.sayuri.widget.WidgetCardColoredProvider"
+            "md2" -> "com.sayuri.sayuri.widget.WidgetMd2Provider"
+            "md3" -> "com.sayuri.sayuri.widget.WidgetMd3Provider"
+            "md4" -> "com.sayuri.sayuri.widget.WidgetMd4Provider"
+            "md5" -> "com.sayuri.sayuri.widget.WidgetMd5Provider"
+            "text_only" -> "com.sayuri.sayuri.widget.WidgetTextProvider"
+            else -> "com.sayuri.sayuri.SayuriWidgetProvider"
+        }
+        return manager.requestPinAppWidget(ComponentName(this, className), null, null)
     }
 
     private fun pushLibrary(call: io.flutter.plugin.common.MethodCall) {

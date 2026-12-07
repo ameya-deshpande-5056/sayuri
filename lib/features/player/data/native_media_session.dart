@@ -51,6 +51,11 @@ Future<void> handleNativePlaybackCommand(
       await controller.skipToNext();
     case 'previous':
       await controller.skipToPrevious();
+    case 'favorite':
+      final song = ref.read(playerControllerProvider).current;
+      if (song != null) {
+        await ref.read(libraryActionsProvider).toggleFavorite(song);
+      }
     case 'seek':
       final ms = argument is num ? argument.toInt() : 0;
       await controller.seek(Duration(milliseconds: ms));
@@ -116,5 +121,6 @@ Map<String, Object?> mediaStatePayload(PlayerState state) {
     'durationMs': (song?.duration ?? Duration.zero).inMilliseconds,
     'positionMs': state.position.inMilliseconds,
     'playing': state.playing,
+    'isFavorite': song?.isFavorite ?? false,
   };
 }

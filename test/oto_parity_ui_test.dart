@@ -8,6 +8,7 @@ import 'package:sayuri/core/settings/settings_controller.dart';
 import 'package:sayuri/core/widgets/fast_scroller.dart';
 import 'package:sayuri/features/equalizer/presentation/equalizer_page.dart';
 import 'package:sayuri/features/player/data/player_controller.dart';
+import 'package:sayuri/features/player/presentation/player_sheet.dart';
 import 'package:sayuri/features/search/presentation/search_page.dart';
 import 'package:sayuri/features/settings/presentation/widgets_preview_page.dart';
 
@@ -140,5 +141,39 @@ void main() {
     expect(find.textContaining('Md2 widget'), findsOneWidget);
     await tester.scrollUntilVisible(find.textContaining('Text Widget with Image'), 300);
     expect(find.textContaining('Text Widget with Image'), findsOneWidget);
+  });
+
+  testWidgets('NowPlayingBackground supports all 8 Oto Music+ themes',
+      (tester) async {
+    final ids = nowPlayingThemes.map((t) => t.$1).toSet();
+    expect(
+      ids,
+      containsAll([
+        'default',
+        'blur',
+        'editorial',
+        'editorialBlur',
+        'gradient',
+        'gradientBlur',
+        'materialYou',
+        'materialYou2',
+      ]),
+    );
+
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: NowPlayingBackground(
+              theme: 'materialYou2',
+              artworkPath: null,
+              child: Text('Playing'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Playing'), findsOneWidget);
   });
 }

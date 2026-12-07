@@ -27,7 +27,7 @@ Sleep timer with presets custom duration & end-of-song toggle,player,must,yes,ye
 ID3/Vorbis/MP4 tag editor (single & batch) with online metadata & local artwork picker,tags,must,yes,yes,TagEditorPage + TagIO + metadata_providers.dart
 Listening stats (play time streaks heatmap top lists),stats,should,yes,yes,StatsPage + listening_stats.dart
 Settings (ThemeEditor Light/Dark/AMOLED/MaterialYou Search ShortcutCategories Backup Changelog),settings,must,yes,yes,SettingsPage + ThemeEditorPage + ShortcutCategoriesPage + BackupPage + ChangelogPage
-7 Android Home Screen Widgets (Card Md2 MD3 MD4 MD5 Text TextWithImage) + two-way sync,widgets,should,yes,yes,Implemented in Kotlin BaseSayuriWidgetProvider + 6 layouts + native_media_session.dart
+7 Android Home Screen Widgets (Card Md2 MD3 MD4 MD5 Text TextWithImage) + two-way sync,widgets,should,yes,yes,7 distinct XML layouts + values-v31 Material You + dominantColor + favorite action + requestPinWidget in Kotlin
 Settings -> Home screen widgets interactive preview & launcher-pinning screen,widgets,should,yes,yes,WidgetsPreviewPage at /widgets-preview with platform-guarded Android requestPinWidget
 Bottom sheets (MediaItemMenu SortSheet CastSheet) & Share service,shared,must,yes,yes,Song/Album/Playlist menus + CastButton + ShareService implemented
 Universal audio engine (libmpv/FFmpeg) dual-deck crossfade ReplayGain gapless,audio,must,yes,yes,MediaKitEngine + Crossfade + ReplayGain implemented & integration-tested

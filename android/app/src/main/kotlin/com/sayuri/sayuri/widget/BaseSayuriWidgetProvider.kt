@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import android.widget.RemoteViews
@@ -23,6 +24,8 @@ abstract class BaseSayuriWidgetProvider(
     private val actionNext: String,
     private val actionPrevious: String,
 ) : AppWidgetProvider() {
+
+    private val actionFavorite: String = actionToggle.replace("TOGGLE", "FAVORITE")
 
     override fun onUpdate(
         context: Context,
@@ -46,6 +49,7 @@ abstract class BaseSayuriWidgetProvider(
             actionPause -> "pause"
             actionNext -> "next"
             actionPrevious -> "previous"
+            actionFavorite -> "favorite"
             else -> null
         }
         if (command == null) {
@@ -100,6 +104,38 @@ abstract class BaseSayuriWidgetProvider(
             R.id.widget_next,
             pending(context, actionNext, 3),
         )
+        views.setImageViewResource(
+            R.id.widget_favorite,
+            if (PlaybackService.latestIsFavorite) {
+                R.drawable.ic_favorite
+            } else {
+                R.drawable.ic_favorite_border
+            },
+        )
+        views.setOnClickPendingIntent(
+            R.id.widget_favorite,
+            pending(context, actionFavorite, 4),
+        )
+        if (layoutResId == R.layout.widget_card_colored) {
+            val bg = PlaybackService.latestDominantColor
+            val luminance =
+                (0.299 * Color.red(bg) +
+                    0.587 * Color.green(bg) +
+                    0.114 * Color.blue(bg)) / 255.0
+            val fg = if (luminance > 0.55) 0xFF1A1A1E.toInt() else Color.WHITE
+            val fgMuted = if (luminance > 0.55) 0xB31A1A1E.toInt() else 0xCCFFFFFF.toInt()
+            views.setInt(R.id.widget_colored_panel, "setBackgroundColor", bg)
+            views.setTextColor(R.id.widget_title, fg)
+            views.setTextColor(R.id.widget_artist, fgMuted)
+            views.setInt(R.id.widget_previous, "setColorFilter", fg)
+            views.setInt(R.id.widget_play, "setColorFilter", fg)
+            views.setInt(R.id.widget_next, "setColorFilter", fg)
+            if (!PlaybackService.latestIsFavorite) {
+                views.setInt(R.id.widget_favorite, "setColorFilter", fg)
+            } else {
+                views.setInt(R.id.widget_favorite, "setColorFilter", 0xFFE5534B.toInt())
+            }
+        }
         views.setOnClickPendingIntent(
             R.id.widget_root,
             PlaybackBridge.openAppIntent(context),
