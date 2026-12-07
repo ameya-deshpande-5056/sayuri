@@ -6,6 +6,7 @@ import '../../../core/database/sayuri_database.dart';
 import '../../../core/models/models.dart';
 import '../../../core/settings/app_settings.dart';
 import '../../../core/settings/settings_controller.dart';
+import '../../../core/settings/shortcut_categories.dart';
 import '../../../core/widgets/common.dart';
 import '../../library/data/library_providers.dart';
 import '../../player/data/player_controller.dart';
@@ -151,73 +152,149 @@ class _Greeting extends StatelessWidget {
   }
 }
 
+/// One titled row of home shortcuts per category (G14).
+///
+/// Public, like [HomeArtistSection], so a widget test can render fixed
+/// categories and see the shortcut a tap produces; the home feed supplies the
+/// persisted categories and routes the choice through the single player.
+class HomeShortcutSection extends StatelessWidget {
+  const HomeShortcutSection({
+    super.key,
+    required this.categories,
+    required this.onSelected,
+  });
+
+  final List<ShortcutCategory> categories;
+  final ValueChanged<HomeShortcut> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = categories
+        .where((category) => category.shortcuts.isNotEmpty)
+        .toList();
+    if (visible.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final category in visible) ...[
+          SectionHeader(
+            title: category.name,
+            subtitle: category.shortcuts.length == 1
+                ? '1 shortcut'
+                : '${category.shortcuts.length} shortcuts',
+          ),
+          SizedBox(
+            height: 112,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              children: [
+                for (final shortcut in category.shortcuts)
+                  _Shortcut(
+                    icon: _ShortcutActions.icon(shortcut),
+                    label: shortcut.label,
+                    onTap: () => onSelected(shortcut),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Feeds [HomeShortcutSection] from the persisted settings and the player.
 class _ShortcutRow extends ConsumerWidget {
   const _ShortcutRow();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final player = ref.read(playerControllerProvider.notifier);
-    Future<void> shuffleAll() async {
-      final songs = List<Song>.of(await ref.read(allSongsProvider.future))
-        ..shuffle();
-      await player.playQueue(
-        songs,
-        source: PlaybackSource.shuffle,
-        shuffle: ShuffleMode.songs,
-      );
-    }
-
-    Future<void> shuffleFavorites() async {
-      final songs = List<Song>.of(await ref.read(favoritesProvider.future))
-        ..shuffle();
-      if (songs.isEmpty) return;
-      await player.playQueue(
-        songs,
-        source: PlaybackSource.favorites,
-        shuffle: ShuffleMode.songs,
-      );
-    }
-
-    Future<void> mostPlayed() async {
-      final songs = List<Song>.of(await ref.read(allSongsProvider.future))
-        ..sort((a, b) => b.playCount.compareTo(a.playCount));
-      final meaningful = songs.where((s) => s.playCount > 0).toList();
-      if (meaningful.isEmpty) return;
-      await player.playQueue(
-        meaningful,
-        source: const PlaybackSource('Most played'),
-      );
-    }
-
-    return SizedBox(
-      height: 112,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        children: [
-          _Shortcut(
-            icon: Icons.play_arrow_rounded,
-            label: 'Shuffle all',
-            onTap: shuffleAll,
-          ),
-          _Shortcut(
-            icon: Icons.favorite_rounded,
-            label: 'Favourites',
-            onTap: shuffleFavorites,
-          ),
-          _Shortcut(
-            icon: Icons.trending_up_rounded,
-            label: 'Most played',
-            onTap: mostPlayed,
-          ),
-          _Shortcut(
-            icon: Icons.insights_rounded,
-            label: 'Stats',
-            onTap: () async => context.push('/stats'),
-          ),
-        ],
-      ),
+    final actions = _ShortcutActions(ref);
+    return HomeShortcutSection(
+      categories: ref.watch(settingsProvider).shortcutCategories,
+      onSelected: (shortcut) => actions.run(shortcut, context),
     );
+  }
+}
+
+/// Runs a home shortcut through the single playback path.
+class _ShortcutActions {
+  _ShortcutActions(this._ref);
+
+  final WidgetRef _ref;
+
+  static IconData icon(HomeShortcut shortcut) => switch (shortcut) {
+        HomeShortcut.shuffle => Icons.shuffle_rounded,
+        HomeShortcut.favorites => Icons.favorite_rounded,
+        HomeShortcut.mostPlayed => Icons.trending_up_rounded,
+        HomeShortcut.recentlyPlayed => Icons.history_rounded,
+        HomeShortcut.forgotten => Icons.hourglass_empty_rounded,
+        HomeShortcut.stats => Icons.insights_rounded,
+      };
+
+  Future<void> run(HomeShortcut shortcut, BuildContext context) async {
+    if (shortcut == HomeShortcut.stats) {
+      context.push('/stats');
+      return;
+    }
+    final player = _ref.read(playerControllerProvider.notifier);
+    switch (shortcut) {
+      case HomeShortcut.shuffle:
+        final songs = List<Song>.of(await _ref.read(allSongsProvider.future))
+          ..shuffle();
+        if (songs.isEmpty) return;
+        await player.playQueue(
+          songs,
+          source: PlaybackSource.shuffle,
+          shuffle: ShuffleMode.songs,
+        );
+      case HomeShortcut.favorites:
+        final songs = List<Song>.of(await _ref.read(favoritesProvider.future))
+          ..shuffle();
+        if (songs.isEmpty) return;
+        await player.playQueue(
+          songs,
+          source: PlaybackSource.favorites,
+          shuffle: ShuffleMode.songs,
+        );
+      case HomeShortcut.mostPlayed:
+        final songs = List<Song>.of(await _ref.read(allSongsProvider.future))
+          ..sort((a, b) => b.playCount.compareTo(a.playCount));
+        final meaningful = songs.where((song) => song.playCount > 0).toList();
+        if (meaningful.isEmpty) return;
+        await player.playQueue(
+          meaningful,
+          source: const PlaybackSource('Most played'),
+        );
+      case HomeShortcut.recentlyPlayed:
+        final songs = (await _ref.read(allSongsProvider.future))
+            .where((song) => song.lastPlayed != null)
+            .toList()
+          ..sort((a, b) => b.lastPlayed!.compareTo(a.lastPlayed!));
+        if (songs.isEmpty) return;
+        await player.playQueue(
+          songs,
+          source: const PlaybackSource('Recently played'),
+        );
+      case HomeShortcut.forgotten:
+        final cutoff = DateTime.now().subtract(const Duration(days: 60));
+        final songs = (await _ref.read(allSongsProvider.future))
+            .where(
+              (song) =>
+                  song.lastPlayed == null || song.lastPlayed!.isBefore(cutoff),
+            )
+            .toList()
+          ..shuffle();
+        if (songs.isEmpty) return;
+        await player.playQueue(
+          songs,
+          source: const PlaybackSource('Forgotten favourites'),
+          shuffle: ShuffleMode.songs,
+        );
+      case HomeShortcut.stats:
+        context.push('/stats');
+    }
   }
 }
 

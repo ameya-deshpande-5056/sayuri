@@ -4,11 +4,8 @@
 #include <windows.h>
 
 #include <flutter/binary_messenger.h>
-#include <flutter/encodable_value.h>
-#include <flutter/method_channel.h>
 
 #include <memory>
-#include <string>
 
 /// The Windows now-playing surface.
 ///
@@ -16,8 +13,13 @@
 /// shell's media flyout, the lock screen and the volume overlay all render the
 /// System Media Transport Controls. This class owns that surface: it forwards
 /// the snapshot the Flutter player pushes on `com.sayuri/now-playing`, shows
-/// artwork and transport buttons, and sends taps back to the one Flutter
-/// player. Nothing here decodes audio.
+/// the track, its cover and the transport buttons, and sends taps back to the
+/// one Flutter player. Nothing here decodes audio, and the cover file is read
+/// off the platform thread.
+///
+/// The C++/WinRT types live in the implementation, so this header — which
+/// every runner translation unit includes — stays a plain Win32 header and the
+/// C++/WinRT include order is a single implementation detail.
 class NowPlayingController {
  public:
   static std::unique_ptr<NowPlayingController> Create(
@@ -25,16 +27,16 @@ class NowPlayingController {
       flutter::BinaryMessenger* messenger);
   ~NowPlayingController();
 
+  NowPlayingController(const NowPlayingController&) = delete;
+  NowPlayingController& operator=(const NowPlayingController&) = delete;
+
  private:
-  NowPlayingController(HWND window, flutter::BinaryMessenger* messenger);
-  bool Init(HWND window);
+  struct Impl;
 
-  void HandleUpdate(const flutter::EncodableMap& arguments);
-  void SendCommand(const std::string& action, double argument = 0.0);
+  NowPlayingController();
+  bool Init(HWND window, flutter::BinaryMessenger* messenger);
 
-  HWND window_;
-  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
-  void* controls_ = nullptr;  // Windows::Media::SystemMediaTransportControls
+  std::unique_ptr<Impl> impl_;
 };
 
 #endif  // RUNNER_NOW_PLAYING_H_

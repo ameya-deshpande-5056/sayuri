@@ -305,7 +305,17 @@ def validate_flatpak() -> None:
     check(manifest.get("app-id") == APP_ID, "Flatpak app-id is com.sayuri.sayuri")
     check(manifest.get("runtime") == "org.freedesktop.Platform",
           "Flatpak uses the freedesktop runtime")
-    check("runtime-version" in manifest, "Flatpak pins a runtime version")
+    runtime_version = str(manifest.get("runtime-version", ""))
+    check(bool(runtime_version), "Flatpak pins a runtime version")
+    # The manifest and the workflow both name the runtime: bumping one and not
+    # the other either builds against a branch the app does not run on or keeps
+    # an end-of-life runtime alive in CI.
+    workflow = read(".github/workflows/release.yml")
+    check(
+        f"org.freedesktop.Platform//{runtime_version}" in workflow
+        and f"org.freedesktop.Sdk//{runtime_version}" in workflow,
+        f"workflow installs the pinned Flatpak runtime ({runtime_version})",
+    )
     check(manifest.get("command") == "sayuri", "Flatpak command is sayuri")
 
     args = manifest.get("finish-args", [])
@@ -873,6 +883,11 @@ def validate_native_widgets() -> None:
           "Windows flutter window creates the now-playing controller")
     check("now_playing.h" in read("windows/runner/flutter_window.h"),
           "Windows flutter window header includes now_playing.h")
+    now_playing_cpp = read("windows/runner/now_playing.cpp")
+    check("\"artworkPath\"" in now_playing_cpp,
+          "Windows SMTC reads the artwork path from the snapshot")
+    check("RandomAccessStreamReference::CreateFromFile" in now_playing_cpp,
+          "Windows SMTC builds the flyout thumbnail from the cover file")
 
     # CI must actually compile these targets.
     workflow = read(".github/workflows/release.yml")

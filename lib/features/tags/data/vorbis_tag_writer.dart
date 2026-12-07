@@ -15,6 +15,12 @@ class VorbisTagWriter {
 
   static const _vendor = 'Sayuri';
 
+  /// The largest single disk read of the most recent [writeOgg].
+  ///
+  /// A diagnostic for tests: the writer streams pages, so this stays near one
+  /// Ogg page (~65 KiB) however large the file is.
+  static int lastLargestRead = 0;
+
   // ------------------------------------------------------------------ tags --
 
   /// The comment body shared by FLAC and Ogg: little-endian vendor length,
@@ -204,63 +210,72 @@ class VorbisTagWriter {
     String? artworkMime,
   }) {
     final raf = file.openSync(mode: FileMode.read);
+    final temp = _tempFor(file);
+    final out = temp.openSync(mode: FileMode.write);
+    var complete = false;
     try {
       final length = raf.lengthSync();
       if (length <= 0 || length > 512 * 1024 * 1024) {
         throw TagWriteException('Ogg file is too large to retag: ${file.path}');
       }
-      final bytes = raf.readSync(length);
-      final pages = _parsePages(bytes);
-      if (pages.isEmpty) {
-        throw TagWriteException('Not an Ogg file: ${file.path}');
-      }
+      lastLargestRead = 0;
 
-      // Identify the audio stream from its first page.
-      final first = pages.first;
-      final firstBody = Uint8List.sublistView(
-        bytes,
-        first.offset + 27 + first.lacing.length,
-        first.offset + first.length,
-      );
-      final isOpus = _startsWith(firstBody, ascii.encode('OpusHead'));
-      final isVorbis = firstBody.length > 7 &&
-          firstBody[0] == 1 &&
-          _startsWith(Uint8List.sublistView(firstBody, 1), ascii.encode('vorbis'));
-      if (!isOpus && !isVorbis) {
-        throw TagWriteException(
-          'Unsupported Ogg stream: ${file.path}. Sayuri writes Vorbis and '
-          'Opus comments only.',
-        );
-      }
-      final wantedPackets = isVorbis ? 3 : 2;
-
-      // Collect the header packets and remember anything left on the last
-      // header page (Opus may start audio in the same page as OpusTags).
+      // First pass: the header packets, read page by page. Only the pages that
+      // carry the comments are held, so a multi-hundred-megabyte file costs a
+      // few kilobytes here instead of a full-file copy.
       final packets = <Uint8List>[];
       var buffer = BytesBuilder(copy: false);
+      int? serial;
+      var firstSequence = 0;
+      var wantedPackets = 0;
+      var isVorbis = false;
       var consumedPages = 0;
       var trailingLacing = const <int>[];
       Uint8List? trailingBytes;
       var lastGranule = 0;
       int? lastConsumedSequence;
-      for (final page in pages) {
-        if (page.serial != first.serial) continue;
-        final pageBody = Uint8List.sublistView(
-          bytes,
-          page.offset + 27 + page.lacing.length,
-          page.offset + page.length,
-        );
+
+      var offset = 0;
+      while (offset < length) {
+        final page = _readPage(raf, offset, length);
+        if (page == null) {
+          if (offset == 0) {
+            throw TagWriteException('Not an Ogg file: ${file.path}');
+          }
+          break;
+        }
+        offset += page.length;
+        if (serial == null) {
+          // Identify the audio stream from its first page.
+          serial = page.serial;
+          firstSequence = page.sequence;
+          final opusFirst = _startsWith(page.body, ascii.encode('OpusHead'));
+          isVorbis = page.body.length > 7 &&
+              page.body[0] == 1 &&
+              _startsWith(
+                Uint8List.sublistView(page.body, 1),
+                ascii.encode('vorbis'),
+              );
+          if (!opusFirst && !isVorbis) {
+            throw TagWriteException(
+              'Unsupported Ogg stream: ${file.path}. Sayuri writes Vorbis and '
+              'Opus comments only.',
+            );
+          }
+          wantedPackets = isVorbis ? 3 : 2;
+        }
+        if (page.serial != serial) continue;
         var cursor = 0;
         for (var i = 0; i < page.lacing.length; i++) {
           final lace = page.lacing[i];
-          buffer.add(Uint8List.sublistView(pageBody, cursor, cursor + lace));
+          buffer.add(Uint8List.sublistView(page.body, cursor, cursor + lace));
           cursor += lace;
           if (lace < 255) {
             packets.add(buffer.toBytes());
             buffer = BytesBuilder(copy: false);
             if (packets.length == wantedPackets) {
               trailingLacing = page.lacing.sublist(i + 1);
-              trailingBytes = Uint8List.sublistView(pageBody, cursor);
+              trailingBytes = Uint8List.sublistView(page.body, cursor);
               lastGranule = page.granule;
               lastConsumedSequence = page.sequence;
               break;
@@ -270,7 +285,7 @@ class VorbisTagWriter {
         consumedPages++;
         if (packets.length == wantedPackets) break;
       }
-      if (packets.length < wantedPackets) {
+      if (serial == null || packets.length < wantedPackets) {
         throw TagWriteException('Ogg header packets are incomplete: ${file.path}');
       }
 
@@ -292,56 +307,101 @@ class VorbisTagWriter {
               .toBytes();
 
       final rebuilt = _buildHeaderPages(
-        serial: first.serial,
-        firstSequence: first.sequence,
+        serial: serial,
+        firstSequence: firstSequence,
         packets: <Uint8List>[
           packets[0],
           newComment,
           if (isVorbis) packets[2],
         ],
-        separatePackets: isOpus,
+        separatePackets: !isVorbis,
         trailingLacing: trailingLacing,
         trailingBytes: trailingBytes,
         trailingGranule: lastGranule,
       );
 
+      // Second pass: stream the pages out. The consumed header pages are
+      // replaced by the rebuilt ones, and audio pages are copied one at a time,
+      // their sequence numbers shifted only if the header page count changed.
       final delta = rebuilt.length - consumedPages;
-      final out = BytesBuilder(copy: false);
       var sawHeaderEnd = false;
-      for (final page in pages) {
-        final pageBytes = Uint8List.sublistView(
-          bytes,
-          page.offset,
-          page.offset + page.length,
-        );
-        if (page.serial != first.serial) {
-          out.add(pageBytes);
+      offset = 0;
+      while (offset < length) {
+        final page = _readPage(raf, offset, length);
+        if (page == null) {
+          // Trailing bytes that are not an Ogg page: copy them through so a
+          // rewrite never truncates the file.
+          _copyRest(raf, out, offset, length);
+          break;
+        }
+        offset += page.length;
+        if (page.serial != serial) {
+          out.writeFromSync(page.bytes);
           continue;
         }
         if (!sawHeaderEnd) {
           if (page.sequence == lastConsumedSequence) {
             sawHeaderEnd = true;
             for (final rebuiltPage in rebuilt) {
-              out.add(rebuiltPage);
+              out.writeFromSync(rebuiltPage);
+            }
+            if (delta == 0) {
+              // The rebuilt header occupies exactly the pages it replaced, so
+              // every page after it is byte-identical: copy the rest straight
+              // through instead of parsing pages that will not change.
+              _copyRest(raf, out, offset, length);
+              offset = length;
+              break;
             }
           }
           continue;
         }
-        if (delta == 0) {
-          out.add(pageBytes);
-          continue;
-        }
-        final patched = Uint8List.fromList(pageBytes);
-        _writeU32(patched, 18, page.sequence + delta);
-        _writeU32(patched, 22, _crc32(patched));
-        out.add(patched);
+        // The header grew or shrank: renumber this page and recompute its CRC.
+        // The page buffer belongs to the writer, so patch it in place rather
+        // than copying it a second time.
+        _writeU32(page.bytes, 18, page.sequence + delta);
+        _writeU32(page.bytes, 22, _crc32(page.bytes));
+        out.writeFromSync(page.bytes);
       }
       if (!sawHeaderEnd) {
         throw TagWriteException('Could not rebuild the Ogg header pages.');
       }
-      _writeWholeFile(file, out.toBytes());
+      out.closeSync();
+      complete = true;
+      temp.renameSync(file.path);
     } finally {
       raf.closeSync();
+      if (!complete) {
+        try {
+          out.closeSync();
+        } catch (_) {
+          // Already closed by the write path.
+        }
+        if (temp.existsSync()) temp.deleteSync();
+      }
+    }
+  }
+
+  /// Copies the bytes in `[start, end)` from [raf] to [out], in bounded chunks.
+  ///
+  /// Used for the untouched tail of a rewrite and for trailing bytes that are
+  /// not a whole Ogg page, so memory stays flat however big the file is.
+  static void _copyRest(
+    RandomAccessFile raf,
+    RandomAccessFile out,
+    int start,
+    int end,
+  ) {
+    const chunk = 1024 * 1024;
+    var position = start;
+    while (position < end) {
+      raf.setPositionSync(position);
+      final size = (end - position) < chunk ? end - position : chunk;
+      final bytes = raf.readSync(size);
+      _noteRead(bytes.length);
+      if (bytes.isEmpty) break;
+      out.writeFromSync(bytes);
+      position += bytes.length;
     }
   }
 
@@ -452,36 +512,56 @@ class VorbisTagWriter {
     return page;
   }
 
-  static List<_OggPage> _parsePages(Uint8List bytes) {
-    final pages = <_OggPage>[];
-    var offset = 0;
-    while (offset + 27 <= bytes.length) {
-      if (!(bytes[offset] == 0x4F &&
-          bytes[offset + 1] == 0x67 &&
-          bytes[offset + 2] == 0x67 &&
-          bytes[offset + 3] == 0x53)) {
-        break;
-      }
-      final segmentCount = bytes[offset + 26];
-      if (offset + 27 + segmentCount > bytes.length) break;
-      final lacing = bytes.sublist(offset + 27, offset + 27 + segmentCount);
-      final bodyLength = lacing.fold<int>(0, (sum, lace) => sum + lace);
-      final length = 27 + segmentCount + bodyLength;
-      if (offset + length > bytes.length) break;
-      final granule =
-          ByteData.sublistView(bytes, offset + 6, offset + 14).getUint64(0, Endian.little);
-      pages.add(_OggPage(
-        offset: offset,
-        length: length,
-        serial: _readU32(bytes, offset + 14),
-        sequence: _readU32(bytes, offset + 18),
-        granule: granule,
-        continued: (bytes[offset + 5] & 0x01) != 0,
-        lacing: lacing,
-      ));
-      offset += length;
+  /// Reads the single Ogg page that starts at [offset], or null when the bytes
+  /// there are not a complete page.
+  ///
+  /// An Ogg page is at most 27 + 255 + 255 * 255 = 65,307 bytes, which is what
+  /// lets the writer stream a multi-hundred-megabyte file.
+  static _OggPageData? _readPage(
+    RandomAccessFile raf,
+    int offset,
+    int length,
+  ) {
+    if (offset + 27 > length) return null;
+    raf.setPositionSync(offset);
+    final header = raf.readSync(27);
+    _noteRead(header.length);
+    if (header.length < 27) return null;
+    if (!(header[0] == 0x4F &&
+        header[1] == 0x67 &&
+        header[2] == 0x67 &&
+        header[3] == 0x53)) {
+      return null;
     }
-    return pages;
+    final segmentCount = header[26];
+    final lacing = segmentCount == 0 ? Uint8List(0) : raf.readSync(segmentCount);
+    _noteRead(lacing.length);
+    if (lacing.length < segmentCount) return null;
+    var bodyLength = 0;
+    for (final lace in lacing) {
+      bodyLength += lace;
+    }
+    final body = bodyLength == 0 ? Uint8List(0) : raf.readSync(bodyLength);
+    _noteRead(body.length);
+    if (body.length < bodyLength) return null;
+    final pageLength = 27 + segmentCount + bodyLength;
+    final bytes = Uint8List(pageLength)
+      ..setRange(0, 27, header)
+      ..setRange(27, 27 + segmentCount, lacing)
+      ..setRange(27 + segmentCount, pageLength, body);
+    return _OggPageData(
+      length: pageLength,
+      serial: _readU32(bytes, 14),
+      sequence: _readU32(bytes, 18),
+      granule: ByteData.sublistView(bytes, 6, 14).getUint64(0, Endian.little),
+      lacing: lacing,
+      body: body,
+      bytes: bytes,
+    );
+  }
+
+  static void _noteRead(int bytes) {
+    if (bytes > lastLargestRead) lastLargestRead = bytes;
   }
 
   // ------------------------------------------------------------------ io ---
@@ -490,17 +570,6 @@ class VorbisTagWriter {
     final temp = File('${file.path}.sayuri.tmp');
     if (temp.existsSync()) temp.deleteSync();
     return temp;
-  }
-
-  static void _writeWholeFile(File file, Uint8List bytes) {
-    final temp = _tempFor(file);
-    final out = temp.openSync(mode: FileMode.write);
-    try {
-      out.writeFromSync(bytes);
-    } finally {
-      out.closeSync();
-    }
-    temp.renameSync(file.path);
   }
 
   static void _copyFrom(
@@ -566,22 +635,28 @@ class VorbisTagWriter {
   }
 }
 
-class _OggPage {
-  const _OggPage({
-    required this.offset,
+class _OggPageData {
+  const _OggPageData({
     required this.length,
     required this.serial,
     required this.sequence,
     required this.granule,
-    required this.continued,
     required this.lacing,
+    required this.body,
+    required this.bytes,
   });
 
-  final int offset;
+  /// Length of the page in the file, header included.
   final int length;
   final int serial;
   final int sequence;
   final int granule;
-  final bool continued;
   final List<int> lacing;
+
+  /// The page payload, without the 27-byte header and segment table.
+  final Uint8List body;
+
+  /// The whole page, header and segment table included, for copying or CRC
+  /// patching without reading it again.
+  final Uint8List bytes;
 }

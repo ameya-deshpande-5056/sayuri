@@ -408,6 +408,7 @@ class PlayerController extends StateNotifier<PlayerState> {
       } else {
         await _engine.pause();
         state = state.copyWith(playing: false);
+        await _releaseEngine();
       }
     }
   }
@@ -426,8 +427,11 @@ class PlayerController extends StateNotifier<PlayerState> {
   }
 
   Future<void> clearQueue() async {
-    await _engine.stop();
+    await _engineInstance?.stop();
     state = PlayerState.empty.copyWith(source: state.source);
+    // Nothing is loaded now, so no decoder needs to stay alive. Leaving one
+    // running is what lets libmpv outlive the isolate on Android exit.
+    await _releaseEngine();
   }
 
   Future<void> setVolume(double volume) async {
@@ -493,8 +497,13 @@ class PlayerController extends StateNotifier<PlayerState> {
 
   Future<void> _applyVolume() async {
     final current = state.current;
+    final engine = _engineInstance;
+    // Nothing is loaded: do not boot a decoder just to set its volume. The
+    // next load applies the level, and an engine left alive with no song would
+    // also be one the exit path has to find.
+    if (engine == null) return;
     if (current == null) {
-      await _engine.setVolume(_userVolume);
+      await engine.setVolume(_userVolume);
       return;
     }
     final volume = ReplayGain.volumeFor(
@@ -503,7 +512,7 @@ class PlayerController extends StateNotifier<PlayerState> {
       preampDb: _settings.preampDb,
       volume: _userVolume,
     );
-    await _engine.setVolume(volume);
+    await engine.setVolume(volume);
   }
 
   void _syncFromEngine() {
@@ -763,12 +772,30 @@ class PlayerController extends StateNotifier<PlayerState> {
     });
   }
 
+  bool _disposed = false;
+
+  /// Closes the decoder and forgets it, so the next playback boots a fresh
+  /// one. Callers that empty the queue use this to keep "no current song"
+  /// meaning "no native player", which is what the exit path relies on.
+  Future<void> _releaseEngine() async {
+    final engine = _engineInstance;
+    _engineInstance = null;
+    await _engineSubscription?.cancel();
+    _engineSubscription = null;
+    await _errorSubscription?.cancel();
+    _errorSubscription = null;
+    if (engine != null) await engine.dispose();
+  }
+
+  /// Closes the decoders. Idempotent: the exit path and the provider's
+  /// `onDispose` can both call it.
   Future<void> disposeController() async {
+    if (_disposed) return;
+    _disposed = true;
     _ticker.cancel();
     await _incoming?.dispose();
-    await _engineSubscription?.cancel();
-    await _errorSubscription?.cancel();
-    await _engineInstance?.dispose();
+    _incoming = null;
+    await _releaseEngine();
   }
 }
 

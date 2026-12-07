@@ -152,14 +152,22 @@ product goals and acceptance criteria.
 Proven on this host:
 
 - `flutter analyze`: no issues.
-- `flutter test`: the full suite passes (204 tests), including the palette
+- `flutter test`: the full suite passes (246 tests), including the palette
   generator and theme editor, PLS import/export with sparse indices, the
-  startup-scan decision, changelog asset loading, local artwork persistence,
-  settings search, sharing, and the artist portrait/biography lookup with its
-  keyless iTunes and Wikipedia fallbacks.
-- `tool/validate_release_surface.py`: 280 checks pass (including the iOS
-  appiconset against `Contents.json` — every size, no alpha, no stale files —
-  and the five Android monochrome layers plus their adaptive-icon reference); actionlint 1.7.12,
+  startup-scan decision, the exit engine registry, the scanner's cover
+  extraction, changelog asset
+  loading, local artwork persistence,
+  settings search, the home shortcut categories editor and feed row, the
+  v1 → v2 database upgrade, sharing, and the artist portrait/biography lookup
+  with its keyless iTunes and Wikipedia fallbacks.
+- `tool/validate_release_surface.py`: 324 checks pass (the release workflow,
+  nfpm, Flatpak — including the manifest↔workflow runtime pin — Inno Setup,
+  packaging scripts, pubspec pins; the iOS appiconset against `Contents.json`
+  — every size, no alpha, no stale files — the five Android monochrome layers
+  plus their adaptive-icon reference, and the Windows SMTC artwork path and
+  thumbnail construction). Database migrations are not checked by this script
+  — `database_migration_test.dart` covers them under `flutter test`;
+  actionlint 1.7.12,
   shellcheck 0.10.0, `desktop-file-validate`, `appstreamcli validate`,
   `flatpak-builder --show-manifest` and `xmllint` are clean, and nfpm packages
   deb + rpm from the staged tree.

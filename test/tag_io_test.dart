@@ -160,4 +160,22 @@ void main() {
       expect(String.fromCharCodes(contents), 'fLaC');
     });
   });
+
+  test('reading off the UI isolate returns the same tags', () async {
+    final file = File('${temp.path}/worker.mp3');
+    await file.writeAsBytes(fakeMp3());
+    TagIO.write(
+      file,
+      const AudioTags(title: 'Worker', artist: 'Sayuri Ensemble', album: 'Quiet rooms'),
+      artwork: Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0, 9, 9, 9]),
+      artworkMime: 'image/jpeg',
+    );
+
+    final sync = TagIO.read(file);
+    final worker = await readTagsOffThread(file.path);
+    expect(worker.title, sync.title);
+    expect(worker.artist, sync.artist);
+    expect(worker.album, sync.album);
+    expect(worker.artwork, sync.artwork);
+  });
 }

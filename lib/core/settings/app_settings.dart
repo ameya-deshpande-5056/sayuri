@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/color_presets.dart';
+import 'shortcut_categories.dart';
 import 'sort_options.dart';
 
 enum PlaybackEngine { system, ffmpeg }
@@ -96,7 +97,7 @@ class AppSettings {
     this.metadataProviders = const ['itunes','deezer','musicbrainz','coverart'],
     this.lastfmApiKey = '',
     this.onlineLyricsEnabled = true,
-    this.homePinnedShortcuts = const ['search','shuffle','favorites','mostPlayed'],
+    this.shortcutCategories = defaultShortcutCategories,
     this.songsSort = SongsSort.title,
     this.albumSort = CollectionSort.name,
     this.artistSort = CollectionSort.name,
@@ -143,7 +144,8 @@ class AppSettings {
   final List<String> metadataProviders;
   final String lastfmApiKey;
   final bool onlineLyricsEnabled;
-  final List<String> homePinnedShortcuts;
+  /// Named home shortcut rows, drawn in this order (G14).
+  final List<ShortcutCategory> shortcutCategories;
 
   /// Persisted list orders (G8), so a restart keeps the choice.
   final SongsSort songsSort;
@@ -169,7 +171,7 @@ class AppSettings {
     DelimiterConfig? delimiters, List<String>? scanFolders, List<String>? excludedFolders,
     String? backupInterval, DateTime? lastBackupAt, bool? showScanProgress,
     List<String>? metadataProviders, String? lastfmApiKey, bool? onlineLyricsEnabled,
-    List<String>? homePinnedShortcuts,
+    List<ShortcutCategory>? shortcutCategories,
     SongsSort? songsSort, CollectionSort? albumSort, CollectionSort? artistSort,
     CollectionSort? genreSort, CollectionSort? folderSort, PlaylistSort? playlistSort,
   }) =>
@@ -207,7 +209,7 @@ class AppSettings {
         metadataProviders: metadataProviders ?? this.metadataProviders,
         lastfmApiKey: lastfmApiKey ?? this.lastfmApiKey,
         onlineLyricsEnabled: onlineLyricsEnabled ?? this.onlineLyricsEnabled,
-        homePinnedShortcuts: homePinnedShortcuts ?? this.homePinnedShortcuts,
+        shortcutCategories: shortcutCategories ?? this.shortcutCategories,
         songsSort: songsSort ?? this.songsSort,
         albumSort: albumSort ?? this.albumSort,
         artistSort: artistSort ?? this.artistSort,
@@ -235,7 +237,8 @@ class AppSettings {
     'excludedFolders': excludedFolders, 'backupInterval': backupInterval,
     'lastBackupAt': lastBackupAt?.toIso8601String(), 'showScanProgress': showScanProgress,
     'metadataProviders': metadataProviders, 'lastfmApiKey': lastfmApiKey,
-    'onlineLyricsEnabled': onlineLyricsEnabled, 'homePinnedShortcuts': homePinnedShortcuts,
+    'onlineLyricsEnabled': onlineLyricsEnabled,
+    'shortcutCategories': shortcutCategories.map((c) => c.toJson()).toList(),
     'songsSort': songsSort.name, 'albumSort': albumSort.name,
     'artistSort': artistSort.name, 'genreSort': genreSort.name,
     'folderSort': folderSort.name, 'playlistSort': playlistSort.name,
@@ -288,7 +291,8 @@ class AppSettings {
       metadataProviders: strs('metadataProviders').isEmpty ? d.metadataProviders : strs('metadataProviders'),
       lastfmApiKey: pick<String>('lastfmApiKey') ?? '',
       onlineLyricsEnabled: pick<bool>('onlineLyricsEnabled') ?? d.onlineLyricsEnabled,
-      homePinnedShortcuts: strs('homePinnedShortcuts').isEmpty ? d.homePinnedShortcuts : strs('homePinnedShortcuts'),
+      // Old flat lists upgrade into one category, so nothing pinned is lost.
+      shortcutCategories: readShortcutCategories(json),
       // A missing or unknown name falls back to the default, so old settings
       // blobs and renamed enums both load.
       songsSort: SongsSort.values.firstWhere(

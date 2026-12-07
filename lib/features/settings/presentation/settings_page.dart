@@ -38,6 +38,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     ('Now playing theme', 'Default, blur, glow, editorial and more', 'Appearance', _Section.appearance),
     ('Grid size', 'Columns for albums and artists', 'Appearance', _Section.appearance),
     ('Home rows', 'Choose and reorder the home feed', 'Appearance', _Section.appearance),
+    ('Shortcut categories', 'Group and order the home shortcuts', 'Appearance', _Section.appearance),
     ('Bottom navigation', 'Show or hide library tabs', 'Appearance', _Section.appearance),
     ('Playback engine', 'System player or FFmpeg hi-res', 'Playback', _Section.playback),
     ('Gapless playback', 'Prepare the next track early', 'Playback', _Section.playback),
@@ -288,6 +289,19 @@ class SettingsSectionPage extends ConsumerWidget {
             ),
             trailing: const Icon(Icons.edit_rounded),
             onTap: () => _editHomeRows(context, ref),
+          ),
+          ListTile(
+            title: const Text('Shortcut categories'),
+            subtitle: Text(
+              settings.shortcutCategories.isEmpty
+                  ? 'No rows'
+                  : settings.shortcutCategories
+                      .map((category) => category.name)
+                      .join(' · '),
+              maxLines: 2,
+            ),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => context.push('/shortcut-categories'),
           ),
           ListTile(
             title: const Text('Bottom navigation'),

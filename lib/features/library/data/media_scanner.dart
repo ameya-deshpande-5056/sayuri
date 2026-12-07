@@ -8,6 +8,7 @@ import '../../../core/database/sayuri_database.dart';
 import '../../player/data/audio_engine.dart';
 import '../../player/data/media_kit_engine.dart';
 import '../../tags/data/tag_io.dart';
+import 'artwork_cache.dart';
 
 /// Progress reported while a scan runs.
 class ScanProgress {
@@ -86,11 +87,33 @@ class MediaScanner {
     required this.database,
     DurationProbe? probe,
     this.probeDurations = true,
-  }) : _probe = probe;
+    Directory? artworkDirectory,
+    String? Function(Directory folder)? folderArtworkFinder,
+  })  : _probe = probe,
+        _artworkDirectory = artworkDirectory,
+        _folderArtworkFinder = folderArtworkFinder ?? findFolderArtwork;
 
   final SayuriDatabase database;
   final DurationProbe? _probe;
   final bool probeDurations;
+
+  /// Resolves a folder cover; injected by tests that need to count lookups.
+  final String? Function(Directory folder) _folderArtworkFinder;
+
+  /// Folder covers already resolved during this scan, keyed by folder path.
+  ///
+  /// Every song without embedded art asks for its parent folder's cover, and
+  /// without this each track re-listed the same directory synchronously on
+  /// the UI isolate: a 20-track album folder meant 20 listings.
+  final Map<String, String?> _folderCovers = {};
+
+  /// Where embedded covers are cached, or null to use the app support
+  /// directory.
+  ///
+  /// Injected by tests so the file `artworkPath` names can be checked without
+  /// a plugin; path_provider resolves the real directory on Windows as well
+  /// as the other targets.
+  final Directory? _artworkDirectory;
 
   bool _cancelRequested = false;
 
@@ -105,6 +128,9 @@ class MediaScanner {
     void Function(ScanProgress progress)? onProgress,
   }) async {
     _cancelRequested = false;
+    // A new scan sees the current disk, so a cover added since the last pass
+    // must be found again.
+    _folderCovers.clear();
     final files = <File>[];
     final errors = <String>[];
     final normalizedExcluded = excluded.map(_normalizeDir).toSet();
@@ -182,11 +208,22 @@ class MediaScanner {
         skipped++;
         errors.add('${p.basename(file.path)}: $error');
       }
+      // Hand the event loop back between files. Reading tags and probing a
+      // duration is synchronous work on the UI isolate, and a scan of a large
+      // library would otherwise hold the loop long enough to drop frames. A
+      // zero-length timer lets the engine render the progress just reported
+      // and lets a cancel request land.
+      await _yieldToEventLoop();
     }
 
     final removed = _cancelRequested
         ? 0
         : await _prune(roots, seenPaths, normalizedExcluded, excludedSongs);
+    if (!_cancelRequested) {
+      // Covers nothing references any more (a removed song, or one written by
+      // the old path-keyed cache) would otherwise sit in app data forever.
+      await _pruneArtwork();
+    }
     onProgress?.call(ScanProgress(scanned: files.length, total: files.length));
     return ScanResult(
       added: added,
@@ -196,6 +233,14 @@ class MediaScanner {
       errors: errors,
     );
   }
+
+  /// Yields to the event loop, not just the microtask queue.
+  ///
+  /// `scheduleMicrotask` (or an `async` call that never suspends) only drains
+  /// queued microtasks, so frames still would not run; a zero-length timer
+  /// resumes on a later event-loop turn, which is where frame work happens.
+  static Future<void> _yieldToEventLoop() =>
+      Future<void>.delayed(Duration.zero);
 
   static String _normalizeDir(String path) => p.normalize(path);
 
@@ -243,8 +288,38 @@ class MediaScanner {
     return stale.length;
   }
 
+  /// Deletes cached covers that no song in the database references.
+  ///
+  /// Runs after the scan has upserted every song under the scanned roots, so
+  /// the reference set is current. Songs outside those roots keep their rows,
+  /// so their covers stay referenced and are kept.
+  Future<void> _pruneArtwork() async {
+    final directory = await _artworkDirectoryForScan();
+    if (directory == null || !await directory.exists()) return;
+    final referenced = <String>{
+      for (final song in await database.songs())
+        if (song.artworkPath != null) p.normalize(song.artworkPath!),
+    };
+    try {
+      await for (final entity in directory.list(followLinks: false)) {
+        if (entity is! File) continue;
+        if (referenced.contains(p.normalize(entity.path))) continue;
+        try {
+          await entity.delete();
+        } catch (_) {
+          // A locked file can be retried on the next scan.
+        }
+      }
+    } catch (_) {
+      // An unreadable cache directory must not fail the scan.
+    }
+  }
+
   Future<void> _ingest(File file) async {
-    final tags = TagIO.read(file);
+    // Parsed on a worker isolate: the FLAC/Ogg readers can pull tens of
+    // megabytes into memory per file, which on the UI isolate is dropped
+    // frames for the whole scan.
+    final tags = await readTagsOffThread(file.path);
     final stat = await file.stat();
     final extension = p.extension(file.path).replaceFirst('.', '').toLowerCase();
     final duration = tags.duration ?? await _probeDuration(file, tags);
@@ -292,25 +367,57 @@ class MediaScanner {
     return _probe.probe(file.path);
   }
 
-  /// Caches embedded artwork next to the library, keyed by file content hash,
-  /// or falls back to a folder cover image (`cover.jpg`, `folder.png`, etc.).
+  /// Copies embedded artwork into the cache directory, keyed by the image
+  /// bytes, or falls back to a folder cover image (`cover.jpg`, `folder.png`,
+  /// etc.) in place.
+  ///
+  /// The copy is what `artworkPath` names, so the flyout, the widgets and
+  /// the lists all read one file that stays put after the source does not.
+  /// Because the name comes from the content, every track sharing a cover
+  /// shares one file instead of duplicating it.
   Future<String?> _writeArtwork(File file, AudioTags tags) async {
     final bytes = tags.artwork;
+    final mime = tags.artworkMime;
     if (bytes == null || bytes.isEmpty) {
-      return findFolderArtwork(file.parent);
+      return _folderCover(file.parent);
     }
-    final directory = await getApplicationSupportDirectory();
-    final artworkDir = Directory(p.join(directory.path, 'artwork'));
+    final artworkDir = await _artworkDirectoryForScan();
+    if (artworkDir == null) return _folderCover(file.parent);
     await artworkDir.create(recursive: true);
-    final key = '${file.path.hashCode.abs()}-${bytes.length}';
-    final extension = (tags.artworkMime ?? 'image/jpeg').contains('png')
-        ? 'png'
-        : 'jpg';
-    final out = File(p.join(artworkDir.path, '$key.$extension'));
+    final out = File(
+      p.join(artworkDir.path, artworkCacheFileName(bytes, mime: mime)),
+    );
     if (!await out.exists()) {
-      await out.writeAsBytes(bytes, flush: true);
+      // Oversized covers are shrunk first (on a background isolate); the name
+      // carries the cap, so a rescan that finds the file skips the decode
+      // entirely.
+      final fitted = await fitArtworkForCache(bytes, mime: mime);
+      await out.writeAsBytes(fitted, flush: true);
     }
     return out.path;
+  }
+
+  /// The folder cover for [directory], listed at most once per scan.
+  String? _folderCover(Directory directory) {
+    final key = p.normalize(directory.path);
+    if (_folderCovers.containsKey(key)) return _folderCovers[key];
+    return _folderCovers[key] = _folderArtworkFinder(directory);
+  }
+
+  /// The artwork cache this scan reads and writes, or null when the host has
+  /// no path_provider (plain unit tests), in which case folder covers are used
+  /// and pruning is skipped.
+  ///
+  /// Injected by tests; otherwise the app support directory, which is the same
+  /// place `artworkPath` pointed at before the cache became content-keyed.
+  Future<Directory?> _artworkDirectoryForScan() async {
+    if (_artworkDirectory != null) return _artworkDirectory;
+    try {
+      final support = await getApplicationSupportDirectory();
+      return Directory(p.join(support.path, 'artwork'));
+    } catch (_) {
+      return null;
+    }
   }
 
   static const _coverNames = {

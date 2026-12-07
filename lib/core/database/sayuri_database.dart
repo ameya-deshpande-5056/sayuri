@@ -30,13 +30,38 @@ class SayuriDatabase extends GeneratedDatabase {
   Iterable<TableInfo<Table, dynamic>> get allTables => const [];
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  /// The v1 → v2 step: per-song lookups (statistics, play counts, removing a
+  /// song from a playlist) filtered on `song_id`, which had no index and
+  /// scanned whole tables.
+  static const List<String> _migrationV2 = [
+    'CREATE INDEX IF NOT EXISTS idx_events_song ON play_events(song_id)',
+    'CREATE INDEX IF NOT EXISTS idx_playlist_songs_song '
+        'ON playlist_songs(song_id)',
+  ];
+
+  /// Schema upgrades by target version (G23). Each step runs once, when the
+  /// stored `user_version` is older than its key, so an installed library is
+  /// upgraded in place instead of being recreated.
+  static const Map<int, List<String>> _migrations = {2: _migrationV2};
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
         onCreate: (m) async {
           for (final statement in _schema) {
             await customStatement(statement);
+          }
+        },
+        onUpgrade: (m, from, to) async {
+          final versions = _migrations.keys
+              .where((version) => version > from && version <= to)
+              .toList()
+            ..sort();
+          for (final version in versions) {
+            for (final statement in _migrations[version]!) {
+              await customStatement(statement);
+            }
           }
         },
         beforeOpen: (details) async {
@@ -52,7 +77,10 @@ class SayuriDatabase extends GeneratedDatabase {
         },
       );
 
-  static const List<String> _schema = [
+  /// The schema the first release shipped, kept unchanged: the migration test
+  /// builds a v1 database from it, so an upgrade is tested against the file
+  /// real installs actually have.
+  static const List<String> schemaV1 = [
     '''
     CREATE TABLE songs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -149,6 +177,10 @@ class SayuriDatabase extends GeneratedDatabase {
     )
     ''',
   ];
+
+  /// What a fresh install creates: every later migration step is folded in, so
+  /// a new library and an upgraded one always end up identical.
+  static const List<String> _schema = [...schemaV1, ..._migrationV2];
 
   // ---------------------------------------------------------------- songs --
 

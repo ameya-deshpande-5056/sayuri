@@ -1,41 +1,45 @@
-#define _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
-
 #include "now_playing.h"
 
 #include <flutter/standard_method_codec.h>
+
+// The interop interface that binds System Media Transport Controls to a Win32
+// window ships with the Windows 10 SDK. It has to be included after
+// <windows.h> (which now_playing.h includes) and before the C++/WinRT
+// projection headers, so classic COM support is active for it.
+#include <systemmediatransportcontrolsinterop.h>
 
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Media.h>
 #include <winrt/Windows.Storage.h>
 #include <winrt/Windows.Storage.Streams.h>
 
+#include <atomic>
 #include <chrono>
-#include <fstream>
-#include <future>
-#include <iterator>
+#include <cstdint>
+#include <exception>
+#include <memory>
 #include <optional>
-#include <vector>
+#include <string>
 
 namespace {
 
-// ISystemMediaTransportControlsInterop binds a SystemMediaTransportControls
-// instance to a Win32 window. It is not part of the winrt projection headers,
-// so declare it here with its IID.
-struct __declspec(uuid("ddb0472d-c911-4a1f-86d9-dc3d71a95f5a"))
-    ISystemMediaTransportControlsInterop : public IInspectable {
-  virtual HRESULT STDMETHODCALLTYPE GetForWindow(
-      HWND appWindow,
-      REFIID riid,
-      void** controls) = 0;
-};
+using winrt::Windows::Media::MediaPlaybackStatus;
+using winrt::Windows::Media::PlaybackPositionChangeRequestedEventArgs;
+using winrt::Windows::Media::SystemMediaTransportControls;
+using winrt::Windows::Media::SystemMediaTransportControlsButton;
+using winrt::Windows::Media::SystemMediaTransportControlsButtonPressedEventArgs;
+using winrt::Windows::Media::SystemMediaTransportControlsTimelineProperties;
+using winrt::Windows::Storage::StorageFile;
+using winrt::Windows::Storage::Streams::RandomAccessStreamReference;
 
 winrt::hstring ToHString(const std::string& value) {
-  return winrt::hstring(value.begin(), value.end());
+  // to_hstring decodes UTF-8; copying byte per character mangled any title or
+  // artist outside ASCII.
+  return winrt::to_hstring(value);
 }
 
-std::optional<std::string> GetUtf8(
-    const flutter::EncodableMap& map,
-    const std::string& key) {
+std::optional<std::string> GetUtf8(const flutter::EncodableMap& map,
+                                  const std::string& key) {
   auto it = map.find(flutter::EncodableValue(key));
   if (it == map.end()) return std::nullopt;
   const auto* s = std::get_if<std::string>(&it->second);
@@ -47,9 +51,13 @@ std::optional<int> GetInt(const flutter::EncodableMap& map,
                           const std::string& key) {
   auto it = map.find(flutter::EncodableValue(key));
   if (it == map.end()) return std::nullopt;
-  if (const auto* i = std::get_if<int>(&it->second)) return *i;
-  if (const auto* d = std::get_if<double>(&it->second)) return static_cast<int>(*d);
-  if (const auto* i64 = std::get_if<int64_t>(&it->second)) return static_cast<int>(*i64);
+  if (const auto* i = std::get_if<int32_t>(&it->second)) return *i;
+  if (const auto* i = std::get_if<int64_t>(&it->second)) {
+    return static_cast<int>(*i);
+  }
+  if (const auto* d = std::get_if<double>(&it->second)) {
+    return static_cast<int>(*d);
+  }
   return std::nullopt;
 }
 
@@ -62,208 +70,248 @@ std::optional<bool> GetBool(const flutter::EncodableMap& map,
   return *b;
 }
 
-}  // namespace
-
-NowPlayingController::NowPlayingController(
-    HWND window,
-    flutter::BinaryMessenger* messenger)
-    : window_(window) {}
-
-NowPlayingController::~NowPlayingController() {
-  if (controls_ != nullptr) {
-    delete static_cast<winrt::Windows::Media::SystemMediaTransportControls*>(controls_);
-    controls_ = nullptr;
+/// Copies a track cover into the media flyout.
+///
+/// This is the documented C++/WinRT SMTC pattern: open the file with
+/// `StorageFile::GetFileFromPathAsync`, wrap it with
+/// `RandomAccessStreamReference::CreateFromFile`, then assign it to the
+/// controls' `Thumbnail`. C++/WinRT resumes the coroutine after the first
+/// suspension on a thread-pool thread, so neither the file open nor the image
+/// decode runs on the Flutter platform thread; the class is declared agile
+/// with MTA threading, so the `Thumbnail` assignment is valid on that thread.
+/// `alive` and `generation` are shared because the coroutine can outlive the
+/// window or be overtaken by a newer track: the cover is then dropped instead
+/// of touching a destroyed controller or re-showing the previous track's art.
+winrt::fire_and_forget LoadThumbnail(
+    std::shared_ptr<std::atomic<bool>> alive,
+    std::shared_ptr<std::atomic<uint64_t>> generation,
+    uint64_t expected,
+    SystemMediaTransportControls controls,
+    std::string path) {
+  try {
+    auto file = co_await
+        StorageFile::GetFileFromPathAsync(winrt::to_hstring(path));
+    if (!alive->load() || generation->load() != expected) {
+      co_return;
+    }
+    controls.Thumbnail(RandomAccessStreamReference::CreateFromFile(file));
+  } catch (const std::exception&) {
+    // The snapshot names this track's cover but the file cannot be read: clear
+    // the flyout rather than leaving the previous track's art, and never let
+    // the detached coroutine take playback down. A newer update owns the
+    // flyout by now, so it is only cleared while this path is still current.
+    try {
+      if (alive->load() && generation->load() == expected) {
+        controls.Thumbnail(nullptr);
+      }
+    } catch (const std::exception&) {
+      // Nothing left to do: the flyout just shows no cover.
+    }
   }
 }
+
+}  // namespace
+
+struct NowPlayingController::Impl {
+  SystemMediaTransportControls controls{nullptr};
+  bool has_controls = false;
+  // Declared after `controls` so it is destroyed first: a transport tap that
+  // arrives while the window tears down then finds no channel and is dropped.
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel;
+
+  // The cover currently shown, owned by the platform thread.
+  std::string thumbnail_path;
+  // Shared with LoadThumbnail, which resumes on a pool thread and may outlive
+  // this object; see the destructor.
+  std::shared_ptr<std::atomic<bool>> alive =
+      std::make_shared<std::atomic<bool>>(true);
+  std::shared_ptr<std::atomic<uint64_t>> thumbnail_generation =
+      std::make_shared<std::atomic<uint64_t>>(0);
+
+  ~Impl() {
+    // A late thumbnail resume must not touch a half-destroyed controller.
+    alive->store(false);
+  }
+
+  void HandleUpdate(const flutter::EncodableMap& arguments);
+  void SendCommand(const std::string& action, double argument = 0.0);
+  void UpdateThumbnail(const std::string& path);
+};
+
+NowPlayingController::NowPlayingController() : impl_(std::make_unique<Impl>()) {}
+
+NowPlayingController::~NowPlayingController() = default;
 
 std::unique_ptr<NowPlayingController> NowPlayingController::Create(
     HWND window,
     flutter::BinaryMessenger* messenger) {
-  auto controller = std::make_unique<NowPlayingController>(window, messenger);
-  if (!controller->Init(window)) {
+  std::unique_ptr<NowPlayingController> controller(new NowPlayingController());
+  if (!controller->Init(window, messenger)) {
     return nullptr;
   }
   return controller;
 }
 
-bool NowPlayingController::Init(HWND window) {
-  window_ = window;
+bool NowPlayingController::Init(HWND window,
+                                flutter::BinaryMessenger* messenger) {
+  // The media flyout is an optional surface: if the runtime does not expose it
+  // the app still has to start and play audio.
+  try {
+    auto interop = winrt::get_activation_factory<
+        SystemMediaTransportControls, ISystemMediaTransportControlsInterop>();
 
-  winrt::com_ptr<ISystemMediaTransportControlsInterop> interop;
-  {
-    void* factory = nullptr;
-    winrt::hstring className(L"Windows.Media.SystemMediaTransportControls");
-    HRESULT hr = RoGetActivationFactory(
-        className, __uuidof(ISystemMediaTransportControlsInterop), &factory);
-    if (FAILED(hr) || factory == nullptr) {
+    SystemMediaTransportControls controls{nullptr};
+    const HRESULT hr = interop->GetForWindow(
+        window, winrt::guid_of<SystemMediaTransportControls>(),
+        winrt::put_abi(controls));
+    if (FAILED(hr) || !controls) {
       return false;
     }
-    interop.attach(static_cast<ISystemMediaTransportControlsInterop*>(factory));
-  }
 
-  void* raw = nullptr;
-  HRESULT hr = interop->GetForWindow(
-      window,
-      winrt::guid_of<winrt::Windows::Media::SystemMediaTransportControls>(),
-      &raw);
-  if (FAILED(hr) || raw == nullptr) {
+    impl_->controls = controls;
+    impl_->has_controls = true;
+    auto& smtc = impl_->controls;
+
+    smtc.IsEnabled(true);
+    smtc.IsPlayEnabled(true);
+    smtc.IsPauseEnabled(true);
+    smtc.IsNextEnabled(true);
+    smtc.IsPreviousEnabled(true);
+
+    impl_->channel = std::make_unique<
+        flutter::MethodChannel<flutter::EncodableValue>>(
+        messenger, "com.sayuri/now-playing",
+        &flutter::StandardMethodCodec::GetInstance());
+
+    auto* impl = impl_.get();
+    smtc.ButtonPressed(
+        [impl](const SystemMediaTransportControls&,
+               const SystemMediaTransportControlsButtonPressedEventArgs& args) {
+          std::string action;
+          switch (args.Button()) {
+            case SystemMediaTransportControlsButton::Play:
+              action = "play";
+              break;
+            case SystemMediaTransportControlsButton::Pause:
+              action = "pause";
+              break;
+            case SystemMediaTransportControlsButton::Next:
+              action = "next";
+              break;
+            case SystemMediaTransportControlsButton::Previous:
+              action = "previous";
+              break;
+            case SystemMediaTransportControlsButton::Stop:
+              action = "pause";
+              break;
+            default:
+              return;
+          }
+          impl->SendCommand(action);
+        });
+
+    smtc.PlaybackPositionChangeRequested(
+        [impl](const SystemMediaTransportControls&,
+               const PlaybackPositionChangeRequestedEventArgs& args) {
+          // The request is a TimeSpan, which C++/WinRT projects as a
+          // std::chrono::duration; the player works in milliseconds.
+          const auto position =
+              std::chrono::duration_cast<std::chrono::milliseconds>(
+                  args.RequestedPlaybackPosition());
+          impl->SendCommand("seek", static_cast<double>(position.count()));
+        });
+
+    impl_->channel->SetMethodCallHandler(
+        [impl](const flutter::MethodCall<flutter::EncodableValue>& call,
+               std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                   result) {
+          if (call.method_name() == "update") {
+            const auto* arguments =
+                std::get_if<flutter::EncodableMap>(call.arguments());
+            if (arguments != nullptr) {
+              impl->HandleUpdate(*arguments);
+            }
+            result->Success();
+          } else {
+            result->NotImplemented();
+          }
+        });
+
+    return true;
+  } catch (const winrt::hresult_error&) {
     return false;
   }
-
-  auto* owned = new winrt::Windows::Media::SystemMediaTransportControls(
-      winrt::Windows::Media::SystemMediaTransportControls(
-          raw, winrt::take_ownership_from_abi));
-  controls_ = owned;
-  auto& smtc = *owned;
-
-  smtc.IsEnabled(true);
-  smtc.IsPlayEnabled(true);
-  smtc.IsPauseEnabled(true);
-  smtc.IsNextEnabled(true);
-  smtc.IsPreviousEnabled(true);
-  smtc.IsSeekEnabled(true);
-
-  smtc.ButtonPressed([this](
-      const winrt::Windows::Media::SystemMediaTransportControls&,
-      const winrt::Windows::Media::SystemMediaTransportControlsButtonPressedEventArgs& args) {
-    using Button = winrt::Windows::Media::SystemMediaTransportControlsButton;
-    std::string action;
-    switch (args.Button()) {
-      case Button::Play:
-        action = "play";
-        break;
-      case Button::Pause:
-        action = "pause";
-        break;
-      case Button::Next:
-        action = "next";
-        break;
-      case Button::Previous:
-        action = "previous";
-        break;
-      case Button::Stop:
-        action = "pause";
-        break;
-      default:
-        return;
-    }
-    SendCommand(action);
-  });
-
-  smtc.PlaybackPositionChangeRequested(
-      [this](
-          const winrt::Windows::Media::SystemMediaTransportControls&,
-          const winrt::Windows::Media::PlaybackPositionChangeRequestedEventArgs& args) {
-        // TimeSpan counts in 100-nanosecond ticks; convert to milliseconds.
-        long long ms = args.RequestedPlaybackPosition().count() / 10000LL;
-        SendCommand("seek", static_cast<double>(ms));
-      });
-
-  channel_ = std::make_unique<
-      flutter::MethodChannel<flutter::EncodableValue>>(
-      messenger,
-      "com.sayuri/now-playing",
-      &flutter::StandardMethodCodec::GetInstance());
-  channel_->SetMethodCallHandler(
-      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
-             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
-        if (call.method_name() == "update") {
-          const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
-          if (args != nullptr) {
-            HandleUpdate(*args);
-          }
-          result->Success();
-        } else {
-          result->NotImplemented();
-        }
-      });
-
-  return true;
 }
 
-void NowPlayingController::HandleUpdate(const flutter::EncodableMap& arguments) {
-  if (controls_ == nullptr) return;
-  auto& smtc = *static_cast<winrt::Windows::Media::SystemMediaTransportControls*>(controls_);
+void NowPlayingController::Impl::HandleUpdate(
+    const flutter::EncodableMap& arguments) {
+  if (!has_controls) return;
+  auto& smtc = controls;
 
-  std::string title = GetUtf8(arguments, "title").value_or("");
-  std::string artist = GetUtf8(arguments, "artist").value_or("");
-  std::string album = GetUtf8(arguments, "album").value_or("");
-  int durationMs = GetInt(arguments, "durationMs").value_or(0);
-  int positionMs = GetInt(arguments, "positionMs").value_or(0);
-  bool playing = GetBool(arguments, "playing").value_or(false);
-  std::string artworkPath = GetUtf8(arguments, "artworkPath").value_or("");
+  // The media flyout is cosmetic: a failed update must never break playback.
+  try {
+    const std::string title = GetUtf8(arguments, "title").value_or("");
+    const std::string artist = GetUtf8(arguments, "artist").value_or("");
+    const std::string album = GetUtf8(arguments, "album").value_or("");
+    const int duration_ms = GetInt(arguments, "durationMs").value_or(0);
+    const int position_ms = GetInt(arguments, "positionMs").value_or(0);
+    const bool playing = GetBool(arguments, "playing").value_or(false);
+    const std::string artwork =
+        GetUtf8(arguments, "artworkPath").value_or("");
 
-  if (title.empty()) {
-    smtc.DisplayUpdater().ClearAll();
-    smtc.DisplayUpdater().Update();
-    smtc.PlaybackStatus(winrt::Windows::Media::MediaPlaybackStatus::Closed);
+    auto updater = smtc.DisplayUpdater();
+    if (title.empty()) {
+      updater.ClearAll();
+      updater.Update();
+      smtc.PlaybackStatus(MediaPlaybackStatus::Closed);
+      UpdateThumbnail(std::string());
+      return;
+    }
+
+    updater.Type(winrt::Windows::Media::MediaPlaybackType::Music);
+    auto music = updater.MusicProperties();
+    music.Title(ToHString(title));
+    music.Artist(ToHString(artist));
+    music.AlbumTitle(ToHString(album));
+    updater.Update();
+
+    smtc.PlaybackStatus(playing ? MediaPlaybackStatus::Playing
+                                : MediaPlaybackStatus::Paused);
+
+    // The snapshot is pushed once a second, so only a changed cover is read
+    // and decoded again.
+    UpdateThumbnail(artwork);
+
+    SystemMediaTransportControlsTimelineProperties timeline;
+    timeline.StartTime(std::chrono::milliseconds(0));
+    timeline.EndTime(std::chrono::milliseconds(duration_ms));
+    timeline.Position(std::chrono::milliseconds(position_ms));
+    timeline.MinSeekTime(std::chrono::milliseconds(0));
+    timeline.MaxSeekTime(std::chrono::milliseconds(duration_ms));
+    smtc.UpdateTimelineProperties(timeline);
+  } catch (const winrt::hresult_error&) {
+    // Keep the previous entry rather than failing the player.
+  }
+}
+
+void NowPlayingController::Impl::UpdateThumbnail(const std::string& path) {
+  if (path == thumbnail_path) return;
+  thumbnail_path = path;
+  if (path.empty()) {
+    // Clearing the old cover keeps the flyout from showing the last track.
+    controls.Thumbnail(nullptr);
     return;
   }
-
-  auto updater = smtc.DisplayUpdater();
-  updater.Type(winrt::Windows::Media::MediaPlaybackType::Music);
-  auto music = updater.MusicProperties();
-  music.Title(ToHString(title));
-  music.Artist(ToHString(artist));
-  music.AlbumTitle(ToHString(album));
-
-  if (!artworkPath.empty()) {
-    // File I/O runs on a background thread; the SMTC property writes below
-    // stay on this (platform) thread so the agile COM object is never touched
-    // off-thread and there is no detached-thread race.
-    std::future<std::vector<uint8_t>> bytesFuture =
-        std::async(std::launch::async, [artworkPath]() {
-          std::vector<uint8_t> bytes;
-          std::ifstream in(artworkPath, std::ios::binary);
-          if (in) {
-            bytes.assign(
-                (std::istreambuf_iterator<char>(in)),
-                std::istreambuf_iterator<char>());
-          }
-          return bytes;
-        });
-    try {
-      auto bytes = bytesFuture.get();
-      if (!bytes.empty()) {
-        winrt::Windows::Storage::Streams::InMemoryRandomAccessStream stream;
-        winrt::Windows::Storage::Streams::DataWriter writer(stream);
-        writer.WriteBytes(winrt::array_view<const uint8_t>(bytes));
-        writer.StoreAsync().get();
-        writer.DetachStream();
-        stream.Seek(0);
-        auto reference =
-            winrt::Windows::Storage::Streams::RandomAccessStreamReference::CreateFromStream(stream);
-        updater.Thumbnail(reference);
-      }
-    } catch (...) {
-      // Artwork is cosmetic: a failed copy must never break playback.
-    }
-  }
-
-  updater.Update();
-
-  smtc.PlaybackStatus(
-      playing ? winrt::Windows::Media::MediaPlaybackStatus::Playing
-              : winrt::Windows::Media::MediaPlaybackStatus::Paused);
-
-  winrt::Windows::Media::SystemMediaTransportControlsTimelineProperties timeline;
-  timeline.StartTime(winrt::Windows::Foundation::TimeSpan(0));
-  timeline.EndTime(
-      winrt::Windows::Foundation::TimeSpan(std::chrono::milliseconds(durationMs)));
-  timeline.Position(
-      winrt::Windows::Foundation::TimeSpan(std::chrono::milliseconds(positionMs)));
-  timeline.MinSeekTime(winrt::Windows::Foundation::TimeSpan(0));
-  timeline.MaxSeekTime(
-      winrt::Windows::Foundation::TimeSpan(std::chrono::milliseconds(durationMs)));
-  smtc.UpdateTimelineProperties(timeline);
+  const uint64_t generation = ++*thumbnail_generation;
+  LoadThumbnail(alive, thumbnail_generation, generation, controls, path);
 }
 
-void NowPlayingController::SendCommand(const std::string& action, double argument) {
-  if (channel_ == nullptr) return;
+void NowPlayingController::Impl::SendCommand(const std::string& action,
+                                             double argument) {
+  if (!channel) return;
   flutter::EncodableMap args;
   args[flutter::EncodableValue("action")] = flutter::EncodableValue(action);
   args[flutter::EncodableValue("argument")] = flutter::EncodableValue(argument);
-  channel_->InvokeMethod(
-      "command",
-      std::make_unique<flutter::EncodableValue>(args));
+  channel->InvokeMethod("command",
+                        std::make_unique<flutter::EncodableValue>(args));
 }

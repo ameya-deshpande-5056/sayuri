@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/settings/settings_controller.dart';
@@ -49,24 +50,29 @@ final startupScanProvider = Provider<void>((ref) {
   final database = ref.read(databaseProvider);
   final controller = ref.read(scanControllerProvider.notifier);
 
-  // Defer past the first frame: launch stays instant even when the library is
-  // large, and the scan's progress is visible if the user opens the library.
-  Future<void>(() async {
-    try {
-      final count = await database.songCount();
-      final lastScan =
-          DateTime.tryParse(preferences.getString(lastScanPreferenceKey) ?? '');
-      if (!shouldStartupScan(
-        songCount: count,
-        lastScanAt: lastScan,
-        now: DateTime.now(),
-      )) {
-        return;
+  // Wait for the first frame before touching the disk. A microtask would run
+  // in the same event-loop turn as the initial build, so the scan's database
+  // queries and tag reads would compete with the first frames; the post-frame
+  // callback starts only once the opening screen has been drawn.
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    Future<void>(() async {
+      try {
+        final count = await database.songCount();
+        final lastScan = DateTime.tryParse(
+          preferences.getString(lastScanPreferenceKey) ?? '',
+        );
+        if (!shouldStartupScan(
+          songCount: count,
+          lastScanAt: lastScan,
+          now: DateTime.now(),
+        )) {
+          return;
+        }
+        await controller.scanAll();
+      } catch (_) {
+        // A failed startup scan must never block the app; the user can rescan
+        // from Settings once storage is reachable.
       }
-      await controller.scanAll();
-    } catch (_) {
-      // A failed startup scan must never block the app; the user can rescan
-      // from Settings once storage is reachable.
-    }
+    });
   });
 });

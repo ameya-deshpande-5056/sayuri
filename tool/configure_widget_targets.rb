@@ -38,25 +38,9 @@ end
 APP_GROUP = 'group.com.sayuri.sayuri'
 APP_ID = 'com.sayuri.sayuri'
 
-def build_number(project_dir)
-  xcconfig_path = if platform == 'ios'
-                    File.join(project_dir, 'Flutter', 'Generated.xcconfig')
-                  else
-                    File.join(project_dir, 'Flutter', 'ephemeral', 'Flutter-Generated.xcconfig')
-                  end
-  name = '1.0'
-  number = '1'
-  if File.exist?(xcconfig_path)
-    File.foreach(xcconfig_path) do |line|
-      if line =~ /FLUTTER_BUILD_NAME=(.+)/
-        name = Regexp.last_match(1).strip
-      elsif line =~ /FLUTTER_BUILD_NUMBER=(.+)/
-        number = Regexp.last_match(1).strip
-      end
-    end
-  end
-  [name, number]
-end
+# The paths below are relative to the Xcode project's source root, which is the
+# platform directory inside the repository: `ios/` or `macos/`.
+PLATFORM_DIR = platform
 
 if platform == 'ios'
   project_path = 'ios/Runner.xcodeproj'
@@ -86,14 +70,78 @@ else
   runner_entitlements = 'Runner/Release.entitlements'
 end
 
+def build_number(platform, platform_dir)
+  xcconfig_path = if platform == 'ios'
+                    File.join(platform_dir, 'Flutter', 'Generated.xcconfig')
+                  else
+                    File.join(platform_dir, 'Flutter', 'ephemeral',
+                               'Flutter-Generated.xcconfig')
+                  end
+  name = '1.0'
+  number = '1'
+  if File.exist?(xcconfig_path)
+    File.foreach(xcconfig_path) do |line|
+      if line =~ /FLUTTER_BUILD_NAME=(.+)/
+        name = Regexp.last_match(1).strip
+      elsif line =~ /FLUTTER_BUILD_NUMBER=(.+)/
+        number = Regexp.last_match(1).strip
+      end
+    end
+  end
+  [name, number]
+end
+
+# Returns the group for a directory relative to the Xcode project's source root.
+# The group's `path` is what makes its children resolve into that directory;
+# without it a child would resolve against the parent group's directory.
+def project_group(project, relative_dir)
+  return project.main_group if relative_dir.empty? || relative_dir == '.'
+
+  group = project.main_group.children.find do |child|
+    child.is_a?(Xcodeproj::Project::Object::PBXGroup) &&
+      (child.path == relative_dir || child.name == relative_dir)
+  end
+  group ||= project.main_group.new_group(File.basename(relative_dir))
+  group.path = relative_dir
+  group.name = File.basename(relative_dir)
+  group
+end
+
+# Finds a file reference by its project-relative path, creating it when needed.
+# The stock project keeps file references relative to their group (`AppDelegate
+# .swift`, not `Runner/AppDelegate.swift`), so the basename is matched too.
+def file_reference(project, relative)
+  basename = File.basename(relative)
+
+  existing = nil
+  stack = [project.main_group]
+  until stack.empty?
+    group = stack.pop
+    group.children.each do |child|
+      if child.is_a?(Xcodeproj::Project::Object::PBXFileReference) &&
+         [relative, basename].include?(child.path)
+        existing = child
+      elsif child.is_a?(Xcodeproj::Project::Object::PBXGroup)
+        stack.push(child)
+      end
+    end
+  end
+  return existing if existing
+
+  project_group(project, File.dirname(relative)).new_file(basename)
+end
+
 # Resolve paths relative to the repository root (script is run from there).
 repo_root = File.expand_path('..', __dir__)
 Dir.chdir(repo_root) unless Dir.pwd == repo_root
 
 required_files = [shared_rel, bridge_rel] + widget_rels + [info_plist, entitlements]
-missing = required_files.reject { |p| File.exist?(p) }
+missing = required_files.reject do |relative|
+  File.exist?(File.join(PLATFORM_DIR, relative))
+end
 unless missing.empty?
-  abort "error: missing required files:\n  #{missing.join("\n  ")}"
+  abort "error: missing required files:\n  " +
+        missing.map { |relative| File.join(PLATFORM_DIR, relative) }.join("\n  ")
 end
 unless File.exist?(project_path)
   abort "error: Xcode project not found: #{project_path}"
@@ -114,7 +162,7 @@ if options[:dry_run]
   runner = project.targets.find { |t| t.name == 'Runner' }
   abort 'error: Runner target not found' unless runner
   existing = project.targets.find { |t| t.name == 'SayuriWidget' }
-  puts "dry-run: Runner target found"
+  puts 'dry-run: Runner target found'
   puts "dry-run: SayuriWidget target already present? #{!existing.nil?}"
   puts 'dry-run: OK'
   exit 0
@@ -127,23 +175,10 @@ abort 'error: Runner target not found' unless runner
 # Add the bridge + shared snapshot to the Runner target if not already there.
 runner_sources = runner.source_build_phase
 [shared_rel, bridge_rel].each do |relative|
-  basename = File.basename(relative)
-  next if runner_sources.files.any? { |f| f.file_ref&.path == basename }
+  reference = file_reference(project, relative)
+  next if runner_sources.files.any? { |build| build.file_ref == reference }
 
-  # Find or create the file reference.
-  file_ref = nil
-  find_file = lambda do |group|
-    group.children.each do |child|
-      if child.is_a?(Xcodeproj::Project::Object::PBXFileReference) && child.path == relative
-        file_ref = child
-      elsif child.is_a?(Xcodeproj::Project::Object::PBXGroup)
-        find_file.call(child)
-      end
-    end
-  end
-  find_file.call(project.main_group)
-  file_ref ||= project.main_group.new_file(relative)
-  runner_sources.add_file_reference(file_ref)
+  runner_sources.add_file_reference(reference)
 end
 
 # Idempotency: nothing to do if the extension target already exists.
@@ -160,9 +195,13 @@ extension_target = project.new_target(
   deployment
 )
 
-version_name, version_number = build_number(platform == 'ios' ? 'ios' : 'macos')
+version_name, version_number = build_number(platform, PLATFORM_DIR)
 extension_target.build_configurations.each do |config|
+  config.build_settings['PRODUCT_NAME'] = 'SayuriWidget'
   config.build_settings['PRODUCT_BUNDLE_IDENTIFIER'] = "#{APP_ID}.SayuriWidget"
+  # An app extension must declare its package type, or the embedded binary
+  # fails App Store validation.
+  config.build_settings['PRODUCT_BUNDLE_PACKAGE_TYPE'] = 'XPC!'
   config.build_settings['INFOPLIST_FILE'] = info_plist
   config.build_settings['CODE_SIGN_ENTITLEMENTS'] = entitlements
   config.build_settings['SWIFT_VERSION'] = '5.0'
@@ -185,22 +224,10 @@ end
 # Add widget sources + shared snapshot to the extension target.
 ext_sources = extension_target.source_build_phase
 (widget_rels + [shared_rel]).each do |relative|
-  basename = File.basename(relative)
-  next if ext_sources.files.any? { |f| f.file_ref&.path == basename }
+  reference = file_reference(project, relative)
+  next if ext_sources.files.any? { |build| build.file_ref == reference }
 
-  file_ref = nil
-  find_file = lambda do |group|
-    group.children.each do |child|
-      if child.is_a?(Xcodeproj::Project::Object::PBXFileReference) && child.path == relative
-        file_ref = child
-      elsif child.is_a?(Xcodeproj::Project::Object::PBXGroup)
-        find_file.call(child)
-      end
-    end
-  end
-  find_file.call(project.main_group)
-  file_ref ||= project.main_group.new_file(relative)
-  ext_sources.add_file_reference(file_ref)
+  ext_sources.add_file_reference(reference)
 end
 
 # Embed the extension into the Runner app.
@@ -211,7 +238,10 @@ build_file.settings = { 'ATTRIBUTES' => ['RemoveHeadersOnCopy'] }
 runner.add_dependency(extension_target)
 
 # Make sure the Runner target declares the App Group entitlement.
-unless runner.build_configurations.any? { |c| c.build_settings['CODE_SIGN_ENTITLEMENTS'] }
+runner_has_entitlements = runner.build_configurations.any? do |config|
+  config.build_settings['CODE_SIGN_ENTITLEMENTS']
+end
+unless runner_has_entitlements
   runner.build_configurations.each do |config|
     config.build_settings['CODE_SIGN_ENTITLEMENTS'] = runner_entitlements
   end

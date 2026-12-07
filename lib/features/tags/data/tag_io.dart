@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import '../../lyrics/data/lrc.dart';
@@ -110,15 +111,40 @@ class TagWriteException implements Exception {
   String toString() => message;
 }
 
+/// Reads the tags of [path] on a background isolate.
+///
+/// [TagIO.read] parses synchronously, and the FLAC and Ogg readers pull up to
+/// 64 MB of the file into memory to reach the picture block and the last page,
+/// so a library scan that reads every song on the UI isolate stalls frames.
+/// The scan uses this; a single file opened from a screen can keep calling
+/// [TagIO.read] directly. A failure (unreadable file, unsupported container)
+/// propagates to the caller just as the synchronous read would.
+Future<AudioTags> readTagsOffThread(String path) =>
+    Isolate.run(() => TagIO.read(File(path)));
+
 /// Reads and writes embedded tags without a native dependency.
 class TagIO {
   const TagIO._();
 
   static const int _id3v1Size = 128;
 
+  /// How much of an Ogg file's tail is read to find the last page.
+  ///
+  /// An Ogg page is at most 27 + 255 + 255 * 255 = 65,307 bytes, so the start
+  /// of the file's last page is always inside this window.
+  static const int _oggTailBytes = 128 * 1024;
+
+  /// Bytes this reader pulled from disk for the most recent [read].
+  ///
+  /// A diagnostic for tests and profiling: a tag read must stay proportional to
+  /// the metadata blocks, not to the audio, so a scan never loads whole files.
+  /// It is per isolate, so a scan reading on a worker records it there.
+  static int lastBytesRead = 0;
+
   // ---------------------------------------------------------------- read --
 
   static AudioTags read(File file) {
+    lastBytesRead = 0;
     final raf = file.openSync();
     try {
       final length = raf.lengthSync();
@@ -185,131 +211,146 @@ class TagIO {
 
   static AudioTags _readId3v2(RandomAccessFile raf, int length) {
     raf.setPositionSync(0);
-    final header = raf.readSync(10);
+    final header = _readCounted(raf, 10);
+    if (header.length < 10) return const AudioTags(container: 'ID3');
     final major = header[3];
     final flags = header[5];
-    final tagSize = _syncsafe(header, 6);
-    final total = tagSize + 10 + ((flags & 0x10) != 0 ? 10 : 0);
-    final available = total.clamp(0, length);
-    raf.setPositionSync(0);
-    final bytes = raf.readSync(available);
-    return _parseId3v2(bytes, major);
+    final tagEnd = (10 + _syncsafe(header, 6)).clamp(0, length);
+    var offset = 10;
+    if ((flags & 0x40) != 0) {
+      // Extended header: its size field starts the tag body.
+      raf.setPositionSync(offset);
+      final ext = _readCounted(raf, 4);
+      if (ext.length < 4) return const AudioTags(container: 'ID3');
+      offset += major >= 4 ? _syncsafe(ext, 0) : _uint32(ext, 0) + 4;
+    }
+    final frames = _Id3Frames();
+    while (offset + 10 <= tagEnd) {
+      raf.setPositionSync(offset);
+      final frameHeader = _readCounted(raf, 10);
+      if (frameHeader.length < 10) break;
+      final id = String.fromCharCodes(frameHeader.sublist(0, 4));
+      if (!_id3FrameId.hasMatch(id)) break; // padding
+      final size =
+          major >= 4 ? _syncsafe(frameHeader, 4) : _uint32(frameHeader, 4);
+      if (size <= 0 || offset + 10 + size > tagEnd) break;
+      // Only the frames the reader understands are read. PRIV, GEOB, embedded
+      // documents and other payloads are skipped by seeking, so a tag with
+      // megabytes of them never has to sit in memory to find a title.
+      if (_usedId3Frames.contains(id)) {
+        frames.add(id, _readCounted(raf, size));
+      }
+      offset += 10 + size;
+    }
+    return frames.toTags(major);
   }
 
   static final RegExp _bracketGenre = RegExp(r'\((\d{1,3})\)');
 
+  static final RegExp _id3FrameId = RegExp(r'^[A-Z0-9]{4}$');
+
+  /// The ID3 frames the reader understands; everything else is skipped unread.
+  static const Set<String> _usedId3Frames = {
+    'TIT2',
+    'TPE1',
+    'TPE2',
+    'TALB',
+    'TCON',
+    'TDRC',
+    'TYER',
+    'TRCK',
+    'TPOS',
+    'USLT',
+    'SYLT',
+    'TXXX',
+    'APIC',
+  };
+
+  /// Parses an ID3v2 tag that is already in memory, as the RIFF reader has it.
   static AudioTags _parseId3v2(Uint8List bytes, int major) {
-    var offset = 10;
     if (bytes.length < 10) return const AudioTags(container: 'ID3');
+    var offset = 10;
     final flags = bytes[5];
     if ((flags & 0x40) != 0) {
       // Extended header: skip its size field.
-      final extSize = major >= 4 ? _syncsafe(bytes, offset) : _uint32(bytes, offset) + 4;
+      final extSize =
+          major >= 4 ? _syncsafe(bytes, offset) : _uint32(bytes, offset) + 4;
       offset += extSize;
     }
-    String? title, artist, albumArtist, album, genre, yearText, trackText, discText;
-    String? usltLyrics, syltLyrics;
-    double? rgTrack, rgAlbum;
-    Uint8List? artwork;
-    String? artworkMime;
+    final frames = _Id3Frames();
     final end = bytes.length;
     while (offset + 10 <= end) {
       final id = String.fromCharCodes(bytes.sublist(offset, offset + 4));
-      if (!RegExp(r'^[A-Z0-9]{4}$').hasMatch(id)) break;
-      final size = major >= 4 ? _syncsafe(bytes, offset + 4) : _uint32(bytes, offset + 4);
+      if (!_id3FrameId.hasMatch(id)) break;
+      final size =
+          major >= 4 ? _syncsafe(bytes, offset + 4) : _uint32(bytes, offset + 4);
       if (size <= 0 || offset + 10 + size > end) break;
-      final frame = bytes.sublist(offset + 10, offset + 10 + size);
-      switch (id) {
-        case 'TIT2':
-          title = _decodeTextFrame(frame);
-        case 'TPE1':
-          artist = _decodeTextFrame(frame);
-        case 'TPE2':
-          albumArtist = _decodeTextFrame(frame);
-        case 'TALB':
-          album = _decodeTextFrame(frame);
-        case 'TCON':
-          genre = _cleanGenre(_decodeTextFrame(frame));
-        case 'TDRC':
-        case 'TYER':
-          yearText = _decodeTextFrame(frame);
-        case 'TRCK':
-          trackText = _decodeTextFrame(frame);
-        case 'TPOS':
-          discText = _decodeTextFrame(frame);
-        case 'USLT':
-          usltLyrics ??= _decodeUsltFrame(frame);
-        case 'SYLT':
-          syltLyrics ??= _decodeSyltFrame(frame);
-        case 'TXXX':
-          final txxx = _decodeUserTextFrame(frame);
-          if (txxx != null) {
-            final key = txxx.$1.toUpperCase().replaceAll('_', '');
-            final value = _gainFromText(txxx.$2);
-            if (key == 'REPLAYGAINTRACKGAIN') rgTrack = value;
-            if (key == 'REPLAYGAINALBUMGAIN') rgAlbum = value;
-          }
-        case 'APIC':
-          final parsed = _decodeApicFrame(frame);
-          if (parsed != null && artwork == null) {
-            artwork = parsed.$2;
-            artworkMime = parsed.$1;
-          }
-        default:
-          break;
+      if (_usedId3Frames.contains(id)) {
+        frames.add(
+          id,
+          Uint8List.sublistView(bytes, offset + 10, offset + 10 + size),
+        );
       }
       offset += 10 + size;
     }
-    return AudioTags(
-      title: _nullIfEmpty(title),
-      artist: _nullIfEmpty(artist),
-      albumArtist: _nullIfEmpty(albumArtist),
-      album: _nullIfEmpty(album),
-      genre: _nullIfEmpty(genre),
-      year: _yearFrom(yearText),
-      trackNumber: _trackFrom(trackText),
-      discNumber: _trackFrom(discText),
-      replayGainTrack: rgTrack,
-      replayGainAlbum: rgAlbum,
-      artwork: artwork,
-      artworkMime: artworkMime,
-      lyrics: _nullIfEmpty(syltLyrics ?? usltLyrics),
-      container: 'ID3v2.$major',
-    );
+    return frames.toTags(major);
   }
 
   static AudioTags? _readRiffId3(RandomAccessFile raf, int length) {
-    raf.setPositionSync(0);
-    final bytes = raf.readSync(length.clamp(0, 8 * 1024 * 1024));
-    final marker = _indexOfAscii(bytes, 'ID3');
-    if (marker < 0) return null;
-    final sub = Uint8List.sublistView(bytes, marker);
-    return _parseId3v2(sub, sub.length > 3 ? sub[3] : 3);
+    // Walk the RIFF chunk headers instead of scanning a fixed prefix of the
+    // file: a WAV is nearly all audio, and the ID3 chunk usually follows it, so
+    // the old 8 MB prefix read was both wasteful and blind past 8 MB.
+    var offset = 12; // past `RIFF`, its size and `WAVE`
+    while (offset + 8 <= length) {
+      raf.setPositionSync(offset);
+      final header = _readCounted(raf, 8);
+      if (header.length < 8) break;
+      final id = String.fromCharCodes(header.sublist(0, 4));
+      final size = _uint32LE(header, 4);
+      final start = offset + 8;
+      if (id == 'ID3 ' || id == 'id3 ') {
+        final chunk = _readCounted(raf, size.clamp(0, length - start));
+        return _parseId3v2(chunk, chunk.length > 3 ? chunk[3] : 3);
+      }
+      if (size <= 0) break;
+      // RIFF chunks are word-aligned.
+      offset = start + size + (size.isOdd ? 1 : 0);
+    }
+    return null;
   }
 
   static AudioTags _readFlac(RandomAccessFile raf, int length) {
-    raf.setPositionSync(0);
-    final bytes = raf.readSync(length.clamp(0, 64 * 1024 * 1024));
+    // The caller has already checked the `fLaC` magic, so the metadata blocks
+    // start at offset 4 and the audio frames follow the last metadata block.
     var offset = 4;
     var streamInfo = const _StreamInfo();
     Map<String, String> comments = const {};
     Uint8List? artwork;
     String? mime;
-    while (offset + 4 <= bytes.length) {
-      final header = bytes[offset];
-      final last = (header & 0x80) != 0;
-      final type = header & 0x7F;
-      final size = (bytes[offset + 1] << 16) | (bytes[offset + 2] << 8) | bytes[offset + 3];
+    while (offset + 4 <= length) {
+      raf.setPositionSync(offset);
+      final header = _readCounted(raf, 4);
+      if (header.length < 4) break;
+      final last = (header[0] & 0x80) != 0;
+      final type = header[0] & 0x7F;
+      final size = (header[1] << 16) | (header[2] << 8) | header[3];
       final start = offset + 4;
-      if (start + size > bytes.length) break;
-      final block = Uint8List.sublistView(bytes, start, start + size);
-      if (type == 0) streamInfo = _parseStreamInfo(block);
-      if (type == 4) comments = _parseVorbisComments(block);
-      if (type == 6) {
-        final picture = _parseFlacPicture(block);
-        if (picture != null) {
-          artwork = picture.$2;
-          mime = picture.$1;
+      if (start + size > length) break;
+      // Only the blocks the tags come out of are read. PADDING, SEEKTABLE and
+      // APPLICATION blocks can be megabytes and are skipped by seeking, and
+      // the audio frames are never read for a tag read.
+      if (type == 0 || type == 4 || type == 6) {
+        final block = _readCounted(raf, size);
+        if (type == 0) {
+          streamInfo = _parseStreamInfo(block);
+        } else if (type == 4) {
+          comments = _parseVorbisComments(block);
+        } else {
+          final picture = _parseFlacPicture(block);
+          if (picture != null) {
+            artwork = picture.$2;
+            mime = picture.$1;
+          }
         }
       }
       if (last) break;
@@ -352,42 +393,99 @@ class TagIO {
     );
   }
 
-  static AudioTags _readOgg(RandomAccessFile raf, int length) {
-    raf.setPositionSync(0);
-    final bytes = raf.readSync(length.clamp(0, 32 * 1024 * 1024));
-    Map<String, String> comments = const {};
-    int? sampleRate;
-    Duration? duration;
-
-    // Find the comment packet: `\x03vorbis` (Vorbis) or `OpusTags` (Opus).
-    final vorbisAt = _indexOfAscii(bytes, '\x03vorbis');
-    final opusAt = _indexOfAscii(bytes, 'OpusTags');
-    if (opusAt >= 0 && (vorbisAt < 0 || opusAt < vorbisAt)) {
-      comments = _parseOpusTags(bytes, opusAt + 8);
-    } else if (vorbisAt >= 0) {
-      comments = _parseVorbisComments(Uint8List.sublistView(bytes, vorbisAt + 7));
-    }
-
-    // Identification header holds the sample rate (Vorbis) or input rate (Opus).
-    final identAt = _indexOfAscii(bytes, '\x01vorbis');
-    if (identAt >= 0 && identAt + 16 < bytes.length) {
-      sampleRate = _uint32LE(bytes, identAt + 12);
-    }
-
-    // Duration from the last page's granule position and sample rate.
-    final lastPage = _lastIndexOfAscii(bytes, 'OggS');
-    if (lastPage >= 0 && lastPage + 14 < bytes.length) {
-      final granule = _int64LE(bytes, lastPage + 6);
-      var rate = sampleRate;
-      if (rate == null) {
-        final head = bytes.sublist(0, 64.min(bytes.length));
-        final headIndex = _indexOfAscii(head, 'OpusHead');
-        if (headIndex >= 0 && headIndex + 12 < head.length) {
-          rate = _uint32LE(head, headIndex + 12);
+  /// The header packets at the start of an Ogg stream, read page by page.
+  ///
+  /// The identification packet holds the sample rate and the next one the
+  /// comments; everything after them is audio, so the read stops there instead
+  /// of pulling the whole file into memory.
+  static List<Uint8List> _readOggHeaderPackets(
+    RandomAccessFile raf,
+    int length,
+  ) {
+    const maxPackets = 2;
+    // A comment packet carries the embedded cover, so several megabytes is
+    // legitimate; the whole-file read this replaced allowed 32 MB, and stopping
+    // mid-packet would parse a truncated comment body and silently lose the
+    // title and artist. The cap is only a guard against a corrupt stream that
+    // never terminates a packet.
+    const maxBytes = 64 * 1024 * 1024;
+    final packets = <Uint8List>[];
+    var pending = BytesBuilder(copy: false);
+    var offset = 0;
+    var readBytes = 0;
+    while (offset + 27 <= length &&
+        packets.length < maxPackets &&
+        readBytes < maxBytes) {
+      raf.setPositionSync(offset);
+      final header = _readCounted(raf, 27);
+      if (header.length < 27) break;
+      if (!_startsWithAscii(header, 'OggS')) break;
+      final segmentCount = header[26];
+      final lacing = _readCounted(raf, segmentCount);
+      if (lacing.length < segmentCount) break;
+      var bodyLength = 0;
+      for (final lace in lacing) {
+        bodyLength += lace;
+      }
+      final body = _readCounted(raf, bodyLength);
+      if (body.length < bodyLength) break;
+      readBytes += 27 + segmentCount + bodyLength;
+      var cursor = 0;
+      for (final lace in lacing) {
+        if (lace > 0) {
+          pending.add(Uint8List.sublistView(body, cursor, cursor + lace));
+        }
+        cursor += lace;
+        if (lace < 255) {
+          packets.add(pending.takeBytes());
+          pending = BytesBuilder(copy: false);
+          if (packets.length >= maxPackets) break;
         }
       }
-      if (rate != null && rate > 0 && granule > 0) {
-        duration = Duration(milliseconds: (granule / rate * 1000).round());
+      offset += 27 + segmentCount + bodyLength;
+    }
+    if (pending.length > 0 && packets.length < maxPackets) {
+      packets.add(pending.takeBytes());
+    }
+    return packets;
+  }
+
+  static AudioTags _readOgg(RandomAccessFile raf, int length) {
+    Map<String, String> comments = const {};
+    int? sampleRate;
+    var isOpus = false;
+
+    // Only the header packets are read: the identification packet holds the
+    // rate, the next one the comments, and every packet after them is audio.
+    for (final packet in _readOggHeaderPackets(raf, length)) {
+      if (_startsWithAscii(packet, '\x01vorbis')) {
+        if (packet.length >= 16) sampleRate = _uint32LE(packet, 12);
+      } else if (_startsWithAscii(packet, 'OpusHead')) {
+        isOpus = true;
+        if (packet.length >= 16) sampleRate = _uint32LE(packet, 12);
+      } else if (_startsWithAscii(packet, '\x03vorbis')) {
+        comments = _parseVorbisComments(Uint8List.sublistView(packet, 7));
+      } else if (_startsWithAscii(packet, 'OpusTags')) {
+        isOpus = true;
+        comments = _parseVorbisComments(Uint8List.sublistView(packet, 8));
+      }
+    }
+
+    // Duration comes from the granule position of the last page, which lives in
+    // the tail; the window above always contains the start of that page. Opus
+    // granules always tick at 48 kHz whatever the input rate, so dividing by
+    // the header's rate would report a wrong duration.
+    Duration? duration;
+    final granuleRate = isOpus ? 48000 : sampleRate;
+    final tailStart = length > _oggTailBytes ? length - _oggTailBytes : 0;
+    raf.setPositionSync(tailStart);
+    final tail = _readCounted(raf, length - tailStart);
+    final lastPage = _lastIndexOfAscii(tail, 'OggS');
+    if (lastPage >= 0 && lastPage + 14 <= tail.length) {
+      final granule = _int64LE(tail, lastPage + 6);
+      if (granuleRate != null && granuleRate > 0 && granule > 0) {
+        duration =
+            Duration(milliseconds: (granule / granuleRate * 1000).round());
       }
     }
 
@@ -418,7 +516,7 @@ class TagIO {
       artwork: artwork,
       artworkMime: mime,
       lyrics: _nullIfEmpty(comments['lyrics'] ?? comments['unsyncedlyrics']),
-      container: opusAt >= 0 ? 'OGG Opus' : 'OGG Vorbis',
+      container: isOpus ? 'OGG Opus' : 'OGG Vorbis',
     );
   }
 
@@ -800,10 +898,6 @@ class TagIO {
     return comments;
   }
 
-  static Map<String, String> _parseOpusTags(Uint8List bytes, int offset) {
-    if (offset + 8 > bytes.length) return const {};
-    return _parseVorbisComments(Uint8List.sublistView(bytes, offset));
-  }
 
   static _StreamInfo _parseStreamInfo(Uint8List block) {
     if (block.length < 18) return const _StreamInfo();
@@ -983,19 +1077,21 @@ class TagIO {
     return value;
   }
 
-  static int _indexOfAscii(Uint8List haystack, String needle, [int start = 0]) {
-    final pattern = latin1.encode(needle);
-    for (var i = start; i + pattern.length <= haystack.length; i++) {
-      var match = true;
-      for (var j = 0; j < pattern.length; j++) {
-        if (haystack[i + j] != pattern[j]) {
-          match = false;
-          break;
-        }
-      }
-      if (match) return i;
+  /// `readSync` that records the size for [lastBytesRead].
+  static Uint8List _readCounted(RandomAccessFile raf, int size) {
+    if (size <= 0) return Uint8List(0);
+    final bytes = raf.readSync(size);
+    lastBytesRead += bytes.length;
+    return bytes;
+  }
+
+  static bool _startsWithAscii(Uint8List bytes, String prefix) {
+    if (bytes.length < prefix.length) return false;
+    final encoded = latin1.encode(prefix);
+    for (var i = 0; i < encoded.length; i++) {
+      if (bytes[i] != encoded[i]) return false;
     }
-    return -1;
+    return true;
   }
 
   static int _lastIndexOfAscii(Uint8List haystack, String needle) {
@@ -1021,6 +1117,82 @@ class _StreamInfo {
   final int? totalSamples;
 }
 
-extension on int {
-  int min(int other) => this < other ? this : other;
+/// Collects the ID3 frames the reader understands while a tag is walked.
+///
+/// Kept apart from the walk itself so the in-memory (RIFF) and streaming (MP3)
+/// readers apply exactly the same frame rules, and an unused frame never has to
+/// be decoded.
+class _Id3Frames {
+  String? title;
+  String? artist;
+  String? albumArtist;
+  String? album;
+  String? genre;
+  String? yearText;
+  String? trackText;
+  String? discText;
+  String? usltLyrics;
+  String? syltLyrics;
+  double? rgTrack;
+  double? rgAlbum;
+  Uint8List? artwork;
+  String? artworkMime;
+
+  void add(String id, Uint8List frame) {
+    switch (id) {
+      case 'TIT2':
+        title = TagIO._decodeTextFrame(frame);
+      case 'TPE1':
+        artist = TagIO._decodeTextFrame(frame);
+      case 'TPE2':
+        albumArtist = TagIO._decodeTextFrame(frame);
+      case 'TALB':
+        album = TagIO._decodeTextFrame(frame);
+      case 'TCON':
+        genre = TagIO._cleanGenre(TagIO._decodeTextFrame(frame));
+      case 'TDRC':
+      case 'TYER':
+        yearText = TagIO._decodeTextFrame(frame);
+      case 'TRCK':
+        trackText = TagIO._decodeTextFrame(frame);
+      case 'TPOS':
+        discText = TagIO._decodeTextFrame(frame);
+      case 'USLT':
+        usltLyrics ??= TagIO._decodeUsltFrame(frame);
+      case 'SYLT':
+        syltLyrics ??= TagIO._decodeSyltFrame(frame);
+      case 'TXXX':
+        final txxx = TagIO._decodeUserTextFrame(frame);
+        if (txxx != null) {
+          final key = txxx.$1.toUpperCase().replaceAll('_', '');
+          final value = TagIO._gainFromText(txxx.$2);
+          if (key == 'REPLAYGAINTRACKGAIN') rgTrack = value;
+          if (key == 'REPLAYGAINALBUMGAIN') rgAlbum = value;
+        }
+      case 'APIC':
+        final parsed = TagIO._decodeApicFrame(frame);
+        if (parsed != null && artwork == null) {
+          artwork = parsed.$2;
+          artworkMime = parsed.$1;
+        }
+    }
+  }
+
+  AudioTags toTags(int major) => AudioTags(
+        title: TagIO._nullIfEmpty(title),
+        artist: TagIO._nullIfEmpty(artist),
+        albumArtist: TagIO._nullIfEmpty(albumArtist),
+        album: TagIO._nullIfEmpty(album),
+        genre: TagIO._nullIfEmpty(genre),
+        year: TagIO._yearFrom(yearText),
+        trackNumber: TagIO._trackFrom(trackText),
+        discNumber: TagIO._trackFrom(discText),
+        replayGainTrack: rgTrack,
+        replayGainAlbum: rgAlbum,
+        artwork: artwork,
+        artworkMime: artworkMime,
+        lyrics: TagIO._nullIfEmpty(syltLyrics ?? usltLyrics),
+        container: 'ID3v2.$major',
+      );
 }
+

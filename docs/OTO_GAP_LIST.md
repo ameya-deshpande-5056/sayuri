@@ -11,18 +11,17 @@ stripped (some call sites are missing), so a few items are inferred from its
 models, manifest and listing rather than read end-to-end; those are marked
 **(inferred)**.
 
-Last reconciled with the code: 2026-12-04. Every "closed" row below names the
+Last reconciled with the code: 2026-12-05. Every "closed" row below names the
 file that implements it; every "open" row says what is missing.
 
 ## Verdict
 
 Sayuri covers the core player, the premium playback surface and most of Oto's
-library features. Of the 31 rows, **21 are closed** and **10 remain open**; no
-row is partial. The open rows are shortcut categories (G14), localisation
-(G16), wider tag formats (G17), scoped-storage writes (G18), scheduled
-recommendation jobs (G22), database migrations (G23), the external-player task
-(G24), Android Auto/Cast declarations (G28), the media-button receiver (G30)
-and the editorial letter animation (G31).
+library features. Of the 31 rows, **23 are closed** and **8 remain open**; no
+row is partial. The open rows are localisation (G16), wider tag formats
+(G17), scoped-storage writes (G18), scheduled recommendation jobs (G22), the
+external-player task (G24), Android Auto/Cast declarations (G28), the
+media-button receiver (G30) and the editorial letter animation (G31).
 
 Status key:
 
@@ -52,7 +51,7 @@ durability.
 | G11 | S2 | Material You is only wallpaper dynamic colour | `AppSettings` stores `paletteHue`, `paletteVariant` (`PaletteVariant` enum: tonal spot, fidelity, monochrome, neutral, vibrant, expressive, content, rainbow, fruit salad) and `paletteContrast`; `app_theme.dart` feeds them to `ColorScheme.fromSeed(dynamicSchemeVariant:, contrastLevel:)`. `test/theme_editor_test.dart` proves the hue changes the scheme, high contrast raises the surface/foreground ratio, monochrome removes saturation and AMOLED stays black. | **Closed** |
 | G12 | S2 | No theme editor screen | `lib/features/settings/presentation/theme_editor_page.dart` at `/theme-editor` with live preview, light/dark/system, accent presets, palette variant, contrast, AMOLED, grid and now-playing theme; reachable from the Appearance tile and from settings search. `test/theme_editor_test.dart` and `test/settings_search_test.dart` drive it. | **Closed** |
 | G13 | S2 | No settings search | `settings_page.dart` has a search action, a query field and a filtered results list over every setting entry (including the three theme-editor entries). `test/settings_search_test.dart` asserts "theme editor" and "contrast" find their rows. | **Closed** |
-| G14 | S2 | No home shortcut categories | `homePinnedShortcuts` is still a flat list; there is no category create/rename/reorder UI. | **Open** |
+| G14 | S2 | No home shortcut categories | `lib/core/settings/shortcut_categories.dart` models named categories (`HomeShortcut` enum, JSON round-trip, upgrade from the old flat `homePinnedShortcuts` list, reorder helper); `HomeShortcutSection` in `home_page.dart` (public, like `HomeArtistSection`) draws one titled row per category, each shortcut running through the single playback path; `shortcut_categories_page.dart` at `/shortcut-categories` creates, renames, reorders and deletes categories and picks their shortcuts, reachable from the Appearance tile and settings search. `test/shortcut_categories_test.dart` covers the model, the upgrade, the editor and persistence, and `test/home_shortcuts_test.dart` renders the feed row with two categories, taps a shortcut and hides an empty category. | **Closed** |
 | G15 | S2 | No share action | `lib/features/share/data/share_service.dart` shares a song file (`XFile` with its real path), a playlist as an M3U file in the temp dir, and plain text; wired as **Share song** in `SongMenuSheet` and **Share playlist** in `PlaylistMenu`. `test/share_service_test.dart` asserts the shared file path/mime/contents without opening a platform sheet. | **Closed** |
 | G16 | S2 | English only, no localisation | `intl` is present but there is no `flutter_localizations`, no ARB/`l10n` directory and no per-app language UI. The `android:localeConfig` metadata (G27) exists, but it only points at `locales_config.xml`; there are no translated strings yet. | **Open** |
 | G17 | S2 | Tag support narrower than Oto's TagLib | `TagIO` reads/writes ID3v1/v2.3/v2.4, FLAC, Ogg/Opus, M4A/MP4 `ilst` and RIFF/INFO, plus local artwork picking in the tag editor. AIFF only through ID3 frames; APE, WavPack, DSF and TTA have no dedicated tag paths. | **Open** — APE/WV/DSF/TTA |
@@ -61,7 +60,7 @@ durability.
 | G20 | S3 | No `MODIFY_AUDIO_SETTINGS` | Declared in the main manifest. `BROADCAST_STICKY` was deliberately not added: sticky broadcasts are deprecated and the `MediaSessionCompat` path does not use them. | **Closed** for the audio-settings part |
 | G21 | S2 | Missing `ARTISTS`, `FORGOTTEN_ALBUMS`, `FORGOTTEN_ARTISTS` home rows | `recommendations.dart` aggregates the library into `HomeArtist` entries (song count, summed plays, latest play, artwork; multi-artist credits count for each artist and untagged tracks under "Unknown artist"). `buildRows` emits real artists for `artists`, `topArtists`, `onRepeatArtists`, `trendingArtists` and `forgottenArtists` — the artist kinds previously fell back to song cards — and `HomeArtistSection` in `home_page.dart` draws circular artist cards that open `/artist?name=…`. `forgottenAlbums` already returned real songs. `test/home_artists_test.dart` covers the aggregation, every artist row, the regression that artist rows contain no songs, and the card render/tap. | **Closed** |
 | G22 | S3 | Recommendations are live-only | `recommendations.dart` computes affinity/co-occurrence on read; the only registered periodic work is the backup task in `scheduled_backup.dart`. No mode discovery, retention or cleanup jobs. | **Open** |
-| G23 | S4 | Schema v1, no migration history | `SayuriDatabase.schemaVersion` is still `1` with no migration steps or migration test. | **Open** |
+| G23 | S4 | Schema v1, no migration history | `SayuriDatabase.schemaVersion` is `2`; the shipped v1 schema is kept verbatim as `schemaV1` and upgrades run through the versioned `_migrations` map (v2 adds the per-song indexes `idx_events_song` and `idx_playlist_songs_song`). `test/database_migration_test.dart` builds a real v1 database file, upgrades it, and proves the rows survive and the indexes exist; a fresh database starts at v2 with every index. | **Closed** |
 | G24 | S3 | External audio opens in the main task | `/external` is a route inside the single Flutter task (`app_router.dart`); `MainActivity` has `taskAffinity=""` but no separate external-player entry or `excludeFromRecents`. | **Open** |
 | G25 | S3 | Changelog missing (donations/billing deliberate) | `/changelog` reads the bundled `assets/changelog/CHANGELOG.md` (also the release body); `test/changelog_page_test.dart` asserts the page renders the bundled version and bullets, and `changelog_test.dart` covers the parser. Donations/billing remain a monetisation decision and nothing free is gated. | **Closed** for the changelog |
 | G26 | S3 | No lyrics search override or word animation | The lookup override exists (`lyricsQueryOverrideProvider` + dialog). Enhanced-LRC `<mm:ss.xx>` word tags are parsed into `LyricWord` timings in `lrc.dart` (including `[offset]` shifting and a `toLrc()` round-trip that keeps the tags), `wordProgress` in `karaoke.dart` turns the play position into a 0–1 highlight, and `KaraokeLine` renders the words filling in with a colour/weight transition used by `LyricsPanel`. Plain and ordinary synced lyrics fall back to the previous line rendering. `test/karaoke_lyrics_test.dart` covers parsing, offset, round-trip, progress maths, the widget's colour progression and the no-word fallback. | **Closed** |
@@ -102,9 +101,17 @@ durability.
   failed scan).
 - **G7** — PLS import now sorts by `FileN`, keeps `TitleN` order and skips
   missing files; the sparse-file case is tested.
-- **Verification** — `tool/validate_release_surface.py` (280 checks, now also
-  covering the five Android monochrome layers and their adaptive-icon
-  reference) plus
+- **G14** — the home feed now draws named shortcut categories, and the
+  Appearance screen plus `/shortcut-categories` create, rename, reorder and
+  delete them; the old flat `homePinnedShortcuts` list upgrades into one
+  category instead of being dropped.
+- **G23** — schema v2 with a versioned migration runner: the v2 step adds the
+  per-song indexes, and a migration test upgrades a real v1 database in place.
+- **Verification** — `flutter analyze`, `flutter test` (222 tests, including
+  the new shortcut-category and migration suites) and
+  `tool/validate_release_surface.py` (324 checks, now also covering the five
+  Android monochrome layers, their adaptive-icon reference, the Windows SMTC
+  cover path and the Flatpak runtime pin shared with the workflow) plus
   actionlint, shellcheck, `desktop-file-validate`, `appstreamcli`,
   `flatpak-builder --show-manifest`, `xmllint` and real nfpm packaging.
 

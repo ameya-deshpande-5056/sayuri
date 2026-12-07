@@ -15,6 +15,10 @@ dependencies:
   flutter_riverpod: ^2.6.1
   go_router: ^14.6.2
   http: ^1.2.2
+  # Pure Dart codec (no native build hooks), used to shrink oversized embedded
+  # covers before they are cached. Already present transitively through
+  # flutter_launcher_icons; declared directly because lib/ imports it.
+  image: ^4.8.0
   intl: ^0.20.2
   just_audio: ^0.9.40
   path: ^1.9.0

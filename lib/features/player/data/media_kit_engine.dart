@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:media_kit/media_kit.dart' as mk;
 
 import 'audio_engine.dart';
+import 'engine_registry.dart';
 import 'equalizer_filters.dart';
 
 /// The universal engine: libmpv with its bundled FFmpeg.
@@ -16,6 +17,8 @@ import 'equalizer_filters.dart';
 /// and AutoEq correction affect playback, not just the meters in the UI.
 class FfmpegAudioEngine implements AudioEngine {
   FfmpegAudioEngine() {
+    // Closed with the rest before the Dart isolate dies; see [EngineRegistry].
+    EngineRegistry.register(this);
     _subscriptions.add(_player.stream.position.listen((value) {
       _position = value;
       _emit();
@@ -52,6 +55,7 @@ class FfmpegAudioEngine implements AudioEngine {
   bool _buffering = false;
   bool _completed = false;
   bool _loaded = false;
+  bool _disposed = false;
   double _volume = 1.0;
   double _rate = 1.0;
   double _pitch = 1.0;
@@ -242,6 +246,10 @@ class FfmpegAudioEngine implements AudioEngine {
 
   @override
   Future<void> dispose() async {
+    // The exit path and the controller may both dispose the same engine.
+    if (_disposed) return;
+    _disposed = true;
+    EngineRegistry.forget(this);
     for (final subscription in _subscriptions) {
       await subscription.cancel();
     }

@@ -18,6 +18,7 @@ import '../../features/lyrics/presentation/lyrics_editor_page.dart';
 import '../../features/playlists/presentation/playlist_detail_page.dart';
 import '../../features/playlists/presentation/playlists_page.dart';
 import '../../features/settings/presentation/settings_page.dart';
+import '../../features/settings/presentation/shortcut_categories_page.dart';
 import '../../features/settings/presentation/theme_editor_page.dart';
 import '../../features/shell/presentation/library_shell.dart';
 import '../../features/songs/presentation/songs_page.dart';
@@ -107,6 +108,10 @@ final GoRouter appRouter = GoRouter(
     GoRoute(
       path: ThemeEditorPage.routeName,
       builder: (context, state) => const ThemeEditorPage(),
+    ),
+    GoRoute(
+      path: ShortcutCategoriesPage.routeName,
+      builder: (context, state) => const ShortcutCategoriesPage(),
     ),
     GoRoute(
       path: '/settings/:section',

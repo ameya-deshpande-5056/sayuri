@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -6,6 +9,7 @@ import '../../../core/models/models.dart';
 import '../../../core/settings/settings_controller.dart';
 import '../../../core/widgets/common.dart';
 import '../../library/data/library_providers.dart';
+import '../../player/data/engine_registry.dart';
 import '../../player/data/player_controller.dart';
 import '../../player/data/queue.dart';
 import '../../player/presentation/mini_player.dart';
@@ -55,6 +59,25 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
     ref.read(searchQueryProvider.notifier).state = '';
   }
 
+  /// Closes playback before the activity is finished.
+  ///
+  /// Finishing the activity destroys the Flutter engine and shuts the Dart
+  /// isolate down. media_kit keeps a libmpv wakeup callback per player and only
+  /// clears it in `Player.dispose()`, so a player still alive at that moment
+  /// calls the freed callback from its mpv thread and the VM aborts with
+  /// "Callback invoked after it has been deleted" (media-kit#1477). Disposing
+  /// here is the one exit path the app controls deterministically; Android
+  /// finishes the activity without a Dart callback otherwise.
+  Future<void> _leaveApp() async {
+    try {
+      await ref.read(playerControllerProvider.notifier).disposeController();
+    } catch (_) {
+      // A decoder that fails to close must still let the app exit.
+    }
+    await EngineRegistry.disposeAll();
+    await SystemNavigator.pop();
+  }
+
   Future<void> _playAll(List<Song> songs, {required bool shuffle}) async {
     if (songs.isEmpty) return;
     final list = List<Song>.of(songs);
@@ -71,6 +94,11 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
     final settings = ref.watch(settingsProvider);
     final selection = ref.watch(selectionProvider);
     final chrome = ref.watch(chromeProvider);
+    // A decoder is alive (a track is loaded or a scan is probing), so leaving
+    // must close it first; see [_leaveApp].
+    final hasDecoder =
+        ref.watch(playerControllerProvider.select((s) => s.current != null)) ||
+            ref.watch(scanControllerProvider.select((s) => s.running));
     final scheme = Theme.of(context).colorScheme;
     final currentIndex = widget.shell.currentIndex;
     final items = [
@@ -81,14 +109,20 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
     final activeKey = tabs[(currentIndex).clamp(0, tabs.length - 1)];
 
     return PopScope(
-      canPop: !selection.isNotEmpty && widget.shell.currentIndex == 0,
+      canPop: !hasDecoder &&
+          !selection.isNotEmpty &&
+          widget.shell.currentIndex == 0,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         if (selection.isNotEmpty) {
           ref.read(selectionProvider.notifier).clear();
-        } else {
-          widget.shell.goBranch(0);
+          return;
         }
+        if (widget.shell.currentIndex != 0) {
+          widget.shell.goBranch(0);
+          return;
+        }
+        unawaited(_leaveApp());
       },
       child: Scaffold(
         drawer: const SayuriDrawer(),

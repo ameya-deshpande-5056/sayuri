@@ -1,6 +1,6 @@
 # Sayuri implementation status
 
-Last verified: 2026-12-04, on the owner's Linux machine
+Last verified: 2026-12-05, on the owner's Linux machine
 (`/home/ameya/sayuri`, Flutter from `$HOME/develop/flutter/bin`).
 
 ## Verification snapshot
@@ -8,8 +8,8 @@ Last verified: 2026-12-04, on the owner's Linux machine
 | Check | Command | Result |
 | --- | --- | --- |
 | Static analysis | `flutter analyze` | 0 issues |
-| Unit/widget tests | `flutter test` | 208 / 208 pass |
-| Release surface | `python3 tool/validate_release_surface.py` | 320 checks pass (previous 280 plus 40 for the iOS/macOS WidgetKit extensions and the Windows transport surface: shared App Group store, entitlements, channel agreement, widget extension point, deep-link scheme, CMake/SMTC wiring, CI compile steps) |
+| Unit/widget tests | `flutter test` | 246 / 246 pass |
+| Release surface | `python3 tool/validate_release_surface.py` | 324 checks pass across the release workflow, nfpm, Flatpak (including the manifest↔workflow runtime pin), Inno Setup, packaging scripts, pubspec pins, the iOS appiconset, macOS, the Android manifest and monochrome icons, and the iOS/macOS/Windows now-playing surfaces (App Group store, channel agreement, widget extension point, deep-link scheme, CMake/SMTC wiring, the artwork path and thumbnail construction, CI compile steps). Database migrations are not checked here; `database_migration_test.dart` covers them under `flutter test`. |
 | Workflow lint | `actionlint` 1.7.12 | clean on every workflow |
 | Script lint | `shellcheck -x packaging/*/*.sh` 0.10.0 | clean |
 | Package metadata | `desktop-file-validate`, `appstreamcli validate`, `flatpak-builder --show-manifest`, `xmllint` | clean |
@@ -27,7 +27,7 @@ Last verified: 2026-12-04, on the owner's Linux machine
 
 | Area | State | Evidence |
 | --- | --- | --- |
-| Library scan (folders, excluded folders, delimiters, progress) | Implemented | unit tests, real scan of both reference folders |
+| Library scan (folders, excluded folders, delimiters, progress) | Implemented | unit tests, real scan of both reference folders; tag parsing and oversized-cover resizing run on background isolates and folder covers are resolved once per directory, so the scan does not block frames; every reader seeks over what it does not parse — FLAC reads only the metadata blocks, Ogg only the header packets and the last page, ID3v2 only the frames the player uses, and RIFF walks chunk headers to the `ID3 ` chunk instead of a fixed prefix; the Ogg writer streams pages out one at a time rather than buffering the file (`flac_ogg_read_test.dart` asserts a tag read of a 7 MB FLAC / 4 MB Ogg stays under 16 / 256 KiB, that an Ogg comment packet above 8 MB keeps its tags instead of truncating, and that Opus durations use the fixed 48 kHz granule clock); `scanner_artwork_test.dart` proves the scanner writes the embedded cover that `artworkPath` names (and falls back to a folder cover in place), so the flyout and the widgets always get a real file. The cache is content-keyed (one file per distinct cover, shared by every track of the album), covers longer than 640 px on a side are downscaled on a background isolate before they are written, and a rescan deletes covers no song references; before that it wrote a full copy per song at full embedded resolution, which reached hundreds of megabytes of app data on a large library |
 | Automatic launch scan (empty or >7 days stale, records `sayuri.lastScan`) | Implemented (G5) | `startup_scan.dart` + `startup_scan_test.dart` (empty/stale/fresh/future clock, success-only timestamp) |
 | M3U/M3U8 **and PLS** playlist import/export | Implemented (G7) | `playlist_import_export_test.dart` |
 | Changelog page fed by the bundled `assets/changelog/CHANGELOG.md` | Implemented (G25) | `changelog_test.dart`, `changelog_page_test.dart` (loads the bundled asset) |
@@ -38,10 +38,10 @@ Last verified: 2026-12-04, on the owner's Linux machine
 | Artist portrait + biography on the artist screen | Implemented (G10) | `artistInfoProvider` merges Last.fm, keyless iTunes and keyless Wikipedia; `artist_info_test.dart`, `artist_detail_test.dart` |
 | Sharing (song file, playlist M3U, text) | Implemented (G15) | `share_service_test.dart` |
 | Seven widget styles | Implemented (G6) | six extra layouts + providers, each with its own picker label, description and preview layout; widgets draw the track cover and cold-start taps open the app |
-| iOS/macOS WidgetKit widgets and Windows transport controls | Implemented, unverified (compiled in CI) | shared App Group snapshot store, `com.sayuri/now-playing` channel, SwiftUI widget (artwork, title/artist, transport Links), MPNowPlayingInfoCenter + remote commands on macOS, Windows System Media Transport Controls with artwork; WidgetKit extension targets injected by `tool/configure_widget_targets.rb` in CI; not built on this host |
+| iOS/macOS WidgetKit widgets and Windows transport controls | Implemented, unverified (compiled in CI) | shared App Group snapshot store, `com.sayuri/now-playing` channel, SwiftUI widget (artwork, title/artist, transport Links), MPNowPlayingInfoCenter + remote commands on macOS, Windows System Media Transport Controls with the cover opened and decoded on a thread-pool thread (the class is agile/MTA), never on the Flutter platform thread, and with the flyout cleared rather than showing the previous track's art when that cover file cannot be read; WidgetKit extension targets injected by `tool/configure_widget_targets.rb` in CI; not built on this host |
 | iOS target (audio session, Now Playing + remote commands, Documents library, Cast entitlements) | Generated and wired | not built (no Xcode on this host) |
 | Release workflow for Android/iOS/Linux/Windows/macOS with in-place upgrades | Implemented | workflow + packaging YAML validated; not yet run on CI |
-| Database (songs, playlists, play events, pinned items, impressions, folder rules; schema v1, raw SQL) | Implemented | database tests |
+| Database (songs, playlists, play events, pinned items, impressions, folder rules; schema v2 with versioned migrations, raw SQL) | Implemented (G23) | database tests; `database_migration_test.dart` upgrades a real v1 file in place |
 | Browsing (songs, albums, artists, genres, folders, playlists, smart playlists), search, pinned items | Implemented | widget/unit tests, smoke test |
 | Queue, repeat, shuffle, history | Implemented | `queue_test.dart` |
 | Universal decoding (media_kit/libmpv + FFmpeg, APE/WavPack/DSD/TTA/MPC/ALAC/E-AC-3/TrueHD…) with system-engine fallback | Implemented | real playback integration test; bundled Android `libmpv.so` decoder flags inspected |
@@ -65,6 +65,7 @@ Last verified: 2026-12-04, on the owner's Linux machine
 | M3U/M3U8 playlist import/export | Implemented | `playlist_import_export_test.dart`; native file/save pickers wired into the playlists UI |
 | List sorting for songs, albums, artists, genres, folders and playlists | Implemented (G8) | Sort menus write through `SortActions` into persisted `AppSettings`; `sort_persistence_test.dart` (JSON round-trip, restart, folder/playlist ordering, unknown-value fallback) |
 | Home artist rows (Artists, Top, On repeat, Trending, Forgotten) | Implemented (G21) | Artist cards come from `RecommendationEngine.artistCatalog` through `HomeArtistSection`; `home_artists_test.dart` (aggregation, row generation, render/tap) |
+| Home shortcut categories (create, rename, reorder, pick shortcuts) | Implemented (G14) | persisted in `AppSettings.shortcutCategories`; editor at `/shortcut-categories`; `shortcut_categories_test.dart` (model, old flat list upgrade, editor, persistence) and `home_shortcuts_test.dart` (`HomeShortcutSection` renders two categories, routes a tapped shortcut and hides an empty category) |
 | Scheduled backup (Android WorkManager 6 h, desktop 30 min timer, every interval/off) | Implemented and wired; schedule logic unit-tested | `backup_schedule_test.dart` |
 | Android MediaSession + media notification + media buttons | Implemented (compiled into APK) | not device-verified |
 | Android Auto / Wear OS `MediaBrowserService` | Implemented (compiled into APK) | not device-verified |
@@ -77,12 +78,11 @@ Last verified: 2026-12-04, on the owner's Linux machine
 ## Remaining work and gaps
 
 A complete, evidence-based comparison against the decompiled Oto Music 5.1.8 is
-in [OTO_GAP_LIST.md](OTO_GAP_LIST.md): 31 concrete gaps (G1–G31), now **21
-closed and 10 open**; no row is partial. The open rows are shortcut categories
-(G14), localisation (G16), wider tag formats (G17), scoped-storage writes
-(G18), recommendation jobs (G22), migrations (G23), the external-player task
-(G24), Android Auto/Cast declarations (G28), the media-button receiver (G30)
-and the editorial letter animation (G31).
+in [OTO_GAP_LIST.md](OTO_GAP_LIST.md): 31 concrete gaps (G1–G31), now **23
+closed and 8 open**; no row is partial. The open rows are localisation (G16),
+wider tag formats (G17), scoped-storage writes (G18), recommendation jobs
+(G22), the external-player task (G24), Android Auto/Cast declarations (G28),
+the media-button receiver (G30) and the editorial letter animation (G31).
 
 ### Blocking gaps found by the Oto comparison
 
@@ -103,6 +103,14 @@ The open gap list is now documentation and polish; see
    resuming on the phone, and codec coverage of the receiver.
 3. **Scheduled backup on a device.** Change the interval, wait for a real
    WorkManager run, confirm the JSON file appears and restoration succeeds.
+4. **Windows media flyout.** Build and run on Windows and play a track with an
+   embedded cover and one with only a folder cover: the flyout and the volume
+   overlay should show the art, switching tracks should replace it, and a track
+   whose cover file is deleted between pushes should clear the flyout while
+   playback keeps going. The scanner's cover write is tested on its
+   platform-agnostic path (`scanner_artwork_test.dart` with an injected cache
+   directory); the default directory comes from `path_provider_windows` and the
+   C++ is compiled only by the Windows CI job, so neither has run here.
 
 ### Known implementation gaps
 
@@ -132,7 +140,18 @@ The open gap list is now documentation and polish; see
    analyze + tests) that every build job depends on, but the workflow itself has
    not run on GitHub from this host. Store listing copy and a project licence
    are still open.
-7. **iOS.** Target generated (`ios/`, `media_kit_libs_ios_audio`, background
+7. **Android exit crash in libmpv.** Finishing the activity while a decoder
+   is alive destroys the Flutter engine, which shuts the Dart isolate down; a
+   media_kit player still alive then calls a deleted FFI callback from its mpv
+   thread and the process aborts (`Callback invoked after it has been deleted`,
+   media-kit#1477). Every engine registers in `EngineRegistry` and is disposed
+   before the app leaves: `LibraryShell` intercepts back while a track is loaded
+   or a scan is probing, and `AppLifecycleListener.onDetach` covers other
+   teardown paths. Covered by `engine_registry_test.dart` and compiled; not
+   checked on a phone. An activity the OS destroys while a decoder lives (task
+   swipe, "Don't keep activities") can still race the isolate shutdown; the
+   native fix is media-kit#1490.
+8. **iOS.** Target generated (`ios/`, `media_kit_libs_ios_audio`, background
    audio, Now Playing/remote commands, Chromecast Bonjour keys, Documents as the
    library). It has not been built or run — this host has no Xcode — so the iOS
    audio session and lock-screen controls are unverified.

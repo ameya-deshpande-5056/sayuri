@@ -7,7 +7,14 @@
 # installed app in place.
 app-id: com.sayuri.sayuri
 runtime: org.freedesktop.Platform
-runtime-version: '24.08'
+# The Freedesktop runtime is supported for two years per branch and a new
+# major lands every August. 24.08 reached EOL on 2026-09-08 and must not be
+# used; 25.08 is the branch Flutter's Linux guide targets and is supported
+# until 2027-09-01. 26.08 is newer but a Flutter app hangs in its GTK
+# embedder (reported November 2026), so it waits until that is resolved.
+# Keep this in step with the `flatpak install` line in the release workflow;
+# tool/validate_release_surface.py fails when they disagree.
+runtime-version: '25.08'
 sdk: org.freedesktop.Sdk
 command: sayuri
 finish-args:
@@ -31,7 +38,9 @@ modules:
       - ln -s /app/sayuri/sayuri /app/bin/sayuri
       - install -Dm644 com.sayuri.sayuri.desktop /app/share/applications/com.sayuri.sayuri.desktop
       - install -Dm644 com.sayuri.sayuri.metainfo.xml /app/share/metainfo/com.sayuri.sayuri.metainfo.xml
-      - cp -a icons/hicolor /app/share/icons/
+      # flatpak-builder copies a `type: dir` source's *contents* into the
+      # build directory, so the staged `icons/` prefix does not exist there.
+      - cp -a hicolor /app/share/icons/
     sources:
       - type: dir
         path: bundle

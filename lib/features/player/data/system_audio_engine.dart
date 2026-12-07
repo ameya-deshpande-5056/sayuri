@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:just_audio/just_audio.dart';
 
 import 'audio_engine.dart';
+import 'engine_registry.dart';
 import 'equalizer_filters.dart';
 
 /// The low-latency engine: delegates to the platform player (ExoPlayer on
@@ -10,6 +11,8 @@ import 'equalizer_filters.dart';
 /// buttons are handled by the OS.
 class SystemAudioEngine implements AudioEngine {
   SystemAudioEngine() {
+    // Closed with the rest before the Dart isolate dies; see [EngineRegistry].
+    EngineRegistry.register(this);
     _subscriptions.add(_player.playbackEventStream.listen(
       (_) => _stateController.add(null),
       onError: (Object error, StackTrace stack) {
@@ -28,6 +31,7 @@ class SystemAudioEngine implements AudioEngine {
   final StreamController<void> _stateController = StreamController<void>.broadcast();
   final StreamController<String> _errorController = StreamController<String>.broadcast();
   final List<StreamSubscription<Object?>> _subscriptions = [];
+  bool _disposed = false;
 
   @override
   String get id => 'system';
@@ -132,6 +136,9 @@ class SystemAudioEngine implements AudioEngine {
 
   @override
   Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
+    EngineRegistry.forget(this);
     for (final subscription in _subscriptions) {
       await subscription.cancel();
     }

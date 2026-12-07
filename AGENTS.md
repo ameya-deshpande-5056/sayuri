@@ -100,6 +100,10 @@ elsewhere.
 
 - `MediaKit.ensureInitialized()` must run before any engine is created; engines
   are created lazily by `PlayerController`.
+- Dispose media_kit players before the Flutter engine dies: a live `Player` when
+  Android destroys the engine aborts the process with "Callback invoked after it
+  has been deleted" (media-kit#1477). Every engine registers in
+  `EngineRegistry`; keep that on new engine creation and exit paths.
 - Scheduling (WorkManager/desktop timer) is skipped under `FLUTTER_TEST` and
   guarded by the schedule interval; keep that guard.
 - The Android bridge channel is `com.sayuri/playback`; Kotlin and Dart must stay
