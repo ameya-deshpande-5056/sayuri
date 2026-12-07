@@ -27,8 +27,10 @@ void main() {
 
   group('multi-value tag splitting', () {
     test('splits on the configured delimiters', () {
-      expect(splitArtists('A, B & C'), ['A', 'B', 'C']);
-      expect(splitArtists('A; B/C'), ['A', 'B', 'C']);
+      const extended = TagDelimiters(artists: ',;/&');
+      expect(splitArtists('A, B; C'), ['A', 'B', 'C']);
+      expect(splitArtists('A, B & C', delimiters: extended), ['A', 'B', 'C']);
+      expect(splitArtists('A; B/C', delimiters: extended), ['A', 'B', 'C']);
       expect(splitGenres('Rock; Pop'), ['Rock', 'Pop']);
     });
 

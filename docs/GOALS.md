@@ -94,6 +94,11 @@ does not want a cloud service between them and their files.
 - [x] Chromecast discovery, connect, local-file streaming and transport
   controls.
 
+### Responsive & multi-form-factor UI
+
+- [x] Landscape two-pane layouts for Now Playing (all themes: art left, controls/bottom bar right) and Album/Artist detail screens.
+- [x] Tablet (`>= 600dp` shortest width) responsive layout scaling (`NavigationRail` and adaptive grid columns).
+
 ### Desktop
 
 - [x] Android, iOS, Linux, Windows and macOS targets generated with titles, sizes, install

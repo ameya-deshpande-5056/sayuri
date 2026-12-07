@@ -46,7 +46,8 @@ class _FastScrollState {
 }
 
 class _OtoFastScrollerState extends State<OtoFastScroller> {
-  static const double _thumbHeight = 48.0;
+  static const double _thumbHeight = 54.0;
+  static const double _thumbWidth = 33.0;
 
   // Kept in a ValueNotifier so dragging the thumb never rebuilds widget.child.
   final ValueNotifier<_FastScrollState> _state =
@@ -133,7 +134,7 @@ class _OtoFastScrollerState extends State<OtoFastScroller> {
                   children: [
                     Positioned(
                       top: topOffset,
-                      right: 2,
+                      right: 0,
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onVerticalDragStart: (_) {
@@ -158,35 +159,24 @@ class _OtoFastScrollerState extends State<OtoFastScroller> {
                             _state.value = _state.value.copyWith(dragging: false),
                         onVerticalDragCancel: () =>
                             _state.value = _state.value.copyWith(dragging: false),
-                        child: SizedBox(
-                          width: 34,
-                          height: _thumbHeight,
-                          child: Align(
-                            alignment: Alignment.centerRight,
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 120),
-                              width: s.dragging ? 26 : 22,
-                              height: _thumbHeight,
-                              decoration: BoxDecoration(
-                                color: s.dragging
-                                    ? scheme.primary
-                                    : scheme.surfaceContainerHighest
-                                        .withValues(alpha: 0.9),
-                                borderRadius: BorderRadius.circular(14),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.18),
-                                    blurRadius: 6,
-                                  ),
-                                ],
-                              ),
-                              child: Icon(
-                                Icons.unfold_more_rounded,
-                                size: 15,
-                                color: s.dragging
-                                    ? scheme.onPrimary
-                                    : scheme.onSurfaceVariant,
-                              ),
+                        child: Material(
+                          color: s.dragging
+                              ? scheme.primary
+                              : scheme.surfaceContainerHigh,
+                          elevation: 10,
+                          borderRadius: const BorderRadius.only(
+                            topLeft: Radius.circular(27),
+                            bottomLeft: Radius.circular(27),
+                          ),
+                          child: SizedBox(
+                            width: _thumbWidth,
+                            height: _thumbHeight,
+                            child: Icon(
+                              Icons.unfold_more_rounded,
+                              size: 18,
+                              color: s.dragging
+                                  ? scheme.onPrimary
+                                  : scheme.primary,
                             ),
                           ),
                         ),
@@ -194,31 +184,37 @@ class _OtoFastScrollerState extends State<OtoFastScroller> {
                     ),
                     if (s.dragging)
                       Positioned(
-                        top: (topOffset - 4)
-                            .clamp(8.0, constraints.maxHeight - 64),
-                        right: 42,
+                        top: (topOffset + 3)
+                            .clamp(8.0, constraints.maxHeight - 56),
+                        right: _thumbWidth + 8,
                         child: Material(
-                          color: scheme.primary,
-                          elevation: 4,
+                          color: scheme.surfaceContainerHigh,
+                          elevation: 8,
                           borderRadius: const BorderRadius.only(
-                            topLeft: Radius.circular(28),
-                            topRight: Radius.circular(28),
-                            bottomLeft: Radius.circular(28),
+                            topLeft: Radius.circular(24),
+                            topRight: Radius.circular(24),
+                            bottomLeft: Radius.circular(24),
                             bottomRight: Radius.circular(4),
                           ),
-                          child: SizedBox(
-                            width: 56,
-                            height: 56,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              minWidth: 84,
+                              minHeight: 48,
+                            ),
                             child: Center(
-                              child: Text(
-                                s.letter,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .headlineSmall
-                                    ?.copyWith(
-                                      color: scheme.onPrimary,
-                                      fontWeight: FontWeight.w700,
-                                    ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 16),
+                                child: Text(
+                                  s.letter,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .headlineSmall
+                                      ?.copyWith(
+                                        fontSize: 22,
+                                        color: scheme.primary,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                ),
                               ),
                             ),
                           ),

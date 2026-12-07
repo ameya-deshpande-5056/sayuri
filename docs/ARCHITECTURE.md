@@ -21,25 +21,22 @@ SQL to keep every query auditable in one file.
 
 `lib/main.dart`
 
-1. `MediaKit.ensureInitialized()` — loads libmpv/FFmpeg before any engine.
-2. Edge-to-edge system bars on Android/iOS.
-3. Opens `SharedPreferences` and `SayuriDatabase` (app support directory,
+1. `WidgetsFlutterBinding.ensureInitialized()` and bounds Flutter's decoded `imageCache` (`250` items / `64 MiB`) for low-end RAM budgets.
+2. `MediaKit.ensureInitialized()` — loads libmpv/FFmpeg before any engine.
+3. Edge-to-edge system bars on Android/iOS.
+4. Opens `SharedPreferences` and `SayuriDatabase` (app support directory,
    `sayuri.sqlite`).
-4. `ProviderScope` overrides `sharedPreferencesProvider`, `databaseProvider`.
-5. `SayuriApp` watches `settingsProvider`, starts `backupSchedulerProvider` and
+5. `ProviderScope` overrides `sharedPreferencesProvider`, `databaseProvider`.
+6. `SayuriApp` watches `settingsProvider`, starts `backupSchedulerProvider` and
    `nativeMediaSessionProvider`, then mounts `MaterialApp.router`.
 
 ## Library scan
 
-`features/library/data/media_scanner.dart`
+`features/library/data/media_scanner.dart` & `android/…/MediaStoreScanner.kt`
 
-- Walks the configured folders, skips excluded folders, and honours the scan
-  progress setting.
-- For each file it reads tags/artwork with `TagIO` (`tags/data/tag_io.dart`),
-  writes cached artwork to the app support directory, probes the duration with
-  the universal engine (`DurationProbe`) and upserts a `SongDraft`.
-- `songs.file_path` is unique, so a rescan updates in place; deleted files are
-  pruned by path.
+- **Android fast path:** `MediaStoreScanner` issues a single indexed `ContentResolver` query (`is_music != 0 AND title != ''`), skips synchronous thumbnail decoding during the scan, and commits all new/changed `SongDraft`s in one SQLite transaction. Uncached album covers are resolved lazily in the background via `resolveArtworkAsync` (`2–4` worker threads).
+- **Desktop / fallback path:** Walks the configured folders, skips excluded folders, and parses tags concurrently across a `2–4` worker isolate pool (`chunkSize = 32`), caching content-keyed artwork (`<= 640 px`) and probing durations with `DurationProbe`.
+- **Delta & stats safety:** `startup_scan.dart` triggers a fast incremental delta sync on launch (`15 s` cooldown), skipping UI rebuilds when `ScanResult.changed` is false. `songs.file_path` is unique, so rescans update metadata in place without touching `play_count`, `last_played`, `is_favorite`, or `play_events`; `_prune` skips unreachable/unmounted roots and `removeSongs` chunks deletes into `<= 900` bind parameters.
 
 The database (`core/database/sayuri_database.dart`, schema v2, raw SQL) holds
 `songs`, `playlists`, `playlist_songs`, `play_events`, `pinned_items`,

@@ -250,11 +250,16 @@ class FfmpegAudioEngine implements AudioEngine {
     if (_disposed) return;
     _disposed = true;
     EngineRegistry.forget(this);
+    // Start native player disposal FIRST so media_kit clears its libmpv wakeup
+    // callback synchronously before any async stream-cancellation gaps;
+    // otherwise onDetach can tear down the isolate while mpv is still calling
+    // the deleted FFI callback (media-kit#1477).
+    final playerDispose = _player.dispose();
     for (final subscription in _subscriptions) {
       await subscription.cancel();
     }
     await _states.close();
     await _errors.close();
-    await _player.dispose();
+    await playerDispose;
   }
 }

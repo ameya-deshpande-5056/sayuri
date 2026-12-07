@@ -70,9 +70,27 @@ class MainActivity : FlutterActivity() {
                     val artworkDir = call.argument<String>("artworkDir")
                     MediaStoreScanner.scan(applicationContext, artworkDir, result)
                 }
+                "resolveSongArtwork" -> {
+                    val songId = (call.argument<Number>("songId"))?.toLong() ?: -1L
+                    val albumId = (call.argument<Number>("albumId"))?.toLong() ?: -1L
+                    val songPath = call.argument<String>("songPath") ?: ""
+                    val artworkDir = call.argument<String>("artworkDir")
+                    MediaStoreScanner.resolveArtworkAsync(
+                        applicationContext,
+                        songId,
+                        albumId,
+                        songPath,
+                        artworkDir,
+                        result,
+                    )
+                }
                 "requestPinWidget" -> {
                     val style = call.argument<String>("style") ?: ""
                     result.success(requestPinWidget(style))
+                }
+                "moveTaskToBack" -> {
+                    moveTaskToBack(true)
+                    result.success(null)
                 }
                 "writeMediaStoreFile" -> {
                     val path = call.argument<String>("path")

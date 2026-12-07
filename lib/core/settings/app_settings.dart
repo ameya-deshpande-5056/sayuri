@@ -26,13 +26,13 @@ enum PaletteVariant {
 }
 
 class DelimiterConfig {
-  const DelimiterConfig({this.artists = ',;/&', this.genres = ',;'});
+  const DelimiterConfig({this.artists = ',;', this.genres = ',;'});
   final String artists, genres;
   DelimiterConfig copyWith({String? artists, String? genres}) =>
       DelimiterConfig(artists: artists ?? this.artists, genres: genres ?? this.genres);
   Map<String, Object?> toJson() => {'artists': artists, 'genres': genres};
   factory DelimiterConfig.fromJson(Map<String, Object?> json) => DelimiterConfig(
-        artists: json['artists'] as String? ?? ',;/&',
+        artists: json['artists'] as String? ?? ',;',
         genres: json['genres'] as String? ?? ',;',
       );
 }
@@ -89,6 +89,7 @@ class AppSettings {
     this.virtualizer = 0.0,
     this.autoEqProfileId,
     this.delimiters = const DelimiterConfig(),
+    this.alwaysNavigateToFirstArtist = false,
     this.scanFolders = const [],
     this.excludedFolders = const [],
     this.backupInterval = 'off',
@@ -137,6 +138,7 @@ class AppSettings {
   final double bassBoost, virtualizer;
   final String? autoEqProfileId;
   final DelimiterConfig delimiters;
+  final bool alwaysNavigateToFirstArtist;
   final List<String> scanFolders, excludedFolders;
   final String backupInterval;
   final DateTime? lastBackupAt;
@@ -168,7 +170,7 @@ class AppSettings {
     String? equalizerPreset, List<double>? equalizerGains,
     double? bassBoost, double? virtualizer,     String? autoEqProfileId,
     bool clearAutoEqProfile = false,
-    DelimiterConfig? delimiters, List<String>? scanFolders, List<String>? excludedFolders,
+    DelimiterConfig? delimiters, bool? alwaysNavigateToFirstArtist, List<String>? scanFolders, List<String>? excludedFolders,
     String? backupInterval, DateTime? lastBackupAt, bool? showScanProgress,
     List<String>? metadataProviders, String? lastfmApiKey, bool? onlineLyricsEnabled,
     List<ShortcutCategory>? shortcutCategories,
@@ -201,6 +203,8 @@ class AppSettings {
         bassBoost: bassBoost ?? this.bassBoost, virtualizer: virtualizer ?? this.virtualizer,
         autoEqProfileId: clearAutoEqProfile ? null : (autoEqProfileId ?? this.autoEqProfileId),
         delimiters: delimiters ?? this.delimiters,
+        alwaysNavigateToFirstArtist:
+            alwaysNavigateToFirstArtist ?? this.alwaysNavigateToFirstArtist,
         scanFolders: scanFolders ?? this.scanFolders,
         excludedFolders: excludedFolders ?? this.excludedFolders,
         backupInterval: backupInterval ?? this.backupInterval,
@@ -233,7 +237,9 @@ class AppSettings {
     'equalizerBands': equalizerBands, 'equalizerEnabled': equalizerEnabled,
     'equalizerPreset': equalizerPreset, 'equalizerGains': equalizerGains,
     'bassBoost': bassBoost, 'virtualizer': virtualizer, 'autoEqProfileId': autoEqProfileId,
-    'delimiters': delimiters.toJson(), 'scanFolders': scanFolders,
+    'delimiters': delimiters.toJson(),
+    'alwaysNavigateToFirstArtist': alwaysNavigateToFirstArtist,
+    'scanFolders': scanFolders,
     'excludedFolders': excludedFolders, 'backupInterval': backupInterval,
     'lastBackupAt': lastBackupAt?.toIso8601String(), 'showScanProgress': showScanProgress,
     'metadataProviders': metadataProviders, 'lastfmApiKey': lastfmApiKey,
@@ -283,6 +289,7 @@ class AppSettings {
       virtualizer: (pick<num>('virtualizer') ?? d.virtualizer).toDouble(),
       autoEqProfileId: pick<String>('autoEqProfileId'),
       delimiters: json['delimiters'] is Map ? DelimiterConfig.fromJson((json['delimiters'] as Map).cast<String, Object?>()) : d.delimiters,
+      alwaysNavigateToFirstArtist: pick<bool>('alwaysNavigateToFirstArtist') ?? d.alwaysNavigateToFirstArtist,
       scanFolders: strs('scanFolders'),
       excludedFolders: strs('excludedFolders'),
       backupInterval: pick<String>('backupInterval') ?? d.backupInterval,

@@ -17,6 +17,11 @@ import 'features/player/data/player_controller.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // Keep decoded thumbnail cache bounded for low-end devices while keeping
+  // visible list/grid artwork hot.
+  PaintingBinding.instance.imageCache.maximumSize = 250;
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 64 << 20;
+
   // libmpv/FFmpeg powers the universal engine on every platform.
   MediaKit.ensureInitialized();
 

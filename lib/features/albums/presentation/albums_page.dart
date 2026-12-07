@@ -30,7 +30,11 @@ class _AlbumsPageState extends ConsumerState<AlbumsPage> {
   Widget build(BuildContext context) {
     final albums = ref.watch(allAlbumsProvider);
     final settings = ref.watch(settingsProvider);
-    final columns = settings.gridCount.clamp(1, 5);
+    final baseColumns = settings.gridCount.clamp(1, 5);
+    final isWide = MediaQuery.sizeOf(context).shortestSide >= 600 ||
+        MediaQuery.sizeOf(context).width >= 720;
+    final columns =
+        baseColumns == 1 ? 1 : (isWide ? baseColumns.clamp(3, 5) : baseColumns);
 
     return ScrollAware(
       child: albums.when(
@@ -207,7 +211,7 @@ class _AlbumTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return InkWell(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(22),
       onTap: () => context.push(
         '/album?name=${Uri.encodeQueryComponent(album.name)}'
         '&artist=${Uri.encodeQueryComponent(album.artist)}',
@@ -216,36 +220,56 @@ class _AlbumTile extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) => AlbumArtwork(
-                path: album.artworkPath,
-                label: album.name,
-                size: constraints.maxWidth,
-                borderRadius: 16,
-              ),
+            child: AspectRatio(
+              aspectRatio: 1,
+              child: Stack(
+              fit: StackFit.expand,
+              children: [
+                LayoutBuilder(
+                  builder: (context, constraints) => AlbumArtwork(
+                    path: album.artworkPath,
+                    label: album.name,
+                    size: constraints.maxWidth,
+                    borderRadius: 22,
+                  ),
+                ),
+                Positioned(
+                  right: 8,
+                  bottom: 8,
+                  child: Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainerHigh.withValues(alpha: 0.85),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Icon(
+                      Icons.play_arrow_rounded,
+                      size: 20,
+                      color: scheme.onSurface,
+                    ),
+                  ),
+                ),
+              ],
+            ),
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Text(
             album.name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontWeight: FontWeight.w600),
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
           ),
+          const SizedBox(height: 2),
           Text(
             album.artist,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
-          ),
-          Text(
-            '${plural(album.songCount, 'song')} · ${formatTotalDuration(album.duration)}',
-            maxLines: 1,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
+            style: TextStyle(
+              fontSize: 13,
+              color: scheme.onSurfaceVariant,
+            ),
           ),
         ],
       ),

@@ -86,120 +86,205 @@ class StatsPage extends ConsumerWidget {
               ],
             );
           }
+          final events = ref.watch(statsEventsProvider).valueOrNull ?? const [];
           return ListView(
-            padding: const EdgeInsets.only(bottom: 32),
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 150),
             children: [
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                child: SegmentedPills<StatsRange>(
-                  values: StatsRange.values,
-                  selected: range,
-                  labelBuilder: (value) => value.label,
-                  onSelected: (value) =>
-                      ref.read(statsRangeProvider.notifier).state = value,
+                padding: const EdgeInsets.fromLTRB(4, 0, 4, 14),
+                child: Text(
+                  'Listening stats',
+                  style: Theme.of(context).textTheme.headlineLarge?.copyWith(
+                        fontSize: 36,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -1.2,
+                      ),
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              _OtoSegmentedControl<StatsRange>(
+                values: StatsRange.values,
+                selected: range,
+                labelBuilder: (value) => value.label,
+                onSelected: (value) =>
+                    ref.read(statsRangeProvider.notifier).state = value,
+              ),
+              const SizedBox(height: 18),
+              // Hero card (24dp radius, 16dp padding, 60sp hero count)
+              _StatCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'TIME LISTENED',
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 1.2,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      formatTotalDuration(data.totalListened),
+                      style: TextStyle(
+                        fontSize: 60,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -2.4,
+                        height: 1.0,
+                        color: scheme.onSurface,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      '${data.totalPlays} plays · Avg ${formatTotalDuration(data.averagePerDay)} / day',
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 18),
+              // 2-col row: Streak + Top Artist (18dp gap, minHeight 150)
+              IntrinsicHeight(
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Expanded(
-                      child: InfoCard(
-                        title: 'listened',
-                        value: formatTotalDuration(data.totalListened),
-                        icon: Icons.timer_outlined,
+                      child: _StatCard(
+                        minHeight: 150,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'LONGEST STREAK',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .labelSmall
+                                  ?.copyWith(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: 1.2,
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                            ),
+                            Text(
+                              '${data.streak}d',
+                              style: TextStyle(
+                                fontSize: 34,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -1.0,
+                                color: scheme.onSurface,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                            Text(
+                              data.busiestDay != null
+                                  ? 'Peak: ${data.busiestDay!.minutes}m'
+                                  : 'Keep listening',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(color: scheme.onSurfaceVariant),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 18),
                     Expanded(
-                      child: InfoCard(
-                        title: 'plays',
-                        value: '${data.totalPlays}',
-                        icon: Icons.play_circle_outline_rounded,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: InfoCard(
-                        title: 'day streak',
-                        value: '${data.streak}',
-                        icon: Icons.local_fire_department_outlined,
+                      child: _StatCard(
+                        minHeight: 150,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'TOP ARTIST',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .labelSmall
+                                  ?.copyWith(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: 1.2,
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                            ),
+                            if (data.topArtists.isNotEmpty) ...[
+                              AlbumArtwork(
+                                path: data.topArtists.first.artworkPath,
+                                label: data.topArtists.first.label,
+                                size: 48,
+                                borderRadius: 24,
+                                icon: Icons.person_rounded,
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                data.topArtists.first.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleMedium
+                                    ?.copyWith(fontWeight: FontWeight.w700),
+                              ),
+                              Text(
+                                '${data.topArtists.first.value} plays',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodySmall
+                                    ?.copyWith(color: scheme.onSurfaceVariant),
+                              ),
+                            ] else
+                              Text(
+                                '—',
+                                style: TextStyle(
+                                  fontSize: 34,
+                                  fontWeight: FontWeight.w800,
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Text(
-                              'Activity',
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                            const Spacer(),
-                            if (data.busiestDay != null)
-                              Text(
-                                'Busiest: ${data.busiestDay!.minutes} min',
-                                style: Theme.of(context).textTheme.labelSmall,
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        _Heatmap(days: data.heatmap),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Text(
-                              'Average ${formatTotalDuration(data.averagePerDay)} a day',
-                              style: Theme.of(context).textTheme.labelSmall,
-                            ),
-                            const Spacer(),
-                            Text(
-                              'Less',
-                              style: Theme.of(context).textTheme.labelSmall,
-                            ),
-                            const SizedBox(width: 6),
-                            for (var level = 0; level < 5; level++)
-                              Container(
-                                margin: const EdgeInsets.only(right: 3),
-                                width: 12,
-                                height: 12,
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(3),
-                                  color: _heatColor(scheme, level),
-                                ),
-                              ),
-                            const SizedBox(width: 6),
-                            Text(
-                              'More',
-                              style: Theme.of(context).textTheme.labelSmall,
-                            ),
-                          ],
-                        ),
-                      ],
+              const SizedBox(height: 18),
+              // 7x6 When-you-listen Heatmap card
+              _StatCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'When you listen',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
                     ),
-                  ),
+                    const SizedBox(height: 18),
+                    _SevenBySixHeatmap(events: events),
+                  ],
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                child: _StatRings(stats: data),
-              ),
+              const SizedBox(height: 18),
+              _StatRings(stats: data),
+              const SizedBox(height: 18),
               const SectionHeader(title: 'Top songs'),
               for (final entry in data.topSongs)
                 ListTile(
                   leading: AlbumArtwork(
                     path: entry.artworkPath,
                     label: entry.label,
-                    size: 44,
-                    borderRadius: 10,
+                    size: 46,
+                    borderRadius: 12,
                   ),
                   title: Text(entry.label, maxLines: 1),
                   subtitle: Text(entry.subtitle ?? '', maxLines: 1),
@@ -211,14 +296,26 @@ class StatsPage extends ConsumerWidget {
               const SectionHeader(title: 'Top albums'),
               for (final entry in data.topAlbums)
                 ListTile(
-                  leading: const Icon(Icons.album_rounded),
+                  leading: AlbumArtwork(
+                    path: entry.artworkPath,
+                    label: entry.label,
+                    size: 46,
+                    borderRadius: 12,
+                    icon: Icons.album_rounded,
+                  ),
                   title: Text(entry.label, maxLines: 1),
                   trailing: Text('${entry.value} plays'),
                 ),
               const SectionHeader(title: 'Top artists'),
               for (final entry in data.topArtists)
                 ListTile(
-                  leading: const Icon(Icons.person_rounded),
+                  leading: AlbumArtwork(
+                    path: entry.artworkPath,
+                    label: entry.label,
+                    size: 46,
+                    borderRadius: 23,
+                    icon: Icons.person_rounded,
+                  ),
                   title: Text(entry.label, maxLines: 1),
                   trailing: Text('${entry.value} plays'),
                 ),
@@ -228,81 +325,197 @@ class StatsPage extends ConsumerWidget {
       ),
     );
   }
-
-  static Color _heatColor(ColorScheme scheme, int level) {
-    return switch (level) {
-      0 => scheme.surfaceContainerHighest,
-      1 => scheme.primary.withValues(alpha: 0.2),
-      2 => scheme.primary.withValues(alpha: 0.4),
-      3 => scheme.primary.withValues(alpha: 0.7),
-      _ => scheme.primary,
-    };
-  }
 }
 
-class _Heatmap extends StatelessWidget {
-  const _Heatmap({required this.days});
+class _StatCard extends StatelessWidget {
+  const _StatCard({required this.child, this.minHeight});
 
-  final List<HeatmapDay> days;
+  final Widget child;
+  final double? minHeight;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    if (days.isEmpty) {
-      return Text('No activity yet', style: Theme.of(context).textTheme.bodySmall);
+    return Container(
+      constraints: minHeight != null ? BoxConstraints(minHeight: minHeight!) : null,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: child,
+    );
+  }
+}
+
+class _OtoSegmentedControl<T> extends StatelessWidget {
+  const _OtoSegmentedControl({
+    required this.values,
+    required this.selected,
+    required this.labelBuilder,
+    required this.onSelected,
+  });
+
+  final List<T> values;
+  final T selected;
+  final String Function(T) labelBuilder;
+  final ValueChanged<T> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final selectedIndex = values.indexOf(selected).clamp(0, values.length - 1);
+    return Container(
+      height: 40,
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final segWidth = constraints.maxWidth / values.length;
+          return Stack(
+            children: [
+              AnimatedPositioned(
+                duration: const Duration(milliseconds: 280),
+                curve: const Cubic(0.3, 0.7, 0.4, 1.0),
+                left: selectedIndex * segWidth,
+                top: 0,
+                bottom: 0,
+                width: segWidth,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: scheme.primary,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+              ),
+              Row(
+                children: [
+                  for (final value in values)
+                    Expanded(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => onSelected(value),
+                        child: Center(
+                          child: Text(
+                            labelBuilder(value),
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: value == selected
+                                  ? FontWeight.w700
+                                  : FontWeight.w600,
+                              color: value == selected
+                                  ? scheme.onPrimary
+                                  : scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _SevenBySixHeatmap extends StatelessWidget {
+  const _SevenBySixHeatmap({required this.events});
+
+  final List<ListeningEvent> events;
+
+  static const _days = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+  static const _hours = ['Night', 'Early', 'Morn', 'Midday', 'Eve', 'Late'];
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final grid = List.generate(7, (_) => List<int>.filled(6, 0));
+    var maxBucket = 1;
+    for (final e in events) {
+      final d = e.playedAt.weekday - 1;
+      final h = (e.playedAt.hour ~/ 4).clamp(0, 5);
+      final next = ++grid[d][h];
+      if (next > maxBucket) maxBucket = next;
     }
-    final busiest = days.reduce(
-      (a, b) => a.listened >= b.listened ? a : b,
-    ).listened;
-    final columns = ((days.length / 7).ceil()).clamp(1, 53);
-    return SizedBox(
-      height: 7 * 14,
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (var weekday = 0; weekday < 7; weekday++)
-            Row(
+          Padding(
+            padding: const EdgeInsets.only(left: 22, bottom: 6),
+            child: Row(
               children: [
-                for (var column = 0; column < columns; column++)
-                  _cell(days, column * 7 + weekday, busiest, scheme),
+                for (var c = 0; c < 6; c++)
+                  Container(
+                    width: 34,
+                    margin: EdgeInsets.only(right: c < 5 ? 7 : 0),
+                    alignment: Alignment.center,
+                    child: Text(
+                      _hours[c],
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 8.5,
+                        fontWeight: FontWeight.w500,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
               ],
+            ),
+          ),
+          for (var r = 0; r < 7; r++)
+            Padding(
+              padding: EdgeInsets.only(bottom: r < 6 ? 7 : 0),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 16,
+                    child: Text(
+                      _days[r],
+                      style: TextStyle(
+                        fontSize: 9,
+                        fontWeight: FontWeight.w500,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  for (var c = 0; c < 6; c++)
+                    Tooltip(
+                      message: '${_days[r]} · ${_hours[c]}: ${grid[r][c]} plays',
+                      child: Container(
+                        width: 34,
+                        height: 34,
+                        margin: EdgeInsets.only(right: c < 5 ? 7 : 0),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(8),
+                          color: _bucketColor(scheme, grid[r][c], maxBucket),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
         ],
       ),
     );
   }
 
-  Widget _cell(
-    List<HeatmapDay> days,
-    int index,
-    Duration busiest,
-    ColorScheme scheme,
-  ) {
-    if (index >= days.length) {
-      return const SizedBox(width: 14, height: 14);
-    }
-    final day = days[index];
-    final level = ListeningStats.heatLevel(day.listened, busiest);
-    return Padding(
-      padding: const EdgeInsets.only(right: 2, bottom: 2),
-      child: Tooltip(
-        message: '${formatRelativeDate(day.date)} · ${day.minutes} min',
-        child: Container(
-          width: 12,
-          height: 12,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(3),
-            color: switch (level) {
-              0 => scheme.surfaceContainerHighest,
-              1 => scheme.primary.withValues(alpha: 0.25),
-              2 => scheme.primary.withValues(alpha: 0.45),
-              3 => scheme.primary.withValues(alpha: 0.7),
-              _ => scheme.primary,
-            },
-          ),
-        ),
-      ),
-    );
+  static Color _bucketColor(ColorScheme scheme, int count, int maxCount) {
+    if (count <= 0) return scheme.surfaceContainerHighest;
+    final ratio = count / maxCount;
+    if (ratio <= 0.25) return scheme.primary.withValues(alpha: 0.24);
+    if (ratio <= 0.5) return scheme.primary.withValues(alpha: 0.48);
+    if (ratio <= 0.75) return scheme.primary.withValues(alpha: 0.74);
+    return scheme.primary;
   }
 }
 
@@ -316,54 +529,67 @@ class _StatRings extends StatelessWidget {
     final rings = stats.ringFractions;
     if (rings.isEmpty) return const SizedBox.shrink();
     final scheme = Theme.of(context).colorScheme;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('This week', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 14),
-            SizedBox(
-              height: 140,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [
-                  for (final ring in rings)
-                    Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SizedBox(
-                          width: 52,
-                          height: 52,
-                          child: Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              CircularProgressIndicator(
-                                value: ring.$2.clamp(0.0, 1.0),
-                                strokeWidth: 5,
-                                backgroundColor: scheme.surfaceContainerHighest,
-                              ),
-                              if (stats.busiestDay != null)
-                                Text(
-                                  '${(ring.$2 * stats.busiestDay!.minutes).round()}',
-                                  style: Theme.of(context).textTheme.labelSmall,
-                                ),
-                            ],
+    return _StatCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'This week',
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                ),
+          ),
+          const SizedBox(height: 18),
+          Wrap(
+            spacing: 14,
+            runSpacing: 14,
+            alignment: WrapAlignment.spaceEvenly,
+            children: [
+              for (final ring in rings)
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 56,
+                      height: 56,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          CircularProgressIndicator(
+                            value: ring.$2.clamp(0.0, 1.0),
+                            strokeWidth: 6,
+                            strokeCap: StrokeCap.round,
+                            backgroundColor: scheme.surfaceContainerHighest,
                           ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          _weekdayName(ring.$1),
-                          style: Theme.of(context).textTheme.labelSmall,
-                        ),
-                      ],
+                          if (stats.busiestDay != null)
+                            Text(
+                              '${(ring.$2 * stats.busiestDay!.minutes).round()}',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
-                ],
-              ),
-            ),
-          ],
-        ),
+                    const SizedBox(height: 6),
+                    SizedBox(
+                      width: 56,
+                      child: Text(
+                        _weekdayName(ring.$1),
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 10.5),
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }

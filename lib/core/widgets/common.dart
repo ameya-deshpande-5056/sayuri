@@ -41,6 +41,8 @@ class AlbumArtwork extends StatelessWidget {
                 File(rawPath),
                 fit: BoxFit.cover,
                 cacheWidth: cachePx,
+                filterQuality: FilterQuality.low,
+                gaplessPlayback: true,
                 errorBuilder: (_, __, ___) => _Fallback(
                   label: label,
                   icon: icon,
@@ -69,7 +71,9 @@ class _Fallback extends StatelessWidget {
         .withSaturation(0.45)
         .withLightness(Theme.of(context).brightness == Brightness.dark ? 0.24 : 0.86)
         .toColor();
-    final end = HSLColor.fromColor(start).withHue((hash % 360).toDouble() + 40).toColor();
+    final end = HSLColor.fromColor(start)
+        .withHue((((hash % 360) + 40) % 360).toDouble())
+        .toColor();
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -346,9 +350,10 @@ class SongTile extends StatelessWidget {
       song.displayArtist,
       if (showAlbum) song.displayAlbum,
     ].join(' · ');
-    return Container(
-      color: selected ? scheme.secondaryContainer.withValues(alpha: 0.6) : null,
-      child: ListTile(
+    return RepaintBoundary(
+      child: Container(
+        color: selected ? scheme.secondaryContainer.withValues(alpha: 0.6) : null,
+        child: ListTile(
         onTap: onTap,
         onLongPress: onLongPress,
         leading: selectionMode
@@ -364,15 +369,15 @@ class SongTile extends StatelessWidget {
                       AlbumArtwork(
                         path: song.artworkPath,
                         label: song.displayAlbum,
-                        size: 48,
-                        borderRadius: 10,
+                        size: 46,
+                        borderRadius: 12,
                       ),
                       if (playing)
                         Positioned.fill(
                           child: DecoratedBox(
                             decoration: BoxDecoration(
                               color: Colors.black.withValues(alpha: 0.45),
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(12),
                             ),
                             child: Icon(
                               Icons.graphic_eq_rounded,
@@ -407,14 +412,22 @@ class SongTile extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            fontWeight: FontWeight.w600,
+            fontSize: 15,
+            fontWeight: FontWeight.w500,
             color: playing ? scheme.primary : null,
           ),
         ),
-        subtitle: Text(
-          subtitle,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(
+            subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 13,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
         ),
         trailing: trailing ??
             Text(
@@ -423,6 +436,7 @@ class SongTile extends StatelessWidget {
                     color: scheme.onSurfaceVariant,
                   ),
             ),
+      ),
       ),
     );
   }

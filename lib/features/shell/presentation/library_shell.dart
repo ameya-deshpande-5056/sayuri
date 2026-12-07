@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,7 +11,6 @@ import '../../../core/settings/settings_controller.dart';
 import '../../../core/widgets/common.dart';
 import '../../cast/presentation/cast_button.dart';
 import '../../library/data/library_providers.dart';
-import '../../player/data/engine_registry.dart';
 import '../../player/data/player_controller.dart';
 import '../../player/presentation/player_sheet.dart';
 import '../../player/presentation/sliding_player_overlay.dart';
@@ -56,23 +56,16 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
     ref.read(searchQueryProvider.notifier).state = '';
   }
 
-  /// Closes playback before the activity is finished.
-  ///
-  /// Finishing the activity destroys the Flutter engine and shuts the Dart
-  /// isolate down. media_kit keeps a libmpv wakeup callback per player and only
-  /// clears it in `Player.dispose()`, so a player still alive at that moment
-  /// calls the freed callback from its mpv thread and the VM aborts with
-  /// "Callback invoked after it has been deleted" (media-kit#1477). Disposing
-  /// here is the one exit path the app controls deterministically; Android
-  /// finishes the activity without a Dart callback otherwise.
-  Future<void> _leaveApp() async {
+  /// Moves the task to the background on Android instead of finishing the
+  /// activity or killing playback when the user presses Back at root.
+  Future<void> _moveToBackground() async {
+    if (!Platform.isAndroid) return;
     try {
-      await ref.read(playerControllerProvider.notifier).disposeController();
+      await const MethodChannel('com.sayuri/playback')
+          .invokeMethod<void>('moveTaskToBack');
     } catch (_) {
-      // A decoder that fails to close must still let the app exit.
+      // Ignore if platform channel is unavailable in tests.
     }
-    await EngineRegistry.disposeAll();
-    await SystemNavigator.pop();
   }
 
   @override
@@ -94,6 +87,9 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
     final selectedNavIndex = tabs.indexOf(currentBranchKey);
     final activeKey =
         selectedNavIndex >= 0 ? tabs[selectedNavIndex] : currentBranchKey;
+
+    final isTabletOrWide = MediaQuery.sizeOf(context).shortestSide >= 600 ||
+        MediaQuery.sizeOf(context).width >= 720;
 
     return PopScope(
       canPop: false,
@@ -125,41 +121,82 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
             );
           return;
         }
-        unawaited(_leaveApp());
+        unawaited(_moveToBackground());
       },
       child: Scaffold(
         drawer: const SayuriDrawer(),
         onDrawerChanged: (open) => sayuriRouteObserver.isDrawerOpen.value = open,
         appBar: _searching ? _searchAppBar(context) : _appBar(context, activeKey),
-        body: Column(
+        body: Row(
           children: [
+            if (isTabletOrWide)
+              LayoutBuilder(
+                builder: (context, constraints) => SingleChildScrollView(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                    child: IntrinsicHeight(
+                      child: NavigationRail(
+                        selectedIndex:
+                            selectedNavIndex >= 0 ? selectedNavIndex : 0,
+                        labelType: NavigationRailLabelType.all,
+                        onDestinationSelected: (index) {
+                          ref.read(chromeProvider.notifier).reset();
+                          widget.shell.goBranch(_branchFor(tabs[index]));
+                        },
+                        destinations: [
+                          for (final key in tabs)
+                            NavigationRailDestination(
+                              icon: Icon(_tabs[key]!.$2),
+                              selectedIcon: Icon(_tabs[key]!.$3),
+                              label: Text(_tabs[key]!.$1),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (isTabletOrWide) const VerticalDivider(width: 1, thickness: 1),
             Expanded(
-              child: Stack(
+              child: Column(
                 children: [
-                  widget.shell,
-                  if (_searching) Positioned.fill(child: _SearchOverlay(onClose: _stopSearch)),
+                  Expanded(
+                    child: Stack(
+                      children: [
+                        widget.shell,
+                        if (_searching)
+                          Positioned.fill(
+                            child: _SearchOverlay(onClose: _stopSearch),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (hasSong)
+                    const SizedBox(
+                      height: SlidingPlayerOverlayState.miniPlayerHeight,
+                    ),
                 ],
               ),
             ),
-            if (hasSong)
-              const SizedBox(height: SlidingPlayerOverlayState.miniPlayerHeight),
           ],
         ),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: selectedNavIndex >= 0 ? selectedNavIndex : 0,
-          onDestinationSelected: (index) {
-            ref.read(chromeProvider.notifier).reset();
-            widget.shell.goBranch(_branchFor(tabs[index]));
-          },
-          destinations: [
-            for (final key in tabs)
-              NavigationDestination(
-                icon: Icon(_tabs[key]!.$2),
-                selectedIcon: Icon(_tabs[key]!.$3),
-                label: _tabs[key]!.$1,
+        bottomNavigationBar: isTabletOrWide
+            ? null
+            : NavigationBar(
+                selectedIndex: selectedNavIndex >= 0 ? selectedNavIndex : 0,
+                onDestinationSelected: (index) {
+                  ref.read(chromeProvider.notifier).reset();
+                  widget.shell.goBranch(_branchFor(tabs[index]));
+                },
+                destinations: [
+                  for (final key in tabs)
+                    NavigationDestination(
+                      icon: Icon(_tabs[key]!.$2),
+                      selectedIcon: Icon(_tabs[key]!.$3),
+                      label: _tabs[key]!.$1,
+                    ),
+                ],
               ),
-          ],
-        ),
         backgroundColor: scheme.surface,
       ),
     );

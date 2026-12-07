@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -123,10 +124,21 @@ final allAlbumsProvider = FutureProvider<List<Album>>((ref) async {
   };
 });
 
+final tagDelimitersProvider = Provider<TagDelimiters>((ref) {
+  final delimiters = ref.watch(settingsProvider.select((s) => s.delimiters));
+  return TagDelimiters(
+    artists: delimiters.artists,
+    genres: delimiters.genres,
+  );
+});
+
 final allArtistsProvider = FutureProvider<List<Artist>>((ref) async {
   ref.watch(libraryRevisionProvider);
+  final delimiters = ref.watch(tagDelimitersProvider);
   final sort = ref.watch(artistSortProvider);
-  final artists = await ref.watch(databaseProvider).artists();
+  final artists = await ref
+      .watch(databaseProvider)
+      .artists(delimiters: delimiters);
   return switch (sort) {
     CollectionSort.name => artists
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())),
@@ -138,8 +150,9 @@ final allArtistsProvider = FutureProvider<List<Artist>>((ref) async {
 /// Artists sorted by play count (for the Artists home row, G21).
 final artistGridProvider = FutureProvider<List<ArtistWithCount>>((ref) async {
   ref.watch(libraryRevisionProvider);
+  final delimiters = ref.watch(tagDelimitersProvider);
   final database = ref.watch(databaseProvider);
-  final artists = await database.artistsWithCounts();
+  final artists = await database.artistsWithCounts(delimiters: delimiters);
   return artists.where((a) => a.songCount > 0).toList()
     ..sort((a, b) => b.playCount.compareTo(a.playCount));
 });
@@ -195,8 +208,11 @@ final forgottenArtistsProvider = FutureProvider<List<ArtistWithCount>>((ref) asy
 
 final allGenresProvider = FutureProvider<List<Genre>>((ref) async {
   ref.watch(libraryRevisionProvider);
+  final delimiters = ref.watch(tagDelimitersProvider);
   final sort = ref.watch(genreSortProvider);
-  final genres = await ref.watch(databaseProvider).genres();
+  final genres = await ref
+      .watch(databaseProvider)
+      .genres(delimiters: delimiters);
   return switch (sort) {
     CollectionSort.name => genres
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())),
@@ -280,15 +296,28 @@ final albumSongsProvider =
 final artistSongsProvider =
     FutureProvider.family<List<Song>, String>((ref, artist) async {
   ref.watch(libraryRevisionProvider);
+  final delimiters = ref.watch(tagDelimitersProvider);
   final songs = await ref.watch(allSongsProvider.future);
-  return songs.where((s) => s.artists.contains(artist)).toList();
+  final target = artist.toLowerCase();
+  return songs.where((s) {
+    final split = splitArtists(s.artist, delimiters: delimiters);
+    if (split.isEmpty) return target == 'unknown artist';
+    return split.any((a) => a.toLowerCase() == target);
+  }).toList();
 });
 
 final genreSongsProvider =
     FutureProvider.family<List<Song>, String>((ref, genre) async {
   ref.watch(libraryRevisionProvider);
+  final delimiters = ref.watch(tagDelimitersProvider);
   final songs = await ref.watch(allSongsProvider.future);
-  return songs.where((s) => s.genres.contains(genre)).toList();
+  final target = genre.toLowerCase();
+  return songs
+      .where(
+        (s) => splitGenres(s.genre, delimiters: delimiters)
+            .any((g) => g.toLowerCase() == target),
+      )
+      .toList();
 });
 
 final playlistSongsProvider =
@@ -455,7 +484,9 @@ class ScanController extends StateNotifier<ScanState> {
           lastResult: result,
           progress: ScanProgress(scanned: 1, total: 1),
         );
-        _ref.read(libraryRevisionProvider.notifier).state++;
+        if (result.changed) {
+          _ref.read(libraryRevisionProvider.notifier).state++;
+        }
       }
     } catch (error) {
       if (mounted) {
@@ -482,7 +513,7 @@ class ScanController extends StateNotifier<ScanState> {
             {'artworkDir': artworkDir},
           );
           if (entries != null && entries.isNotEmpty) {
-            return await MediaScanner(database: database)
+            final result = await MediaScanner(database: database)
                 .ingestMediaStoreEntries(
               entries,
               roots: roots,
@@ -490,6 +521,10 @@ class ScanController extends StateNotifier<ScanState> {
               excludedSongs: excludedSongs,
               onProgress: onProgress,
             );
+            // Resolve uncached album artwork lazily in the background so the
+            // library scan finishes in seconds on entry-level devices.
+            unawaited(_warmMediaStoreArtwork(database, entries, artworkDir));
+            return result;
           }
         } on MissingPluginException {
           // Tests and non-Android hosts fall through to the Dart scanner.
@@ -514,6 +549,61 @@ class ScanController extends StateNotifier<ScanState> {
   void cancel() {
     // The next scan pass checks this flag; a running pass is cancelled by the
     // scanner instance it created.
+  }
+
+  static Future<void> _warmMediaStoreArtwork(
+    SayuriDatabase database,
+    List<Map<dynamic, dynamic>> entries,
+    String artworkDir,
+  ) async {
+    const channel = MethodChannel('com.sayuri/playback');
+    final seenAlbums = <int>{};
+    final byAlbum = <int, List<String>>{};
+    final ungrouped = <Map<dynamic, dynamic>>[];
+
+    for (final entry in entries) {
+      final art = entry['artworkPath'] as String?;
+      if (art != null && art.isNotEmpty) continue;
+      final path = entry['path'] as String?;
+      if (path == null || path.isEmpty) continue;
+      final albumId = (entry['albumId'] as num?)?.toInt() ?? -1;
+      if (albumId > 0) {
+        (byAlbum[albumId] ??= []).add(path);
+        if (seenAlbums.add(albumId)) {
+          ungrouped.add(entry);
+        }
+      } else {
+        ungrouped.add(entry);
+      }
+    }
+
+    for (final entry in ungrouped) {
+      final path = entry['path'] as String?;
+      if (path == null || path.isEmpty) continue;
+      final songId = (entry['songId'] as num?)?.toInt() ?? -1;
+      final albumId = (entry['albumId'] as num?)?.toInt() ?? -1;
+      try {
+        final resolved = await channel.invokeMethod<String>(
+          'resolveSongArtwork',
+          {
+            'songId': songId,
+            'albumId': albumId,
+            'songPath': path,
+            'artworkDir': artworkDir,
+          },
+        );
+        if (resolved != null && resolved.isNotEmpty) {
+          final paths = albumId > 0 ? (byAlbum[albumId] ?? [path]) : [path];
+          for (final p in paths) {
+            await database.updateSongArtwork(p, resolved);
+          }
+        }
+      } on MissingPluginException {
+        return;
+      } on PlatformException {
+        // Ignore single-track artwork errors.
+      }
+    }
   }
 }
 

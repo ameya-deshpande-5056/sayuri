@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/models/models.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/widgets/common.dart';
+import '../../../core/widgets/delimiter_picker.dart';
 import '../../library/data/library_providers.dart';
 import '../../player/data/player_controller.dart';
 import '../../player/data/queue.dart';
@@ -24,6 +25,9 @@ class DetailHeader extends StatelessWidget {
     this.networkImageUrl,
     this.bio,
     this.bioSource,
+    this.genres = const [],
+    this.onPin,
+    this.pinned = false,
   });
 
   final String title;
@@ -37,89 +41,337 @@ class DetailHeader extends StatelessWidget {
   final String? networkImageUrl;
   final String? bio;
   final String? bioSource;
+  final List<String> genres;
+  final VoidCallback? onPin;
+  final bool pinned;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final width = MediaQuery.sizeOf(context).width;
-    final artSize = (width * 0.34).clamp(120.0, 180.0);
-    final art = _HeaderArtwork(
-      path: artworkPath,
-      networkUrl: providerPortraitUrl(providerImageUrl: networkImageUrl),
-      label: title,
-      size: artSize,
-      borderRadius: circular ? artSize / 2 : 18,
-      icon: circular ? Icons.person_rounded : Icons.album_rounded,
-    );
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              circular
-                  ? ClipOval(
-                      child: SizedBox(width: artSize, height: artSize, child: art),
-                    )
-                  : art,
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
+    final netUrl = providerPortraitUrl(providerImageUrl: networkImageUrl);
+
+    if (!circular) {
+      // Oto fragment_album_detail: 56% width 1:1 cover with 16dp radius,
+      // 30-34sp w800 title, 56dp Play/Shuffle 16dp-radius buttons.
+      final artSize = (width * 0.56).clamp(168.0, 260.0);
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Container(
+              width: artSize,
+              height: artSize,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.22),
+                    blurRadius: 16,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: _HeaderArtwork(
+                path: artworkPath,
+                networkUrl: netUrl,
+                label: title,
+                size: artSize,
+                borderRadius: 16,
+                icon: Icons.album_rounded,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Text(
+                title,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                      fontSize: 30,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -1.0,
+                      height: 1.1,
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      subtitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                          ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '$subtitle · $trailingText',
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    fontSize: 14,
+                    letterSpacing: -0.25,
+                    color: scheme.onSurfaceVariant,
+                  ),
+            ),
+            if (bio != null && bio!.trim().isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _ArtistBio(text: bio!.trim(), source: bioSource),
+            ],
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: SizedBox(
+                    height: 56,
+                    child: FilledButton.icon(
+                      onPressed: onPlay,
+                      style: FilledButton.styleFrom(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        textStyle: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      icon: const Icon(Icons.play_arrow_rounded, size: 22),
+                      label: const Text('Play'),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      trailingText,
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                          ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: SizedBox(
+                    height: 56,
+                    child: FilledButton.tonalIcon(
+                      onPressed: onShuffle,
+                      style: FilledButton.styleFrom(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        textStyle: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      icon: const Icon(Icons.shuffle_rounded, size: 22),
+                      label: const Text('Shuffle'),
                     ),
-                  ],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    // Oto fragment_detail (Artist/Playlist): 1:0.95 hero image with scrim,
+    // large w800 title, 32dp 8dp-radius genre chips, 48dp 24dp-radius row.
+    final heroHeight = (width * 0.68).clamp(200.0, 320.0);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Stack(
+          alignment: Alignment.bottomLeft,
+          children: [
+            SizedBox(
+              width: double.infinity,
+              height: heroHeight,
+              child: _HeaderArtwork(
+                path: artworkPath,
+                networkUrl: netUrl,
+                label: title,
+                size: heroHeight,
+                borderRadius: 0,
+                icon: Icons.person_rounded,
+              ),
+            ),
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.transparent,
+                      scheme.surface.withValues(alpha: 0.72),
+                      scheme.surface,
+                    ],
+                    stops: const [0.35, 0.78, 1.0],
+                  ),
                 ),
               ),
-            ],
-          ),
-          if (bio != null && bio!.trim().isNotEmpty) ...[
-            const SizedBox(height: 12),
-            _ArtistBio(text: bio!.trim(), source: bioSource),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.headlineLarge?.copyWith(
+                          fontSize: 32,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -1.0,
+                          height: 0.98,
+                        ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '$subtitle · $trailingText',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          fontSize: 14,
+                          letterSpacing: -0.25,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                  ),
+                ],
+              ),
+            ),
           ],
-          const SizedBox(height: 14),
-          Row(
+        ),
+        if (genres.isNotEmpty)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+            child: Row(
+              children: [
+                for (final genre in genres)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Container(
+                      height: 32,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: scheme.surfaceContainerHigh,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        genre,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        if (bio != null && bio!.trim().isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: _ArtistBio(text: bio!.trim(), source: bioSource),
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          child: Row(
             children: [
-              FilledButton.icon(
-                onPressed: onPlay,
-                icon: const Icon(Icons.play_arrow_rounded),
-                label: const Text('Play'),
+              Expanded(
+                child: SizedBox(
+                  height: 48,
+                  child: FilledButton.icon(
+                    onPressed: onPlay,
+                    style: FilledButton.styleFrom(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                      textStyle: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    icon: const Icon(Icons.play_arrow_rounded, size: 24),
+                    label: const Text('Play'),
+                  ),
+                ),
               ),
-              const SizedBox(width: 10),
-              OutlinedButton.icon(
-                onPressed: onShuffle,
-                icon: const Icon(Icons.shuffle_rounded),
-                label: const Text('Shuffle'),
+              const SizedBox(width: 12),
+              SizedBox(
+                width: 48,
+                height: 48,
+                child: FilledButton.tonal(
+                  onPressed: onShuffle,
+                  style: FilledButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                  ),
+                  child: const Icon(Icons.shuffle_rounded, size: 24),
+                ),
               ),
+              if (onPin != null) ...[
+                const SizedBox(width: 12),
+                SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: OutlinedButton(
+                    onPressed: onPin,
+                    style: OutlinedButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                    ),
+                    child: Icon(
+                      pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+                      size: 22,
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Side-by-side header + tracklist in landscape (`br.xml` / `bs.xml`),
+/// vertical scroll in portrait.
+class ResponsiveDetailView extends StatelessWidget {
+  const ResponsiveDetailView({
+    super.key,
+    required this.header,
+    required this.slivers,
+  });
+
+  final Widget header;
+  final List<Widget> slivers;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final isLandscape = size.width > size.height && size.width >= 600;
+    if (!isLandscape) {
+      return CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(child: header),
+          ...slivers,
         ],
-      ),
+      );
+    }
+    final leftWidth = (size.width * 0.40).clamp(300.0, 440.0);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          width: leftWidth,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.only(bottom: 32),
+            child: header,
+          ),
+        ),
+        const VerticalDivider(width: 1, thickness: 1),
+        Expanded(
+          child: CustomScrollView(slivers: slivers),
+        ),
+      ],
     );
   }
 }
@@ -230,11 +482,15 @@ class _ArtistBioState extends State<_ArtistBio> {
                 ),
               if (widget.source != null) ...[
                 if (_collapsible) const SizedBox(width: 12),
-                Text(
-                  'Biography from ${widget.source}',
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
+                Flexible(
+                  child: Text(
+                    'Biography from ${widget.source}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                  ),
                 ),
               ],
             ],
@@ -268,7 +524,7 @@ class AlbumDetailPage extends ConsumerWidget {
         actions: [
           IconButton(
             tooltip: 'Go to artist',
-            onPressed: () => openArtist(context, artist),
+            onPressed: () => openArtistPicker(context, ref, artist),
             icon: const Icon(Icons.person_rounded),
           ),
           IconButton(
@@ -304,29 +560,27 @@ class AlbumDetailPage extends ConsumerWidget {
           }
           final player = ref.read(playerControllerProvider.notifier);
           final total = list.fold(Duration.zero, (t, s) => t + s.duration);
-          return CustomScrollView(
-            slivers: [
-              SliverToBoxAdapter(
-                child: DetailHeader(
-                  title: name,
-                  subtitle: artist,
-                  artworkPath: summary?.artworkPath ?? list.first.artworkPath,
-                  trailingText:
-                      '${plural(list.length, 'song')} · ${formatTotalDuration(total)}'
-                      '${summary?.year == null ? '' : ' · ${summary!.year}'}',
-                  onPlay: () => player.playQueue(
-                    list,
-                    source: PlaybackSource(name, icon: 'album'),
-                  ),
-                  onShuffle: () async {
-                    await player.playQueue(
-                      List<Song>.of(list)..shuffle(),
-                      source: PlaybackSource(name, icon: 'album'),
-                      shuffle: ShuffleMode.songs,
-                    );
-                  },
-                ),
+          return ResponsiveDetailView(
+            header: DetailHeader(
+              title: name,
+              subtitle: artist,
+              artworkPath: summary?.artworkPath ?? list.first.artworkPath,
+              trailingText:
+                  '${plural(list.length, 'song')} · ${formatTotalDuration(total)}'
+                  '${summary?.year == null ? '' : ' · ${summary!.year}'}',
+              onPlay: () => player.playQueue(
+                list,
+                source: PlaybackSource(name, icon: 'album'),
               ),
+              onShuffle: () async {
+                await player.playQueue(
+                  List<Song>.of(list)..shuffle(),
+                  source: PlaybackSource(name, icon: 'album'),
+                  shuffle: ShuffleMode.songs,
+                );
+              },
+            ),
+            slivers: [
               SliverList.builder(
                 itemCount: list.length,
                 itemBuilder: (context, index) {

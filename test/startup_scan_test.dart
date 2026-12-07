@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -164,6 +166,121 @@ void main() {
       expect(preferences.getString(lastScanPreferenceKey), isNull);
       expect(container.read(scanControllerProvider).error, isNotNull);
       expect(container.read(libraryRevisionProvider), 0);
+    });
+  });
+
+  group('fast launch delta sync & stats preservation', () {
+    final now = DateTime(2026, 12, 7, 12);
+
+    test('shouldFastLaunchSync respects empty library, cooldown, and future clock', () {
+      expect(
+        shouldFastLaunchSync(songCount: 0, lastScanAt: null, now: now),
+        isFalse,
+      );
+      expect(
+        shouldFastLaunchSync(
+          songCount: 50,
+          lastScanAt: now.subtract(const Duration(seconds: 5)),
+          now: now,
+        ),
+        isFalse,
+      );
+      expect(
+        shouldFastLaunchSync(
+          songCount: 50,
+          lastScanAt: now.subtract(const Duration(seconds: 20)),
+          now: now,
+        ),
+        isTrue,
+      );
+      expect(
+        shouldFastLaunchSync(
+          songCount: 50,
+          lastScanAt: now.add(const Duration(minutes: 5)),
+          now: now,
+        ),
+        isFalse,
+      );
+    });
+
+    test('preserves play_count, favorite, and play_events across rescans and unmounted roots', () async {
+      final db = SayuriDatabase.memory();
+      addTearDown(db.close);
+      final tempDir = await Directory.systemTemp.createTemp('sayuri_stats_');
+      addTearDown(() => tempDir.delete(recursive: true));
+
+      final songPath = '${tempDir.path}/track.mp3';
+      await File(songPath).writeAsBytes(const [1, 2, 3, 4]);
+
+      final scanner = MediaScanner(database: db, probeDurations: false);
+      await scanner.ingestMediaStoreEntries(
+        [
+          {
+            'path': songPath,
+            'title': 'Track',
+            'artist': 'Artist',
+            'album': 'Album',
+            'durationMs': 180000,
+            'sizeBytes': 4,
+            'dateModifiedMs': 1700000000000,
+          },
+        ],
+        roots: [tempDir.path],
+      );
+
+      final song = (await db.songs()).single;
+      await db.setFavorite(song.id, true);
+      await db.recordPlay(song.id, listened: const Duration(minutes: 2), completed: true);
+
+      // Rescan with updated metadata: stats & favorite stay intact.
+      final rescan = await scanner.ingestMediaStoreEntries(
+        [
+          {
+            'path': songPath,
+            'title': 'Track (Remastered)',
+            'artist': 'Artist',
+            'album': 'Album',
+            'durationMs': 180000,
+            'sizeBytes': 4,
+            'dateModifiedMs': DateTime.now().millisecondsSinceEpoch + 5000,
+          },
+        ],
+        roots: [tempDir.path],
+      );
+      expect(rescan.changed, isTrue);
+
+      final afterRescan = (await db.songs()).single;
+      expect(afterRescan.id, song.id);
+      expect(afterRescan.title, 'Track (Remastered)');
+      expect(afterRescan.isFavorite, isTrue);
+      expect(afterRescan.playCount, 1);
+
+      // Simulate an unmounted root directory: songs under it must NOT be pruned.
+      final unmountedRoot = '${tempDir.path}/unmounted_sd';
+      await db.upsertSongs([
+        SongDraft(path: '$unmountedRoot/sd_track.mp3', title: 'SD Track'),
+      ]);
+      final sdSong = (await db.songs()).firstWhere((s) => s.title == 'SD Track');
+      await db.recordPlay(sdSong.id, listened: const Duration(minutes: 1), completed: true);
+
+      final unmountedScan = await scanner.ingestMediaStoreEntries(
+        [
+          {
+            'path': songPath,
+            'title': 'Track (Remastered)',
+            'artist': 'Artist',
+            'album': 'Album',
+            'durationMs': 180000,
+            'sizeBytes': 4,
+            'dateModifiedMs': 1700000000000,
+          },
+        ],
+        roots: [tempDir.path, unmountedRoot],
+      );
+      expect(unmountedScan.removed, 0);
+      expect(unmountedScan.changed, isFalse);
+      final stillThere = (await db.songs()).firstWhere((s) => s.id == sdSong.id);
+      expect(stillThere.playCount, 1);
     });
   });
 }

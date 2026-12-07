@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.0.3 — 2026-12-07
+
+- Fast library scanning & launch delta sync: Android `MediaStoreScanner` skips
+  synchronous thumbnail compression during scans and resolves uncached album
+  covers lazily in the background (`resolveArtworkAsync`); desktop/fallback scans
+  run tag reads concurrently across worker isolates; single-transaction upserts
+  and unmounted-root prune protection preserve all listening stats (`play_count`,
+  `last_played`, `is_favorite`, `play_events`).
+- Pixel-accurate Now Playing themes: full `Editorial` and `Editorial Blur`
+  layouts (header bar, `1:1` hero card, `FallingLetterTitle`, pill transport,
+  volume/toggle rail, bottom chips, and animated `MistBackdrop` for lyrics),
+  `Material You` / `Material You 2` layouts, `192×192` palette-driven backdrops
+  (`Colored`, `Gradient`, `Blur`, `Gradient Blur`, `Glow`, `Shimmer`), and
+  `AnimatedPlayPauseIcon` vector morphing.
+- Pixel-accurate 1:1 UI surfaces: `SleepTimerDial` (`248×248` dial, `−5/+5 min`
+  pills, stacked `28dp`/`10dp` switch cards), `StatsPage` (`24dp` cards,
+  `40dp` pill segmented control, `7×6` `34dp` heatmap, `56×56` stat rings),
+  `DetailHeader` (`56%` album cover / `1:0.95` artist hero), `HomePage` circular
+  shortcuts & tall smart-playlist tiles, `MiniPlayer`, `OtoFastScroller`, and
+  `SongTile`.
+- Landscape two-pane Now Playing and Detail layouts plus `sw600dp` tablet
+  `NavigationRail` and adaptive grid scaling.
+- 7-style home-screen widget parity across Android, iOS, and macOS (`SayuriWidgetBundle`).
+- Back-navigation & lifecycle stability: root double-back backgrounds the task
+  (`moveTaskToBack`) instead of killing playback; `MediaKitEngine.dispose()`
+  clears the libmpv wakeup callback synchronously on teardown.
+- Artist & genre delimiter fixes: `,;` defaults preserve stylized artist names
+  (e.g. `+a/Alfakyun.`, `MYTH&ROID`), `\/` / `\&` escaping, case-insensitive DB
+  bucketing, multi-artist/genre picker dialogs (`openArtistPicker` /
+  `openGenrePicker`), and *Always navigate to first artist* setting.
+- Artwork pager stays synced to the active track after viewing and dismissing lyrics,
+  and bounded `imageCache` (`250` items / `64 MiB`) keeps scrolling smooth on
+  low-end devices.
+
 ## 0.0.2 — 2026-12-07
 
 - Global sliding player overlay with smooth expand/dismiss and swipe gestures,

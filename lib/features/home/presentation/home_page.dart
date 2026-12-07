@@ -435,35 +435,43 @@ class _Shortcut extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.only(right: 10),
-      child: Material(
-        color: scheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(18),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(18),
-          onTap: onTap,
-          child: SizedBox(
-            width: 104,
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Icon(icon, color: scheme.primary, size: 22),
-                  Flexible(
-                    child: Text(
-                      label,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelLarge,
-                    ),
-                  ),
-                ],
+    return SizedBox(
+      width: 80,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: scheme.secondaryContainer,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                icon,
+                color: scheme.onSecondaryContainer,
+                size: 28,
               ),
             ),
-          ),
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -515,18 +523,32 @@ class _HomeRowSection extends ConsumerWidget {
             child: const Text('Shuffle'),
           ),
         ),
-        SizedBox(
-          height: 188,
-          child: ListView.builder(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            itemCount: row.songs.length,
-            itemBuilder: (context, index) {
-              final song = row.songs[index];
-              return _SongCard(song: song, context_: row.songs);
-            },
+        if (row.kind == HomeRowKind.recentSongs)
+          SizedBox(
+            height: 76,
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: row.songs.length,
+              itemBuilder: (context, index) => _RecentSongPill(
+                song: row.songs[index],
+                context_: row.songs,
+              ),
+            ),
+          )
+        else
+          SizedBox(
+            height: 188,
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: row.songs.length,
+              itemBuilder: (context, index) {
+                final song = row.songs[index];
+                return _SongCard(song: song, context_: row.songs);
+              },
+            ),
           ),
-        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 6, 20, 8),
           child: Text(
@@ -537,6 +559,82 @@ class _HomeRowSection extends ConsumerWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _RecentSongPill extends ConsumerWidget {
+  const _RecentSongPill({required this.song, required this.context_});
+
+  final Song song;
+  final List<Song> context_;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(right: 16),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 150, maxWidth: 220),
+        child: Material(
+          color: scheme.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(20),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(20),
+            onTap: () => ref
+                .read(playerControllerProvider.notifier)
+                .playSong(song, context: context_),
+            child: SizedBox(
+              height: 72,
+              child: Padding(
+                padding: const EdgeInsets.only(right: 16),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: AlbumArtwork(
+                        path: song.artworkPath,
+                        label: song.displayAlbum,
+                        size: 48,
+                        borderRadius: 12,
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    Flexible(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            song.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            song.displayArtist,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -789,31 +887,90 @@ class _SmartPlaylistsRow extends ConsumerWidget {
       children: [
         const SectionHeader(title: 'Smart playlists'),
         SizedBox(
-          height: 64,
+          height: 204,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 16),
             itemCount: playlists.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 10),
+            separatorBuilder: (_, __) => const SizedBox(width: 16),
             itemBuilder: (context, index) {
               final playlist = playlists[index];
               final songs = ref.watch(smartPlaylistSongsProvider(playlist));
-              return ActionChip(
-                avatar: const Icon(Icons.auto_awesome_motion_rounded, size: 18),
-                label: Text(
-                  '${playlist.label}${songs.valueOrNull == null ? '' : ' · ${songs.valueOrNull!.length}'}',
+              final scheme = Theme.of(context).colorScheme;
+              final base = HSLColor.fromColor(scheme.primaryContainer)
+                  .withHue((index * 64.0 + 20) % 360)
+                  .toColor();
+              return Material(
+                color: base,
+                borderRadius: BorderRadius.circular(24),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(24),
+                  onTap: () async {
+                    final list = await ref.read(
+                      smartPlaylistSongsProvider(playlist).future,
+                    );
+                    if (list.isEmpty) return;
+                    await ref.read(playerControllerProvider.notifier).playQueue(
+                          List<Song>.of(list)..shuffle(),
+                          source: PlaybackSource(playlist.label),
+                          shuffle: ShuffleMode.songs,
+                        );
+                  },
+                  child: SizedBox(
+                    width: 150,
+                    height: 200,
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: scheme.onPrimaryContainer.withValues(alpha: 0.12),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              Icons.auto_awesome_motion_rounded,
+                              size: 20,
+                              color: scheme.onPrimaryContainer,
+                            ),
+                          ),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                playlist.label,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleMedium
+                                    ?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      color: scheme.onPrimaryContainer,
+                                    ),
+                              ),
+                              if (songs.valueOrNull != null) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  '${songs.valueOrNull!.length} songs',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: scheme.onPrimaryContainer
+                                        .withValues(alpha: 0.78),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
-                onPressed: () async {
-                  final list = await ref.read(
-                    smartPlaylistSongsProvider(playlist).future,
-                  );
-                  if (list.isEmpty) return;
-                  await ref.read(playerControllerProvider.notifier).playQueue(
-                        List<Song>.of(list)..shuffle(),
-                        source: PlaybackSource(playlist.label),
-                        shuffle: ShuffleMode.songs,
-                      );
-                },
               );
             },
           ),

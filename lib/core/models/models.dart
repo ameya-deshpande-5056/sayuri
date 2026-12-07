@@ -234,7 +234,7 @@ enum SmartPlaylist {
 
 /// Default delimiters used when splitting multi-value artist and genre tags.
 class TagDelimiters {
-  const TagDelimiters({this.artists = ',;/&', this.genres = ',;'});
+  const TagDelimiters({this.artists = ',;', this.genres = ',;'});
 
   final String artists;
   final String genres;
@@ -262,29 +262,28 @@ List<String> splitGenres(String? raw, {TagDelimiters delimiters = const TagDelim
 List<String> _split(String? raw, List<String> tokens) {
   if (raw == null) return const [];
   if (raw.trim().isEmpty) return const [];
-  // Do not split inside "AC/DC" style names: only split on standalone tokens.
   var working = raw;
   final placeholders = <String, String>{};
   var index = 0;
-  for (final token in tokens) {
-    if (token == '/') {
-      // Keep names such as "AC/DC" or "Refused/Not" intact: only split a
-      // slash between two words, never inside a single word pair.
-      working = working.replaceAllMapped(
-        RegExp(r'([A-Za-z]{2,})/([A-Za-z]{2,})'),
-        (m) {
-          final key = '\u0000${index++}\u0000';
-          placeholders[key] = '${m[1]}/${m[2]}';
-          return key;
-        },
-      );
-    }
-  }
+
+  // Preserve backslash-escaped delimiters (e.g. "AC\/DC", "Myth \& Roid").
+  working = working.replaceAllMapped(RegExp(r'\\(.)'), (m) {
+    final key = '\u0000${index++}\u0000';
+    placeholders[key] = m[1]!;
+    return key;
+  });
+
   var parts = <String>[working];
   for (final token in tokens) {
     final next = <String>[];
     for (final part in parts) {
-      next.addAll(part.split(token));
+      if (token == '&') {
+        // Only split "&" when separated by whitespace (e.g. "A & B"), keeping
+        // unspaced names like "MYTH&ROID" and "R&B" intact.
+        next.addAll(part.split(RegExp(r'\s+&\s+')));
+      } else {
+        next.addAll(part.split(token));
+      }
     }
     parts = next;
   }

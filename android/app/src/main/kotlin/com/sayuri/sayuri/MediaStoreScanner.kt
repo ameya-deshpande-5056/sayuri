@@ -23,6 +23,9 @@ import java.util.concurrent.Executors
  */
 object MediaStoreScanner {
     private val executor = Executors.newSingleThreadExecutor()
+    private val artworkExecutor = Executors.newFixedThreadPool(
+        Runtime.getRuntime().availableProcessors().coerceIn(2, 4),
+    )
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val coverNames = setOf(
@@ -46,6 +49,49 @@ object MediaStoreScanner {
                 mainHandler.post {
                     result.error("MEDIASTORE_SCAN_ERROR", e.message, null)
                 }
+            }
+        }
+    }
+
+    /**
+     * Resolves and caches album art for a single song on-demand on a worker
+     * pool so library scans never block on bitmap decoding or JPEG encoding.
+     */
+    fun resolveArtworkAsync(
+        context: Context,
+        songId: Long,
+        albumId: Long,
+        songPath: String,
+        artworkDirPath: String?,
+        result: MethodChannel.Result,
+    ) {
+        artworkExecutor.execute {
+            try {
+                val artworkDir = artworkDirPath?.let { File(it) }
+                    ?: File(context.filesDir, "artwork")
+                if (!artworkDir.exists()) {
+                    artworkDir.mkdirs()
+                }
+                val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+                } else {
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                }
+                val albumArtCache = HashMap<Long, String?>()
+                val folderArtCache = HashMap<String, String?>()
+                val path = resolveArtwork(
+                    context = context,
+                    artworkDir = artworkDir,
+                    albumArtCache = albumArtCache,
+                    folderArtCache = folderArtCache,
+                    songId = songId,
+                    albumId = albumId,
+                    songPath = songPath,
+                    collection = collection,
+                )
+                mainHandler.post { result.success(path) }
+            } catch (_: Exception) {
+                mainHandler.post { result.success(null) }
             }
         }
     }
@@ -87,13 +133,12 @@ object MediaStoreScanner {
         }
 
         val albumArtCache = HashMap<Long, String?>()
-        val folderArtCache = HashMap<String, String?>()
         val songs = ArrayList<Map<String, Any?>>()
 
         resolver.query(
             collection,
             projection.toTypedArray(),
-            "${MediaStore.Audio.Media.IS_MUSIC} != 0",
+            "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.TITLE} != ''",
             null,
             "${MediaStore.Audio.Media._ID} ASC",
         )?.use { cursor ->
@@ -148,19 +193,31 @@ object MediaStoreScanner {
                 val sizeBytes = cursor.getLong(sizeCol)
                 val dateModifiedMs = cursor.getLong(modCol) * 1000L
 
-                val artworkPath = resolveArtwork(
-                    context = context,
-                    artworkDir = artworkDir,
-                    albumArtCache = albumArtCache,
-                    folderArtCache = folderArtCache,
-                    songId = id,
-                    albumId = albumId,
-                    songPath = path,
-                    collection = collection,
-                )
+                // Fast path during scan: only reuse already-cached album art on
+                // disk (O(1) stat per unique albumId). Uncached covers are
+                // resolved lazily on-demand via resolveArtworkAsync so multi-
+                // thousand-song scans finish in seconds on entry-level phones.
+                val artworkPath = if (albumId > 0) {
+                    if (albumArtCache.containsKey(albumId)) {
+                        albumArtCache[albumId]
+                    } else {
+                        val cachedFile = File(artworkDir, "ms_album_$albumId.jpg")
+                        val existing = if (cachedFile.exists() && cachedFile.length() > 0) {
+                            cachedFile.absolutePath
+                        } else {
+                            null
+                        }
+                        albumArtCache[albumId] = existing
+                        existing
+                    }
+                } else {
+                    null
+                }
 
                 songs.add(
                     hashMapOf(
+                        "songId" to id,
+                        "albumId" to albumId,
                         "path" to path,
                         "title" to cursor.getString(titleCol),
                         "artist" to rawArtist,

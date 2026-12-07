@@ -29,12 +29,10 @@ class EngineRegistry {
   static Future<void> disposeAll() async {
     final engines = _live.toList(growable: false);
     _live.clear();
-    for (final engine in engines) {
-      try {
-        await engine.dispose();
-      } catch (_) {
-        // Nothing useful to do while exiting; the other engines still close.
-      }
-    }
+    if (engines.isEmpty) return;
+    await Future.wait([
+      for (final engine in engines)
+        engine.dispose().catchError((_) {}),
+    ]);
   }
 }

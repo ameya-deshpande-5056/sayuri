@@ -8,7 +8,7 @@ Last verified: 2026-12-07, on the owner's Linux machine
 | Check | Command | Result |
 | --- | --- | --- |
 | Static analysis | `flutter analyze` | 0 issues |
-| Unit/widget tests | `flutter test` | 261 / 261 pass |
+| Unit/widget tests | `flutter test` | 277 / 277 pass |
 | Release surface | `python3 tool/validate_release_surface.py` | 324 checks pass across the release workflow, nfpm, Flatpak (including the manifest↔workflow runtime pin), Inno Setup, packaging scripts, pubspec pins, the iOS appiconset, macOS, the Android manifest and monochrome icons, and the iOS/macOS/Windows now-playing surfaces (App Group store, channel agreement, widget extension point, deep-link scheme, CMake/SMTC wiring, the artwork path and thumbnail construction, CI compile steps). Database migrations are not checked here; `database_migration_test.dart` covers them under `flutter test`. |
 | Workflow lint | `actionlint` 1.7.12 | clean on every workflow |
 | Script lint | `shellcheck -x packaging/*/*.sh` 0.10.0 | clean |
@@ -28,7 +28,7 @@ Last verified: 2026-12-07, on the owner's Linux machine
 | Area | State | Evidence |
 | --- | --- | --- |
 | Library scan (folders, excluded folders, delimiters, progress) | Implemented | unit tests, real scan of both reference folders; tag parsing and oversized-cover resizing run on background isolates and folder covers are resolved once per directory, so the scan does not block frames; every reader seeks over what it does not parse — FLAC reads only the metadata blocks, Ogg only the header packets and the last page, ID3v2 only the frames the player uses, and RIFF walks chunk headers to the `ID3 ` chunk instead of a fixed prefix; the Ogg writer streams pages out one at a time rather than buffering the file (`flac_ogg_read_test.dart` asserts a tag read of a 7 MB FLAC / 4 MB Ogg stays under 16 / 256 KiB, that an Ogg comment packet above 8 MB keeps its tags instead of truncating, and that Opus durations use the fixed 48 kHz granule clock); `scanner_artwork_test.dart` proves the scanner writes the embedded cover that `artworkPath` names (and falls back to a folder cover in place), so the flyout and the widgets always get a real file. The cache is content-keyed (one file per distinct cover, shared by every track of the album), covers longer than 640 px on a side are downscaled on a background isolate before they are written, and a rescan deletes covers no song references; before that it wrote a full copy per song at full embedded resolution, which reached hundreds of megabytes of app data on a large library |
-| Automatic launch scan (empty or >7 days stale, records `sayuri.lastScan`) | Implemented (G5) | `startup_scan.dart` + `startup_scan_test.dart` (empty/stale/fresh/future clock, success-only timestamp) |
+| Automatic launch scan (empty/stale + fast 15 s delta sync on launch, preserves listening stats on unmounted roots) | Implemented (G5) | `startup_scan.dart` + `startup_scan_test.dart` (empty/stale/fresh/future clock, fast launch sync, stats & unmounted-root preservation) |
 | M3U/M3U8 **and PLS** playlist import/export | Implemented (G7) | `playlist_import_export_test.dart` |
 | Changelog page fed by the bundled `assets/changelog/CHANGELOG.md` | Implemented (G25) | `changelog_test.dart`, `changelog_page_test.dart` (loads the bundled asset) |
 | Local artwork picking in the tag editor | Implemented (G17 partial) | `tag_editor_artwork_test.dart`: injected picker → cover field → save → `TagIO.read` returns the bytes |
@@ -38,7 +38,7 @@ Last verified: 2026-12-07, on the owner's Linux machine
 | Artist portrait + biography on the artist screen | Implemented (G10) | `artistInfoProvider` merges Last.fm, keyless iTunes and keyless Wikipedia; `artist_info_test.dart`, `artist_detail_test.dart` |
 | Sharing (song file, playlist M3U, text) | Implemented (G15) | `share_service_test.dart` |
 | Seven widget styles | Implemented (G6) | six extra layouts + providers, each with its own picker label, description and preview layout; widgets draw the track cover and cold-start taps open the app |
-| iOS/macOS WidgetKit widgets and Windows transport controls | Implemented, unverified (compiled in CI) | shared App Group snapshot store, `com.sayuri/now-playing` channel, SwiftUI widget (artwork, title/artist, transport Links), MPNowPlayingInfoCenter + remote commands on macOS, Windows System Media Transport Controls with the cover opened and decoded on a thread-pool thread (the class is agile/MTA), never on the Flutter platform thread, and with the flyout cleared rather than showing the previous track's art when that cover file cannot be read; WidgetKit extension targets injected by `tool/configure_widget_targets.rb` in CI; not built on this host. **Widget parity gap:** iOS/macOS currently ship a single WidgetKit style, Windows exposes SMTC only and Linux has no home-screen widget; Android ships seven styles. Bringing all platforms to the full seven-style set is tracked as a standing requirement (AGENTS.md §5) and needs Xcode/Windows hosts to build and verify. |
+| iOS/macOS WidgetKit widgets and Windows transport controls | Implemented, unverified (compiled in CI) | shared App Group snapshot store, `com.sayuri/now-playing` channel, all seven SwiftUI widget styles (`SayuriWidgetBundle` matching Android's seven styles: artwork, title/artist, transport Links), MPNowPlayingInfoCenter + remote commands on macOS, Windows System Media Transport Controls with the cover opened and decoded on a thread-pool thread (the class is agile/MTA), never on the Flutter platform thread, and with the flyout cleared rather than showing the previous track's art when that cover file cannot be read; WidgetKit extension targets injected by `tool/configure_widget_targets.rb` in CI; not built on this host. **Widget parity gap:** Windows exposes SMTC only and Linux has no home-screen widget; Android, iOS, and macOS ship all seven styles. |
 | iOS target (audio session, Now Playing + remote commands, Documents library, Cast entitlements) | Generated and wired | not built (no Xcode on this host) |
 | Release workflow for Android/iOS/Linux/Windows/macOS with in-place upgrades | Implemented | workflow + packaging YAML validated; not yet run on CI |
 | Database (songs, playlists, play events, pinned items, impressions, folder rules; schema v2 with versioned migrations, raw SQL) | Implemented (G23) | database tests; `database_migration_test.dart` upgrades a real v1 file in place |
@@ -78,11 +78,11 @@ Last verified: 2026-12-07, on the owner's Linux machine
 ## Remaining work and gaps
 
 A complete, evidence-based comparison against the decompiled Oto Music 5.1.8 is
-in [OTO_GAP_LIST.md](OTO_GAP_LIST.md): 31 concrete gaps (G1–G31), now **23
-closed and 8 open**; no row is partial. The open rows are localisation (G16),
-wider tag formats (G17), scoped-storage writes (G18), recommendation jobs
-(G22), the external-player task (G24), Android Auto/Cast declarations (G28),
-the media-button receiver (G30) and the editorial letter animation (G31).
+in [OTO_GAP_LIST.md](OTO_GAP_LIST.md): 49 concrete gaps (G1–G49), now **29
+closed, 3 partial, and 17 open** (G31 editorial falling-letter + animated
+play/pause icons, G42 multi-artist/genre picker dialog + "Always navigate to
+first artist", and G49 landscape/tablet layouts closed; remaining open rows are
+localisation G16 and G32–G41, G43–G48).
 
 ### Blocking gaps found by the Oto comparison
 

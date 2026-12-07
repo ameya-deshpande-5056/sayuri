@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show AppExitResponse;
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:dynamic_color/dynamic_color.dart';
@@ -49,6 +50,10 @@ class _SayuriAppState extends ConsumerState<SayuriApp>
     // Last chance to close the decoders before the Dart isolate dies.
     _lifecycle = AppLifecycleListener(
       onDetach: () => unawaited(EngineRegistry.disposeAll()),
+      onExitRequested: () async {
+        await EngineRegistry.disposeAll();
+        return AppExitResponse.exit;
+      },
     );
   }
 

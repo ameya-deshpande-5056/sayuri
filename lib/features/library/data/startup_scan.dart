@@ -34,7 +34,27 @@ bool shouldStartupScan({
   return age > startupScanInterval;
 }
 
-/// Scans the library on launch when it is empty or stale (G5).
+/// Shortest gap between fast incremental launch scans on a populated library
+/// so rapid restarts do not repeat work while new files still appear on launch.
+const fastLaunchScanCooldown = Duration(seconds: 15);
+
+/// Whether a fast incremental delta sync should run on launch for an already
+/// populated library.
+bool shouldFastLaunchSync({
+  required int songCount,
+  required DateTime? lastScanAt,
+  required DateTime now,
+}) {
+  if (songCount <= 0) return false;
+  if (lastScanAt == null) return true;
+  final age = now.difference(lastScanAt);
+  if (age.isNegative) return false;
+  return age >= fastLaunchScanCooldown;
+}
+
+/// Scans the library on launch when it is empty or stale (G5), and runs a fast
+/// incremental delta sync on launch for populated libraries without touching
+/// listening stats.
 ///
 /// Oto's `MusicWorker` syncs on start and on a schedule; Sayuri previously only
 /// scanned from Settings, so a fresh install showed an empty library until the
@@ -61,11 +81,17 @@ final startupScanProvider = Provider<void>((ref) {
         final lastScan = DateTime.tryParse(
           preferences.getString(lastScanPreferenceKey) ?? '',
         );
+        final now = DateTime.now();
         if (!shouldStartupScan(
-          songCount: count,
-          lastScanAt: lastScan,
-          now: DateTime.now(),
-        )) {
+              songCount: count,
+              lastScanAt: lastScan,
+              now: now,
+            ) &&
+            !shouldFastLaunchSync(
+              songCount: count,
+              lastScanAt: lastScan,
+              now: now,
+            )) {
           return;
         }
         await controller.scanAll();

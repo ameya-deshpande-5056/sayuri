@@ -33,6 +33,7 @@ class ScanResult {
     required this.removed,
     required this.skipped,
     required this.errors,
+    this.changed = true,
   });
 
   final int added;
@@ -40,6 +41,9 @@ class ScanResult {
   final int removed;
   final int skipped;
   final List<String> errors;
+
+  /// Whether any rows were actually inserted, modified, or deleted in the DB.
+  final bool changed;
 
   int get total => added + updated + removed;
 
@@ -231,47 +235,64 @@ class MediaScanner {
       toIngest.add(file);
     }
 
-    const chunkSize = 16;
+    // Parallel isolate pool for tag parsing: saturates multi-core I/O + CPU
+    // without blocking the UI isolate, then commits in larger DB waves.
+    const chunkSize = 32;
+    final concurrency = Platform.numberOfProcessors.clamp(2, 4);
+    final chunks = <List<File>>[];
     for (var start = 0; start < toIngest.length; start += chunkSize) {
-      if (_cancelRequested) break;
       final end = (start + chunkSize).clamp(0, toIngest.length);
-      final chunk = toIngest.sublist(start, end);
+      chunks.add(toIngest.sublist(start, end));
+    }
+
+    var processed = 0;
+    for (var wave = 0; wave < chunks.length; wave += concurrency) {
+      if (_cancelRequested) break;
+      final waveEnd = (wave + concurrency).clamp(0, chunks.length);
+      final waveChunks = chunks.sublist(wave, waveEnd);
       onProgress?.call(ScanProgress(
-        scanned: updated + start,
+        scanned: updated + processed,
         total: files.length,
-        currentPath: chunk.first.path,
+        currentPath: waveChunks.first.first.path,
       ));
 
-      final tagResults = await readTagsBatchOffThread(
-        chunk.map((f) => f.path).toList(),
-      );
+      final waveResults = await Future.wait([
+        for (final chunk in waveChunks)
+          readTagsBatchOffThread(chunk.map((f) => f.path).toList()),
+      ]);
+
       final batch = <SongDraft>[];
-      for (var j = 0; j < chunk.length; j++) {
-        if (_cancelRequested) break;
-        final file = chunk[j];
-        final res = tagResults[j];
-        if (res.error != null || res.tags == null) {
-          skipped++;
-          errors.add('${p.basename(file.path)}: ${res.error ?? 'unreadable'}');
-          continue;
-        }
-        try {
-          final draft = await _buildDraft(file, res.tags!, res.sizeBytes);
-          batch.add(draft);
-          if (knownStats.containsKey(file.path)) {
-            updated++;
-          } else {
-            added++;
+      for (var c = 0; c < waveChunks.length; c++) {
+        final chunk = waveChunks[c];
+        final tagResults = waveResults[c];
+        for (var j = 0; j < chunk.length; j++) {
+          if (_cancelRequested) break;
+          final file = chunk[j];
+          final res = tagResults[j];
+          if (res.error != null || res.tags == null) {
+            skipped++;
+            errors.add('${p.basename(file.path)}: ${res.error ?? 'unreadable'}');
+            continue;
           }
-        } catch (error) {
-          skipped++;
-          errors.add('${p.basename(file.path)}: $error');
+          try {
+            final draft = await _buildDraft(file, res.tags!, res.sizeBytes);
+            batch.add(draft);
+            if (knownStats.containsKey(file.path)) {
+              updated++;
+            } else {
+              added++;
+            }
+          } catch (error) {
+            skipped++;
+            errors.add('${p.basename(file.path)}: $error');
+          }
         }
+        processed += chunk.length;
       }
       if (batch.isNotEmpty) {
         await database.upsertSongs(batch);
       }
-      // Hand the event loop back once per chunk so progress renders and cancel
+      // Hand the event loop back once per wave so progress renders and cancel
       // requests land without paying a frame-tick delay on every single file.
       await _yieldToEventLoop();
     }
@@ -291,6 +312,7 @@ class MediaScanner {
       removed: removed,
       skipped: skipped,
       errors: errors,
+      changed: added > 0 || removed > 0 || toIngest.isNotEmpty,
     );
   }
 
@@ -326,12 +348,22 @@ class MediaScanner {
 
   /// Removes entries under the scanned roots that no longer exist on disk or
   /// are now excluded/blacklisted.
+  ///
+  /// Roots that neither exist on disk nor produced any seen entries (e.g. an
+  /// unmounted SD card or unavailable storage) are skipped so listening stats
+  /// (`play_count`, `last_played`, `play_events`) and favorites are never wiped.
   Future<int> _prune(
     List<String> roots,
     Set<String> seen,
     Set<String> excluded,
     Set<String> excludedSongs,
   ) async {
+    final reachableRoots = <String>{
+      for (final root in roots)
+        if (Directory(root).existsSync() ||
+            seen.any((path) => path.startsWith(root)))
+          root,
+    };
     final stale = <int>[];
     for (final song in await database.songs()) {
       if (excludedSongs.contains(song.path) ||
@@ -340,8 +372,14 @@ class MediaScanner {
         continue;
       }
       if (seen.contains(song.path)) continue;
-      final underRoot = roots.any((root) => song.path.startsWith(root));
-      if (!underRoot) continue;
+      String? bestRoot;
+      for (final root in roots) {
+        if (song.path.startsWith(root) &&
+            (bestRoot == null || root.length > bestRoot.length)) {
+          bestRoot = root;
+        }
+      }
+      if (bestRoot == null || !reachableRoots.contains(bestRoot)) continue;
       if (!File(song.path).existsSync()) stale.add(song.id);
     }
     if (stale.isNotEmpty) await database.removeSongs(stale);
@@ -420,8 +458,15 @@ class MediaScanner {
       seenPaths.add(path);
       final sizeBytes = (entry['sizeBytes'] as num?)?.toInt() ?? 0;
       final dateModifiedMs = (entry['dateModifiedMs'] as num?)?.toInt() ?? 0;
-      final artworkPath = entry['artworkPath'] as String?;
       final existing = knownStats[path];
+      var artworkPath = entry['artworkPath'] as String?;
+      // Preserve lazily-resolved artwork if MediaStore didn't report one yet.
+      if ((artworkPath == null || artworkPath.isEmpty) &&
+          existing?.artworkPath != null &&
+          existing!.artworkPath!.isNotEmpty &&
+          File(existing.artworkPath!).existsSync()) {
+        artworkPath = existing.artworkPath;
+      }
       if (existing != null &&
           existing.sizeBytes == sizeBytes &&
           existing.dateModifiedMs - dateModifiedMs > 2000 &&
@@ -464,16 +509,15 @@ class MediaScanner {
       }
     }
 
-    const batchSize = 200;
-    for (var start = 0; start < drafts.length; start += batchSize) {
-      if (_cancelRequested) break;
-      final end = (start + batchSize).clamp(0, drafts.length);
+    if (drafts.isNotEmpty && !_cancelRequested) {
       onProgress?.call(ScanProgress(
-        scanned: start,
+        scanned: 0,
         total: drafts.length,
-        currentPath: drafts[start].path,
+        currentPath: drafts.first.path,
       ));
-      await database.upsertSongs(drafts.sublist(start, end));
+      // Commit all drafts in a single SQLite transaction so we pay one fsync
+      // and one existing-path query instead of per-chunk table scans.
+      await database.upsertSongs(drafts);
       await _yieldToEventLoop();
     }
 
@@ -490,6 +534,7 @@ class MediaScanner {
       removed: removed,
       skipped: skipped,
       errors: errors,
+      changed: drafts.isNotEmpty || removed > 0,
     );
   }
 

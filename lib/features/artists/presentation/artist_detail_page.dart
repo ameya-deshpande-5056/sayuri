@@ -51,31 +51,30 @@ class ArtistDetailPage extends ConsumerWidget {
               .where((album) => album.artist == name)
               .toList();
           final total = list.fold(Duration.zero, (t, s) => t + s.duration);
-          return CustomScrollView(
-            slivers: [
-              SliverToBoxAdapter(
-                child: DetailHeader(
-                  title: name,
-                  subtitle: '${artistAlbums.length} albums · ${plural(list.length, 'song')}',
-                  artworkPath: list.first.artworkPath,
-                  networkImageUrl: info?.imageUrl,
-                  bio: info?.bio,
-                  bioSource: info?.bioSource,
-                  trailingText: formatTotalDuration(total),
-                  circular: true,
-                  onPlay: () => player.playQueue(
-                    list,
-                    source: PlaybackSource(name, icon: 'artist'),
-                  ),
-                  onShuffle: () async {
-                    await player.playQueue(
-                      List<Song>.of(list)..shuffle(),
-                      source: PlaybackSource(name, icon: 'artist'),
-                      shuffle: ShuffleMode.songs,
-                    );
-                  },
-                ),
+          return ResponsiveDetailView(
+            header: DetailHeader(
+              title: name,
+              subtitle:
+                  '${artistAlbums.length} albums · ${plural(list.length, 'song')}',
+              artworkPath: list.first.artworkPath,
+              networkImageUrl: info?.imageUrl,
+              bio: info?.bio,
+              bioSource: info?.bioSource,
+              trailingText: formatTotalDuration(total),
+              circular: true,
+              onPlay: () => player.playQueue(
+                list,
+                source: PlaybackSource(name, icon: 'artist'),
               ),
+              onShuffle: () async {
+                await player.playQueue(
+                  List<Song>.of(list)..shuffle(),
+                  source: PlaybackSource(name, icon: 'artist'),
+                  shuffle: ShuffleMode.songs,
+                );
+              },
+            ),
+            slivers: [
               if (artistAlbums.isNotEmpty)
                 SliverToBoxAdapter(
                   child: Column(

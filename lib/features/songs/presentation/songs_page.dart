@@ -64,6 +64,7 @@ class _SongsPageState extends ConsumerState<SongsPage> {
             labels: list.map((s) => s.title).toList(),
             child: CustomScrollView(
               controller: _scrollController,
+              cacheExtent: 600,
               slivers: [
               SliverToBoxAdapter(
                 child: Padding(

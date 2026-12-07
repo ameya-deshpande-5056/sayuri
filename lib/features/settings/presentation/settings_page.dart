@@ -556,6 +556,15 @@ class SettingsSectionPage extends ConsumerWidget {
               },
             ),
           ),
+          SwitchListTile(
+            title: const Text('Always navigate to first artist'),
+            subtitle: const Text(
+              'Skip the artist picker when a song credits multiple artists',
+            ),
+            value: settings.alwaysNavigateToFirstArtist,
+            onChanged: (value) =>
+                update((s) => s.copyWith(alwaysNavigateToFirstArtist: value)),
+          ),
           const _GroupHeader('Excluded / blacklisted folders'),
           if (allExcludedFolders.isEmpty)
             const ListTile(

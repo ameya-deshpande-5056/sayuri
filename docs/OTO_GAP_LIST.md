@@ -16,12 +16,12 @@ file that implements it; every "open" row says what is missing.
 
 ## Verdict
 
-Sayuri covers the core player, the premium playback surface and most of Oto's
-library features. Of the 31 rows, **25 are closed**, **2 are partial**
-(G18 scoped-storage device check, G28 Auto allowlist/hardware check,
-G30 media-button hardware check) and **3 remain open**: localisation (G16),
-the editorial letter animation (G31) — plus the device-only parts of G18, G28,
-and G30.
+Sayuri covers the core player, the premium playback surface, fast MediaStore/parallel-isolate scanning with lazy artwork and unmounted-root stats protection, pixel-faithful Now Playing themes, and 7-style home-screen widgets on Android, iOS, and macOS.
+
+Of the **49** tracked rows (`G1–G49`, expanded after a full audit of `/home/ameya/Oto_Music-v5.1.8-Brokenn_Patches-v1.6.0-dev.7+hxreborn_s_patches-v1.96.0.apk_Decompiler.com`):
+- **29 are closed** (`G1–G15`, `G17`, `G19–G27`, `G29`, `G31`, `G42`, `G49`)
+- **3 are partial** (`G18` scoped-storage device check, `G28` Auto allowlist/hardware check, `G30` media-button hardware check)
+- **17 are open** (`G16` localisation, plus `G32–G41`, `G43–G48`)
 
 Status key:
 
@@ -68,9 +68,35 @@ durability.
 | G28 | S3 | Android Auto allowlist/car theme missing; Cast reconnection unverified | `AndroidManifest.xml` and `res/values/styles.xml` declare `com.google.android.gms.car.application.theme` (`@style/CarTheme`), `MediaIntentReceiver` and `ReconnectionService`. Oto's `res/xml/a.xml` is Google's signed allowlist and remains deliberately **not** copied (clean-room); head-unit and TV reconnection need real hardware. | **Partial** — needs an allowlist decision and hardware |
 | G29 | S3 | `MUSIC_PLAYER` lacks `APP_MUSIC` | Main manifest now has a second intent filter with `android.intent.action.MUSIC_PLAYER` + `android.intent.category.APP_MUSIC`. No shortcut trampoline was added; shortcuts still route through the main activity. | **Closed** for the category |
 | G30 | S3 | No explicit media-button receiver | `AndroidManifest.xml` declares `androidx.media.session.MediaButtonReceiver` (`ACTION_MEDIA_BUTTON`) and `PlaybackService` (`PlaybackService.kt`) wires `setMediaButtonReceiver` + `MediaButtonReceiver.handleIntent(session, intent)` in `onStartCommand`. Bluetooth/headset button resumption still needs a real device to verify. | **Partial** — compiled into APK; Bluetooth/headset device check outstanding |
-| G31 | S3 | No editorial letter animation/animated icons | Material transitions only; no falling-letter effect or animated icon states. | **Open** |
+| G31 | S3 | No editorial letter animation/animated icons | `FallingLetterTitle` (`now_playing_themes.dart`) implements the editorial staggered falling-letter title animation on track change, and `AnimatedPlayPauseIcon` (`now_playing_themes.dart`, wired in `player_sheet.dart` and `sliding_player_overlay.dart`) animates play/pause vector states across all Now Playing themes and the MiniPlayer. | **Closed** |
+| G32 | S2 | No TTML lyrics or `BackgroundVocal` rendering | Sayuri supports plain, LRC, and enhanced word-level LRC (`karaoke_line.dart`), but not TTML parsing or `BackgroundVocal` styling. | **Open** |
+| G33 | S2 | No playlist duplicate removal or "Save queue as playlist" | Playlists support M3U/M3U8/PLS import/export, but lack duplicate song detection/"Remove duplicates" (`remove_duplicate`) and saving the active queue as a playlist (`save_as_file`). | **Open** |
+| G34 | S2 | No "Delete from device" action | Multi-select and song menus can blacklist/exclude songs, but do not delete audio files from storage (`delete_from_device` with scoped-storage confirmation). | **Open** |
+| G35 | S2 | No duration range filter | Library scan/filtering has no min/max track duration slider (to exclude short notifications/voice notes or long mixes). | **Open** |
+| G36 | S2 | No Album Artists tab or "Include Singles" toggle | `albumArtist` is stored and used for album grouping, but there is no dedicated Album Artists browse tab, "Show Album-Artist" toggle, or "Include Singles" filter. | **Open** |
+| G37 | S2 | No custom artwork picker for albums, artists, or playlists | Tag editor supports picking local artwork per song (`G17`), but album/artist/playlist menus lack `choose_artwork` overrides. | **Open** |
+| G38 | S3 | 11 Now Playing themes vs Oto's 14 | Sayuri ships 11 pixel-faithful themes (`now_playing_themes.dart` / `player_sheet.dart`); Oto's `strings.xml` also defines `Expressive`, `Liquid`, and `Mist` (plus an unused `PlayerControlsMD4` draft). | **Open** |
+| G39 | S3 | No mini-player extra controls or lockscreen blur toggle | `MiniPlayer` has play/pause + swipe-to-skip, but no optional prev/next buttons setting; Android lockscreen lacks a cover-art visibility toggle and lockscreen blur option. | **Open** |
+| G40 | S3 | No auto-play on headset/BT connect or "Keep shuffle" | Pause-on-duck is implemented, but not auto-play on wired headset/Bluetooth connection or preserving shuffle mode across new queues. | **Open** |
+| G41 | S3 | No "Lock pitch to speed" or separate non-RG preamp | Speed & pitch are independent sliders; vinyl-style pitch lock and a separate ReplayGain preamp for tracks *without* ReplayGain tags are missing. | **Open** |
+| G42 | S3 | No multi-artist/genre picker dialog | `openArtistPicker` / `openGenrePicker` (`lib/core/widgets/delimiter_picker.dart`, wired in `player_sheet.dart` and `album_detail_page.dart`) show a `Select artist` / `Select genre` dialog when a track credits multiple delimited values, with `alwaysNavigateToFirstArtist` in `AppSettings` / Settings → Library, `\/` escaping, and case-insensitive bucketing (`test/delimiters_test.dart`). | **Closed** |
+| G43 | S3 | Tag editor lacks diff/merge, Composer, and ReleaseType | Online tag lookup populates fields, but lacks Oto's side-by-side "Yours vs source" merge UI, `Composer` field, and `ReleaseType` (Album/EP/Single/Live/Remix) parsing. | **Open** |
+| G44 | S3 | No Wikidata SPARQL provider or auto-download metadata | Metadata uses iTunes, Deezer, MusicBrainz/CAA, Last.fm, and Wikipedia, but not Wikidata SPARQL or background auto-download of missing metadata. | **Open** |
+| G45 | S3 | No Daily Mix 1–6 or time-of-day mixes | `RecommendationJobs` caches snapshots and listening modes, but does not generate `Daily Mix 1–6`, `Morning/Afternoon/Evening/Late Night Mix`, or `CoOccurrenceRefreshWorker` co-play graphs. | **Open** |
+| G46 | S3 | No MediaStore external playlists or smart-playlist intervals | Sayuri imports M3U/PLS files, but does not sync external MediaStore playlists or expose configurable intervals for "Last added" / "Recently played". | **Open** |
+| G47 | S3 | No volume-boost limiter, reverb, or stereo widener | EQ has 10/16/32 bands, AutoEq, bass boost, and virtualizer, but no look-ahead volume-boost limiter, reverb presets, or stereo widener DSP. | **Open** |
+| G48 | S4 | No post-crash diagnostic report prompt | No crash-log capture/prompt on next launch after an uncaught native/Dart crash. | **Open** |
+| G49 | S2 | No landscape two-pane or tablet (`sw600dp`) responsive layouts | `PlayerSheet` (`player_sheet.dart`) switches all 11 Now Playing themes (`c3`/`c7`/`c9`) to horizontal two-pane layouts in landscape; `ResponsiveDetailView` (`album_detail_page.dart`, `artist_detail_page.dart`) renders side-by-side header + tracklist in landscape; `LibraryShell` (`library_shell.dart`) and `AlbumsPage`/`ArtistsPage` adapt to `NavigationRail` and `3–5` grid columns on `>= 600dp` tablet/wide viewports. | **Closed** |
 
-## What changed in this pass
+## What changed in this pass (Oto v5.1.8 deep-study & parity pass)
+
+- **Fast scanning & launch sync (`MediaStoreScanner.kt`, `media_scanner.dart`, `startup_scan.dart`, `sayuri_database.dart`)** — Removed synchronous `loadThumbnail`/JPEG writes from the Android `MediaStore` scan loop (replaced with lazy background `resolveArtworkAsync`), committed all `MediaStore` drafts in a single SQLite transaction, parallelized desktop/fallback tag reads across `2..4` worker isolates, chunked `removeSongs` (`<= 900`) to avoid SQLite's bind-parameter limit, added `shouldFastLaunchSync` (15 s cooldown) with `ScanResult.changed` no-op UI skip, and guarded `_prune()` against unmounted/unreachable roots so listening stats (`play_count`, `last_played`, `is_favorite`, `play_events`) are never wiped.
+- **Pixel-by-pixel Now Playing themes (`now_playing_themes.dart`, `player_sheet.dart`)** — Implemented `Editorial` / `Editorial Blur` (`EditorialTopBar`, `1:1` `28dp`/`22dp` hero card, `FallingLetterTitle`, `76dp` pill transport row, `EditorialToggleRail`, `EditorialChipsRow` with `Speed` sheet), `Material You` / `Material You 2` (left-aligned title + right favorite heart, `76×76` `48dp`-pill play/pause, bottom action bar), and `192×192` palette-driven `Colored` / `Gradient` / `Blur` / `Gradient Blur` / `Glow` / `Shimmer`.
+- **Pixel-by-pixel 7 widgets & platform parity** — Updated all 7 Android widget XMLs and clip drawables (`widget_card_colored`, `widget_md2`–`md5`, `widget_text_only`, `sayuri_widget`) and added all 7 styles to iOS and macOS `SayuriWidgetBundle`.
+- **1:1 UI surfaces** — Implemented `SleepTimerDial` (`248×248` dial, `14dp` arc, `58sp`/`42sp` hero, `−5/+5 min` pills, stacked `28dp`/`10dp` switch cards), `StatsPage` (`24dp` cards, `40dp` pill segmented control, `60sp`/`34sp` typography, `7×6` `34dp` heatmap, `56×56` `6dp`-stroke rings), `DetailHeader` (56% album cover / `1:0.95` artist hero + genre chips + `48dp` action row), `HomePage`/grid cards (`56×56` circular shortcuts, `72dp` recent pills, `150×200` smart-playlist tiles, `22dp`/circular grid cards with `32×32` play badge), `MiniPlayer` (`64dp`, `42.5dp` art, `1.5dp` progress), `OtoFastScroller` (`33×54dp` pill + `84×48` bubble), `SongTile` (`46dp` `12dp`-radius art), and `MistBackdrop` for Editorial lyrics mode.
+- **Responsive landscape & tablet layouts (G49)** — `PlayerSheet` switches all 11 Now Playing themes to horizontal two-pane layouts in landscape; `ResponsiveDetailView` renders side-by-side header + tracklist on `AlbumDetailPage` and `ArtistDetailPage`; `LibraryShell` and `AlbumsPage`/`ArtistsPage` adapt to `NavigationRail` and `3–5` grid columns on `>= 600dp` tablet/wide viewports.
+- **Navigation, lifecycle & delimiter fixes** — Root double-back invokes `moveTaskToBack(true)` (`MainActivity.kt`, `library_shell.dart`) so back navigation never kills playback; `MediaKitEngine.dispose()` starts `_player.dispose()` synchronously before stream cancellations (`media-kit#1477`); artist/genre delimiters (`models.dart`, `sayuri_database.dart`, `library_providers.dart`) support `\/` escaping, `/` splitting, and case-insensitive bucketing wired to `tagDelimitersProvider` (`delimiters_test.dart`).
+- **UI smoothness** — Bounded `imageCache` (`250` items / `64 MiB`), switched backdrop/palette decodes to `192×192` + `FilterQuality.low`, added `gaplessPlayback` + `RepaintBoundary` on `SongTile` and `SlidingPlayerOverlay`, and set `cacheExtent: 600` on `SongsPage`.
 
 - **G26** — enhanced-LRC word timings are parsed and rendered as a karaoke
   highlight, with the editor keeping the word tags when it saves.

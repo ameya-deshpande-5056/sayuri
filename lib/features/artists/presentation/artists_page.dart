@@ -29,7 +29,11 @@ class _ArtistsPageState extends ConsumerState<ArtistsPage> {
   Widget build(BuildContext context) {
     final artists = ref.watch(allArtistsProvider);
     final settings = ref.watch(settingsProvider);
-    final columns = settings.gridCount.clamp(1, 5);
+    final baseColumns = settings.gridCount.clamp(1, 5);
+    final isWide = MediaQuery.sizeOf(context).shortestSide >= 600 ||
+        MediaQuery.sizeOf(context).width >= 720;
+    final columns =
+        baseColumns == 1 ? 1 : (isWide ? baseColumns.clamp(3, 5) : baseColumns);
 
     return ScrollAware(
       child: artists.when(
@@ -158,46 +162,73 @@ class _ArtistTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return InkWell(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(22),
       onTap: () => context.push(
         '/artist?name=${Uri.encodeQueryComponent(artist.name)}',
       ),
       child: Column(
         children: [
           Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final size = constraints.maxWidth;
-                return ClipOval(
-                  child: SizedBox(
-                    width: size,
-                    height: size,
-                    child: AlbumArtwork(
-                      path: artist.artworkPath,
-                      label: artist.name,
-                      size: size,
-                      icon: Icons.person_rounded,
-                      borderRadius: size / 2,
+            child: AspectRatio(
+              aspectRatio: 1,
+              child: Stack(
+              fit: StackFit.expand,
+              children: [
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final size = constraints.maxWidth;
+                    return ClipOval(
+                      child: SizedBox(
+                        width: size,
+                        height: size,
+                        child: AlbumArtwork(
+                          path: artist.artworkPath,
+                          label: artist.name,
+                          size: size,
+                          icon: Icons.person_rounded,
+                          borderRadius: size / 2,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                Positioned(
+                  right: 8,
+                  bottom: 8,
+                  child: Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainerHigh.withValues(alpha: 0.85),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Icon(
+                      Icons.play_arrow_rounded,
+                      size: 20,
+                      color: scheme.onSurface,
                     ),
                   ),
-                );
-              },
+                ),
+              ],
+            ),
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Text(
             artist.name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontWeight: FontWeight.w600),
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
           ),
+          const SizedBox(height: 2),
           Text(
             '${artist.songCount} songs',
             maxLines: 1,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
+            style: TextStyle(
+              fontSize: 13,
+              color: scheme.onSurfaceVariant,
+            ),
           ),
         ],
       ),

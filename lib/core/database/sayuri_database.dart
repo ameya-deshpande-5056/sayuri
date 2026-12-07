@@ -411,17 +411,33 @@ class SayuriDatabase extends GeneratedDatabase {
 
   Future<void> removeSongs(List<int> ids) async {
     if (ids.isEmpty) return;
-    final placeholders = List.filled(ids.length, '?').join(',');
-    final variables = ids.map(Variable.withInt).toList();
-    await customUpdate(
-      'DELETE FROM playlist_songs WHERE song_id IN ($placeholders)',
-      variables: variables,
-    );
-    await customUpdate(
-      'DELETE FROM songs WHERE id IN ($placeholders)',
-      variables: variables,
-    );
+    // Chunk below SQLite's 999 bind-parameter limit inside one transaction.
+    const chunkSize = 900;
+    await transaction(() async {
+      for (var start = 0; start < ids.length; start += chunkSize) {
+        final end = (start + chunkSize).clamp(0, ids.length);
+        final chunk = ids.sublist(start, end);
+        final placeholders = List.filled(chunk.length, '?').join(',');
+        final variables = chunk.map(Variable.withInt).toList();
+        await customUpdate(
+          'DELETE FROM playlist_songs WHERE song_id IN ($placeholders)',
+          variables: variables,
+        );
+        await customUpdate(
+          'DELETE FROM songs WHERE id IN ($placeholders)',
+          variables: variables,
+        );
+      }
+    });
   }
+
+  Future<void> updateSongArtwork(String path, String artworkPath) => customUpdate(
+        'UPDATE songs SET artwork_path = ? WHERE file_path = ?',
+        variables: [
+          Variable.withString(artworkPath),
+          Variable.withString(path),
+        ],
+      );
 
   Future<void> setFavorite(int id, bool favorite) => customUpdate(
         'UPDATE songs SET is_favorite = ? WHERE id = ?',
@@ -538,74 +554,112 @@ class SayuriDatabase extends GeneratedDatabase {
     return albums;
   }
 
-  Future<List<Artist>> artists() async {
+  Future<List<Artist>> artists({
+    TagDelimiters delimiters = const TagDelimiters(),
+  }) async {
     final rows = await customSelect(
-      '''
-      SELECT COALESCE(NULLIF(artist, ''), 'Unknown artist') AS artist_name,
-             COUNT(*) AS song_count,
-             COUNT(DISTINCT COALESCE(NULLIF(album, ''), 'Unknown album')) AS album_count,
-             MAX(artwork_path) AS artwork_path
-      FROM songs
-      GROUP BY artist_name
-      ORDER BY artist_name COLLATE NOCASE ASC
-      ''',
+      'SELECT id, artist, album, artwork_path FROM songs',
     ).get();
-    final out = <Artist>[];
+    final displayByKey = <String, String>{};
+    final buckets = <String, List<int>>{};
+    final albumsByArtist = <String, Set<String>>{};
+    final artworkByArtist = <String, String?>{};
     for (final row in rows) {
-      final name = row.read<String>('artist_name');
-      final ids = await customSelect(
-        "SELECT id FROM songs WHERE COALESCE(NULLIF(artist, ''), 'Unknown artist') = ?",
-        variables: [Variable.withString(name)],
-      ).get();
-      out.add(Artist(
-        name: name,
-        songCount: row.read<int>('song_count'),
-        albumCount: row.read<int>('album_count'),
-        artworkPath: _blankToNull(row.read<String>('artwork_path')),
-        songIds: ids.map((r) => r.read<int>('id')).toList(),
-      ));
+      final id = row.read<int>('id');
+      final rawArtist = row.read<String>('artist');
+      final album = row.read<String>('album');
+      final artwork = _blankToNull(row.read<String>('artwork_path'));
+      final split = splitArtists(rawArtist, delimiters: delimiters);
+      final names = split.isEmpty ? const ['Unknown artist'] : split;
+      for (final name in names) {
+        final key = name.toLowerCase();
+        displayByKey.putIfAbsent(key, () => name);
+        buckets.putIfAbsent(key, () => <int>[]).add(id);
+        albumsByArtist
+            .putIfAbsent(key, () => <String>{})
+            .add(album.isEmpty ? 'Unknown album' : album);
+        artworkByArtist[key] ??= artwork;
+      }
     }
-    return out;
+    final sortedKeys = buckets.keys.toList()
+      ..sort((a, b) => a.compareTo(b));
+    return [
+      for (final key in sortedKeys)
+        Artist(
+          name: displayByKey[key]!,
+          songCount: buckets[key]!.length,
+          albumCount: albumsByArtist[key]!.length,
+          artworkPath: artworkByArtist[key],
+          songIds: buckets[key]!,
+        ),
+    ];
   }
 
   /// Artists with play counts and last-played dates, used by the Artists and
   /// Forgotten artists home rows (G21).
-  Future<List<ArtistWithCount>> artistsWithCounts() async {
+  Future<List<ArtistWithCount>> artistsWithCounts({
+    TagDelimiters delimiters = const TagDelimiters(),
+  }) async {
     final rows = await customSelect(
-      '''
-      SELECT COALESCE(NULLIF(artist, ''), 'Unknown artist') AS artist_name,
-             COUNT(*) AS song_count,
-             COALESCE(SUM(play_count), 0) AS play_count,
-             MAX(last_played) AS last_played
-      FROM songs
-      GROUP BY artist_name
-      HAVING COUNT(*) > 0
-      ORDER BY artist_name COLLATE NOCASE ASC
-      ''',
+      'SELECT artist, play_count, last_played FROM songs',
     ).get();
-    return rows.map((row) => ArtistWithCount(
-      name: row.read<String>('artist_name'),
-      songCount: row.read<int>('song_count'),
-      playCount: row.read<int>('play_count'),
-      lastPlayed: _millisToDate(row.read<int?>('last_played')),
-    )).toList();
+    final displayByKey = <String, String>{};
+    final counts = <String, int>{};
+    final plays = <String, int>{};
+    final latest = <String, int?>{};
+    for (final row in rows) {
+      final rawArtist = row.read<String>('artist');
+      final playCount = row.read<int>('play_count');
+      final lastPlayed = row.read<int?>('last_played');
+      final split = splitArtists(rawArtist, delimiters: delimiters);
+      final names = split.isEmpty ? const ['Unknown artist'] : split;
+      for (final name in names) {
+        final key = name.toLowerCase();
+        displayByKey.putIfAbsent(key, () => name);
+        counts[key] = (counts[key] ?? 0) + 1;
+        plays[key] = (plays[key] ?? 0) + playCount;
+        final prev = latest[key];
+        if (lastPlayed != null && (prev == null || lastPlayed > prev)) {
+          latest[key] = lastPlayed;
+        }
+      }
+    }
+    final sortedKeys = counts.keys.toList()
+      ..sort((a, b) => a.compareTo(b));
+    return [
+      for (final key in sortedKeys)
+        ArtistWithCount(
+          name: displayByKey[key]!,
+          songCount: counts[key]!,
+          playCount: plays[key] ?? 0,
+          lastPlayed: _millisToDate(latest[key]),
+        ),
+    ];
   }
 
-  Future<List<Genre>> genres() async {
+  Future<List<Genre>> genres({
+    TagDelimiters delimiters = const TagDelimiters(),
+  }) async {
     final rows = await customSelect('SELECT id, genre FROM songs').get();
+    final displayByKey = <String, String>{};
     final buckets = <String, List<int>>{};
     for (final row in rows) {
       final raw = row.read<String>('genre');
       final id = row.read<int>('id');
-      for (final genre in splitGenres(raw)) {
-        buckets.putIfAbsent(genre, () => <int>[]).add(id);
+      for (final genre in splitGenres(raw, delimiters: delimiters)) {
+        final key = genre.toLowerCase();
+        displayByKey.putIfAbsent(key, () => genre);
+        buckets.putIfAbsent(key, () => <int>[]).add(id);
       }
     }
-    final names = buckets.keys.toList()
-      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    final keys = buckets.keys.toList()..sort((a, b) => a.compareTo(b));
     return [
-      for (final name in names)
-        Genre(name: name, songCount: buckets[name]!.length, songIds: buckets[name]!),
+      for (final key in keys)
+        Genre(
+          name: displayByKey[key]!,
+          songCount: buckets[key]!.length,
+          songIds: buckets[key]!,
+        ),
     ];
   }
 

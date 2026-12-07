@@ -75,7 +75,7 @@ class SlidingPlayerOverlay extends ConsumerStatefulWidget {
 
 class SlidingPlayerOverlayState extends ConsumerState<SlidingPlayerOverlay>
     with SingleTickerProviderStateMixin {
-  static const double miniPlayerHeight = 62.0;
+  static const double miniPlayerHeight = 64.0;
   static const double navBarHeight = 68.0;
 
   late final AnimationController _expandController;
@@ -265,8 +265,12 @@ class SlidingPlayerOverlayState extends ConsumerState<SlidingPlayerOverlay>
                   builder: (context, _) {
                     final t = _expandController.value;
                     final isOnMainShell = routeDepth == 0;
+                    final isTabletOrWide =
+                        MediaQuery.sizeOf(context).shortestSide >= 600 ||
+                            MediaQuery.sizeOf(context).width >= 720;
                     final collapsedBottom =
-                        (isOnMainShell ? navBarHeight : 0.0) + safeBottom;
+                        (isOnMainShell && !isTabletOrWide ? navBarHeight : 0.0) +
+                            safeBottom;
                     final collapsedTop =
                         (screenH - collapsedBottom - miniPlayerHeight)
                             .clamp(0.0, screenH);
@@ -332,38 +336,43 @@ class SlidingPlayerOverlayState extends ConsumerState<SlidingPlayerOverlay>
                                           key: const ValueKey(
                                             'expanded_now_playing',
                                           ),
-                                          opacity: ((t - 0.04) / 0.5)
-                                              .clamp(0.0, 1.0),
+                                          opacity: Curves.easeInOut.transform(
+                                            ((t - 0.12) / 0.68).clamp(0.0, 1.0),
+                                          ),
                                           child: ClipRect(
                                             child: OverflowBox(
                                               alignment: Alignment.topCenter,
                                               minHeight: screenH,
                                               maxHeight: screenH,
-                                              child: PlayerSheet(
-                                                onCollapse: collapse,
+                                              child: RepaintBoundary(
+                                                child: PlayerSheet(
+                                                  onCollapse: collapse,
+                                                ),
                                               ),
                                             ),
                                           ),
                                         ),
-                                      if (t < 0.85)
+                                      if (t < 0.35)
                                         IgnorePointer(
-                                          ignoring: t > 0.3,
+                                          ignoring: t > 0.15,
                                           child: Opacity(
                                             key: const ValueKey(
                                               'collapsed_mini_player',
                                             ),
-                                            opacity: (1.0 - t * 2.2)
+                                            opacity: (1.0 - (t / 0.16))
                                                 .clamp(0.0, 1.0),
                                             child: ClipRect(
                                               child: OverflowBox(
                                                 alignment: Alignment.topCenter,
                                                 minHeight: miniPlayerHeight,
                                                 maxHeight: miniPlayerHeight,
-                                                child: _CollapsedMiniPlayer(
-                                                  state: state,
-                                                  horizontalOffset:
-                                                      _horizontalDragOffset,
-                                                  onTap: expand,
+                                                child: RepaintBoundary(
+                                                  child: _CollapsedMiniPlayer(
+                                                    state: state,
+                                                    horizontalOffset:
+                                                        _horizontalDragOffset,
+                                                    onTap: expand,
+                                                  ),
                                                 ),
                                               ),
                                             ),
@@ -418,7 +427,7 @@ class _CollapsedMiniPlayer extends ConsumerWidget {
             children: [
               Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+                  padding: const EdgeInsets.fromLTRB(10, 6, 8, 6),
                   child: Row(
                     children: [
                       Expanded(
@@ -431,10 +440,10 @@ class _CollapsedMiniPlayer extends ConsumerWidget {
                                 AlbumArtwork(
                                   path: song.artworkPath,
                                   label: song.displayAlbum,
-                                  size: 44,
+                                  size: 42.5,
                                   borderRadius: 10,
                                 ),
-                                const SizedBox(width: 12),
+                                const SizedBox(width: 10),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment:
@@ -444,9 +453,11 @@ class _CollapsedMiniPlayer extends ConsumerWidget {
                                       MarqueeText(
                                         song.title,
                                         style: const TextStyle(
+                                          fontSize: 15,
                                           fontWeight: FontWeight.w600,
                                         ),
                                       ),
+                                      const SizedBox(height: 1),
                                       Text(
                                         song.displayArtist,
                                         maxLines: 1,
@@ -455,6 +466,8 @@ class _CollapsedMiniPlayer extends ConsumerWidget {
                                             .textTheme
                                             .bodySmall
                                             ?.copyWith(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w500,
                                               color: scheme.onSurfaceVariant,
                                             ),
                                       ),
@@ -469,6 +482,10 @@ class _CollapsedMiniPlayer extends ConsumerWidget {
                       IconButton(
                         tooltip: state.playing ? 'Pause' : 'Play',
                         onPressed: controller.toggle,
+                        style: IconButton.styleFrom(
+                          fixedSize: const Size(40, 40),
+                          padding: const EdgeInsets.all(6),
+                        ),
                         icon: state.buffering
                             ? const SizedBox(
                                 width: 20,
@@ -477,15 +494,18 @@ class _CollapsedMiniPlayer extends ConsumerWidget {
                                   strokeWidth: 2,
                                 ),
                               )
-                            : Icon(
-                                state.playing
-                                    ? Icons.pause_rounded
-                                    : Icons.play_arrow_rounded,
+                            : AnimatedPlayPauseIcon(
+                                playing: state.playing,
+                                size: 24,
                               ),
                       ),
                       IconButton(
                         tooltip: 'Next',
                         onPressed: controller.skipToNext,
+                        style: IconButton.styleFrom(
+                          fixedSize: const Size(40, 40),
+                          padding: const EdgeInsets.all(6),
+                        ),
                         icon: const Icon(Icons.skip_next_rounded),
                       ),
                     ],
@@ -494,7 +514,7 @@ class _CollapsedMiniPlayer extends ConsumerWidget {
               ),
               LinearProgressIndicator(
                 value: state.progress,
-                minHeight: 2.5,
+                minHeight: 1.5,
                 backgroundColor: Colors.transparent,
                 color: scheme.primary,
               ),

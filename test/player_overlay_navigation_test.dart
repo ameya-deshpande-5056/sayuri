@@ -1,7 +1,7 @@
 import 'dart:ui' show Size;
 
 import 'package:flutter/material.dart'
-    show SizedBox, ValueKey, showModalBottomSheet;
+    show PageView, SizedBox, ValueKey, showModalBottomSheet;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sayuri/app.dart';
@@ -20,6 +20,20 @@ import 'package:shared_preferences/shared_preferences.dart';
 class _TestPlayerController extends PlayerController {
   _TestPlayerController(super.ref, PlayerState initialState) {
     state = initialState;
+  }
+
+  @override
+  Future<void> jumpToIndex(int index) async {
+    final queue = state.queue.jumpTo(index);
+    if (!queue.hasCurrent) return;
+    state = state.copyWith(queue: queue, position: Duration.zero);
+  }
+
+  @override
+  Future<void> skipToPrevious({bool restartIfNearStart = true}) async {
+    final prev = state.queue.rewind();
+    if (prev == null || !prev.hasCurrent) return;
+    state = state.copyWith(queue: prev, position: Duration.zero);
   }
 }
 
@@ -279,6 +293,53 @@ void main() {
 
     await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('artwork pager stays synced to active track after viewing and dismissing lyrics',
+      (tester) async {
+    final song1 = _testSong;
+    const song2 = Song(
+      id: 2,
+      path: '/music/test/track2.flac',
+      title: 'Second Track',
+      artist: 'Artist Two',
+      album: 'Album Two',
+      duration: Duration(minutes: 4),
+    );
+    const song3 = Song(
+      id: 3,
+      path: '/music/test/track3.flac',
+      title: 'Third Track',
+      artist: 'Artist Three',
+      album: 'Album Three',
+      duration: Duration(minutes: 3),
+    );
+
+    await _pumpSayuriApp(tester, queueSongs: [song1, song2, song3]);
+
+    // Expand Now Playing.
+    await tester.tap(find.text('Test Track'));
+    await tester.pumpAndSettle();
+    expect(sayuriOverlayKey.currentState!.isExpanded, isTrue);
+
+    // Go to Next (song2) by swiping left on the artwork PageView.
+    await tester.drag(find.byType(PageView), const Offset(-350, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Second Track'), findsWidgets);
+
+    // Open lyrics, then dismiss lyrics.
+    await tester.tap(find.byTooltip('Lyrics'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Lyrics'));
+    await tester.pumpAndSettle();
+
+    // Artwork PageView must still be at page 1 (song2), not snapped back to 0.
+    final pageView = tester.widget<PageView>(find.byType(PageView));
+    expect(pageView.controller?.page?.round(), 1);
+    expect(find.text('Second Track'), findsWidgets);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
