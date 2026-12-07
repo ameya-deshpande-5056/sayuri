@@ -62,9 +62,12 @@ jobs:
         run: python3 tool/validate_release_surface.py
 
       - name: Lint every workflow with actionlint
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=$(curl -fsSL https://api.github.com/repos/rhysd/actionlint/releases/latest \
+          tag=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+            https://api.github.com/repos/rhysd/actionlint/releases/latest \
             | grep -oP '"tag_name": "\K[^"]+')
           curl -fsSL -o /tmp/actionlint.tgz \
             "https://github.com/rhysd/actionlint/releases/download/${tag}/actionlint_${tag#v}_linux_amd64.tar.gz"
@@ -157,11 +160,10 @@ jobs:
     # An unsigned IPA is still the artefact: signing needs the owner's Apple
     # developer certificate, which is not part of a public repository.
     continue-on-error: true
-    # macOS 14 images were retired from GitHub Actions on 2026-11-02, after
-    # which `macos-14` jobs are cancelled with "configuration ... is not
-    # supported". macOS 15 arm64 is the oldest label left and matches the
-    # macOS desktop matrix below.
-    runs-on: macos-15
+    # `workmanager_apple` 0.9.11 uses `BGContinuedProcessingTask` (iOS 26 SDK /
+    # Xcode 26), which fails to compile on `macos-15` (Xcode 16). `macos-26`
+    # ships Xcode 26.
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -266,10 +268,13 @@ jobs:
           tar -C "${{ steps.bundle.outputs.dir }}" -czf \
             "dist/Sayuri-${version}-linux-${{ matrix.arch }}.tar.gz" .
       - name: Deb and RPM (nfpm)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           version="${{ needs.version.outputs.version }}"
-          nfpm_tag=$(curl -fsSL https://api.github.com/repos/goreleaser/nfpm/releases/latest \
+          nfpm_tag=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+            https://api.github.com/repos/goreleaser/nfpm/releases/latest \
             | grep -oP '"tag_name": "\K[^"]+')
           nfpm_arch=$([ "${{ matrix.arch }}" = "aarch64" ] && echo arm64 || echo x86_64)
           curl -fsSL -o /tmp/nfpm.tgz \
@@ -350,19 +355,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
+          # Flutter 3.41.9 does not ship `dart-sdk-windows-arm64.zip` (404),
+          # causing `flutter build windows` to fall back to x64. Leave
+          # `flutter-version` unset on `master` so `arm64` gets a master build
+          # with native Windows arm64 Dart SDK support.
+          flutter-version: ${{ matrix.flutter_channel == 'master' && '' || env.FLUTTER_VERSION }}
           channel: ${{ matrix.flutter_channel }}
           cache: true
       - name: Build
         shell: bash
         run: |
           set -euo pipefail
-          # The Dart SDK shipped for Windows is still x64 even on Arm64 hosts, so
-          # Flutter would otherwise assume an x64 host and emit an x64 binary.
-          # FLUTTER_HOST_ARCH makes it target the runner's real architecture.
-          if [ "${{ matrix.arch }}" = "arm64" ]; then
-            export FLUTTER_HOST_ARCH=arm64
-          fi
           flutter pub get
           flutter build windows --release \
             --build-name "${{ needs.version.outputs.version }}" \
