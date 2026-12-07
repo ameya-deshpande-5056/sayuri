@@ -161,29 +161,32 @@ class _AlbumsPageState extends ConsumerState<AlbumsPage> {
     final selected = await showModalBottomSheet<int>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
       builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SectionHeader(title: 'Grid size', subtitle: 'Albums per row'),
-            RadioGroup<int>(
-              groupValue: settings.gridCount.clamp(1, 5),
-              onChanged: (value) {
-                if (value != null) Navigator.pop(context, value);
-              },
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (final count in [1, 2, 3, 4, 5])
-                    RadioListTile<int>(
-                      value: count,
-                      title: Text(count == 1 ? 'List view' : '$count per row'),
-                    ),
-                ],
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SectionHeader(title: 'Grid size', subtitle: 'Albums per row'),
+              RadioGroup<int>(
+                groupValue: settings.gridCount.clamp(1, 5),
+                onChanged: (value) {
+                  if (value != null) Navigator.pop(context, value);
+                },
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final count in [1, 2, 3, 4, 5])
+                      RadioListTile<int>(
+                        value: count,
+                        title: Text(count == 1 ? 'List view' : '$count per row'),
+                      ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 8),
-          ],
+              const SizedBox(height: 8),
+            ],
+          ),
         ),
       ),
     );

@@ -33,16 +33,24 @@ class QueueSheet extends ConsumerWidget {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 12, 6),
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
                 child: Row(
                   children: [
+                    IconButton(
+                      tooltip: 'Close',
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
                     Expanded(
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
                           Text(
-                            'Queue',
-                            style: Theme.of(context).textTheme.titleLarge,
+                            'Up next',
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleLarge
+                                ?.copyWith(fontWeight: FontWeight.w500),
                           ),
                           Text(
                             '${songs.length} tracks · ${formatTotalDuration(
@@ -51,18 +59,25 @@ class QueueSheet extends ConsumerWidget {
                                 (total, song) => total + song.duration,
                               ),
                             )}',
-                            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                  color: scheme.onSurfaceVariant,
-                                ),
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodySmall
+                                ?.copyWith(color: scheme.onSurfaceVariant),
                           ),
                         ],
                       ),
                     ),
-                    IconButton(
-                      tooltip: 'Close',
-                      onPressed: () => Navigator.pop(context),
-                      icon: const Icon(Icons.close_rounded),
-                    ),
+                    if (songs.isNotEmpty)
+                      IconButton(
+                        tooltip: 'Clear queue',
+                        onPressed: () {
+                          controller.clearQueue();
+                          Navigator.pop(context);
+                        },
+                        icon: const Icon(Icons.clear_all_rounded),
+                      )
+                    else
+                      const SizedBox(width: 48),
                   ],
                 ),
               ),
@@ -95,63 +110,119 @@ class QueueSheet extends ConsumerWidget {
                               child: Icon(Icons.delete_outline_rounded, color: scheme.onErrorContainer),
                             ),
                             onDismissed: (_) => controller.removeFromQueue(index),
-                            child: ReorderableDragStartListener(
-                              index: index,
-                              child: Container(
-                                margin: isCurrent
-                                    ? const EdgeInsets.symmetric(horizontal: 10, vertical: 2)
-                                    : EdgeInsets.zero,
-                                decoration: isCurrent
-                                    ? BoxDecoration(
-                                        borderRadius: BorderRadius.circular(14),
-                                        border: Border.all(
-                                          color: scheme.primary.withValues(alpha: 0.7),
-                                          width: 1.4,
-                                        ),
-                                        color: scheme.primaryContainer.withValues(alpha: 0.22),
-                                      )
-                                    : null,
-                                child: SongTile(
-                                  song: song,
-                                  selected: isCurrent,
-                                  onTap: () => controller.jumpToIndex(index),
-                                  trailing: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      if (upcomingOffset > 0)
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 6,
-                                            vertical: 2,
-                                          ),
-                                          margin: const EdgeInsets.only(right: 4),
-                                          decoration: BoxDecoration(
-                                            color: scheme.surfaceContainerHighest,
-                                            borderRadius: BorderRadius.circular(6),
-                                          ),
-                                          child: Text(
-                                            '+$upcomingOffset',
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .labelSmall
-                                                ?.copyWith(
-                                                  fontFeatures: const [
-                                                    FontFeature.tabularFigures(),
-                                                  ],
-                                                ),
-                                          ),
-                                        ),
-                                      IconButton(
-                                        tooltip: 'Remove',
-                                        icon: const Icon(Icons.close_rounded, size: 18),
-                                        onPressed: () => controller.removeFromQueue(index),
-                                      ),
-                                      const Icon(Icons.drag_handle_rounded),
-                                    ],
+                            child: Container(
+                                margin: EdgeInsets.only(
+                                  left: 12,
+                                  right: 12,
+                                  bottom: isCurrent ? 10 : 2,
+                                  top: isCurrent ? 2 : 0,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isCurrent
+                                      ? scheme.surfaceContainerHigh
+                                          .withValues(alpha: 0.6)
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: isCurrent
+                                      ? Border.all(
+                                          color: scheme.primary
+                                              .withValues(alpha: 0.65),
+                                          width: 1.2,
+                                        )
+                                      : null,
+                                ),
+                                child: ListTile(
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 2,
                                   ),
+                                  leading: SizedBox(
+                                    width: 48,
+                                    height: 48,
+                                    child: Stack(
+                                      clipBehavior: Clip.none,
+                                      children: [
+                                        ClipRRect(
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                          child: AlbumArtwork(
+                                            path: song.artworkPath,
+                                            label: song.displayAlbum,
+                                            size: 46,
+                                          ),
+                                        ),
+                                        if (!isCurrent && upcomingOffset > 0)
+                                          Positioned(
+                                            right: 0,
+                                            bottom: 0,
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 5,
+                                                vertical: 1,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color:
+                                                    scheme.surfaceContainerHigh,
+                                                borderRadius:
+                                                    BorderRadius.circular(6),
+                                                border: Border.all(
+                                                  color: scheme.outlineVariant,
+                                                  width: 0.8,
+                                                ),
+                                              ),
+                                              child: Text(
+                                                '$upcomingOffset',
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .labelSmall
+                                                    ?.copyWith(
+                                                      fontSize: 10,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      fontFeatures: const [
+                                                        FontFeature
+                                                            .tabularFigures(),
+                                                      ],
+                                                    ),
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  title: Text(
+                                    song.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontWeight: isCurrent
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      color: isCurrent
+                                          ? scheme.primary
+                                          : scheme.onSurface,
+                                    ),
+                                  ),
+                                  subtitle: Text(
+                                    '${song.displayArtist} • ${formatDuration(song.duration)}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: scheme.onSurfaceVariant,
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                  trailing: ReorderableDragStartListener(
+                                    index: index,
+                                    child: const Padding(
+                                      padding: EdgeInsets.all(8),
+                                      child: Icon(Icons.drag_handle_rounded),
+                                    ),
+                                  ),
+                                  onTap: () => controller.jumpToIndex(index),
                                 ),
                               ),
-                            ),
                           );
                         },
                       ),

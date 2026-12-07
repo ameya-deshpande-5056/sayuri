@@ -542,8 +542,9 @@ class PlayerController extends StateNotifier<PlayerState> {
     final current = state.current;
     if (current == null) return;
 
-    final position = _engine.position;
-    final duration = _engine.duration ?? state.duration;
+    final engine = _engineInstance;
+    final position = engine?.position ?? state.position;
+    final duration = engine?.duration ?? state.duration;
     var next = state.copyWith(position: position, duration: duration);
 
     final sleepRemaining = _sleepDeadline?.difference(DateTime.now());
@@ -555,7 +556,10 @@ class PlayerController extends StateNotifier<PlayerState> {
       }
     }
 
-    if (_engine.isCompleted && !_completionHandled && !_crossfading) {
+    if (engine != null &&
+        engine.isCompleted &&
+        !_completionHandled &&
+        !_crossfading) {
       _completionHandled = true;
       if (_pauseAfterTrack) {
         _pauseAfterTrack = false;

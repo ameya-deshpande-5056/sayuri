@@ -122,6 +122,36 @@ class TagWriteException implements Exception {
 Future<AudioTags> readTagsOffThread(String path) =>
     Isolate.run(() => TagIO.read(File(path)));
 
+/// Reads tags and file sizes for a batch of [paths] inside a single worker
+/// isolate so large scans pay the isolate-spawn cost once per chunk instead of
+/// once per file.
+Future<List<({String path, AudioTags? tags, int sizeBytes, String? error})>>
+    readTagsBatchOffThread(List<String> paths) => Isolate.run(() {
+          return [
+            for (final path in paths)
+              () {
+                try {
+                  final file = File(path);
+                  final size = file.statSync().size;
+                  final tags = TagIO.read(file);
+                  return (
+                    path: path,
+                    tags: tags,
+                    sizeBytes: size,
+                    error: null,
+                  );
+                } catch (error) {
+                  return (
+                    path: path,
+                    tags: null,
+                    sizeBytes: 0,
+                    error: '$error',
+                  );
+                }
+              }(),
+          ];
+        });
+
 /// Reads and writes embedded tags without a native dependency.
 class TagIO {
   const TagIO._();

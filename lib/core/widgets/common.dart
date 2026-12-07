@@ -27,17 +27,20 @@ class AlbumArtwork extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final radius = BorderRadius.circular(borderRadius);
-    final file = path == null ? null : File(path!);
-    final hasFile = file != null && file.existsSync();
+    final rawPath = path;
+    final hasPath = rawPath != null && rawPath.isNotEmpty;
+    final cachePx =
+        (size * MediaQuery.devicePixelRatioOf(context)).round().clamp(32, 1024);
     return ClipRRect(
       borderRadius: radius,
       child: SizedBox(
         width: size,
         height: size,
-        child: hasFile
+        child: hasPath
             ? Image.file(
-                file,
+                File(rawPath),
                 fit: BoxFit.cover,
+                cacheWidth: cachePx,
                 errorBuilder: (_, __, ___) => _Fallback(
                   label: label,
                   icon: icon,

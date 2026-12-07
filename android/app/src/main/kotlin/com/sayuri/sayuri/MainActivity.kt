@@ -59,6 +59,10 @@ class MainActivity : FlutterActivity() {
                 "requestStoragePermission" -> {
                     requestAudioPermission(result)
                 }
+                "scanMediaStore" -> {
+                    val artworkDir = call.argument<String>("artworkDir")
+                    MediaStoreScanner.scan(applicationContext, artworkDir, result)
+                }
                 "requestPinWidget" -> {
                     val style = call.argument<String>("style") ?: ""
                     result.success(requestPinWidget(style))

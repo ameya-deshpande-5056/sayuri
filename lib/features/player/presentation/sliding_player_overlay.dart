@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -125,11 +126,21 @@ class SlidingPlayerOverlayState extends ConsumerState<SlidingPlayerOverlay>
     final dy = details.delta.dy;
     if (_expandController.value <= 0.01 &&
         (_isDraggingDownToDismiss || dy > 0)) {
-      setState(() {
-        _isDraggingDownToDismiss = true;
-        _dismissDragOffset = (_dismissDragOffset + dy).clamp(0.0, 110.0);
-      });
-      return;
+      final nextOffset = _dismissDragOffset + dy;
+      if (nextOffset <= 0) {
+        // User reversed from a slight downward jitter into an upward swipe:
+        // exit dismiss mode and expand smoothly.
+        setState(() {
+          _isDraggingDownToDismiss = false;
+          _dismissDragOffset = 0.0;
+        });
+      } else {
+        setState(() {
+          _isDraggingDownToDismiss = true;
+          _dismissDragOffset = nextOffset.clamp(0.0, 110.0);
+        });
+        return;
+      }
     }
 
     final usableHeight = (screenH - miniPlayerHeight).clamp(200.0, 2000.0);
@@ -150,7 +161,7 @@ class SlidingPlayerOverlayState extends ConsumerState<SlidingPlayerOverlay>
       return;
     }
 
-    if (vy < -200.0) {
+    if (vy < -150.0) {
       expand();
       return;
     }
@@ -160,7 +171,7 @@ class SlidingPlayerOverlayState extends ConsumerState<SlidingPlayerOverlay>
     }
 
     if (_dragStartExpandValue < 0.5) {
-      if (_expandController.value > 0.08) {
+      if (_expandController.value > 0.06) {
         expand();
       } else {
         collapse();
@@ -174,7 +185,24 @@ class SlidingPlayerOverlayState extends ConsumerState<SlidingPlayerOverlay>
     }
   }
 
+  void _onVerticalDragCancel() {
+    if (_isDraggingDownToDismiss || _dismissDragOffset != 0.0) {
+      setState(() {
+        _isDraggingDownToDismiss = false;
+        _dismissDragOffset = 0.0;
+      });
+    }
+    if (_expandController.value > 0.0 && _expandController.value < 1.0) {
+      if (_expandController.value > 0.5) {
+        expand();
+      } else {
+        collapse();
+      }
+    }
+  }
+
   void _onHorizontalDragUpdate(DragUpdateDetails details) {
+    if (_expandController.value > 0.05) return;
     setState(() {
       _horizontalDragOffset =
           (_horizontalDragOffset + details.delta.dx).clamp(-140.0, 140.0);
@@ -182,6 +210,12 @@ class SlidingPlayerOverlayState extends ConsumerState<SlidingPlayerOverlay>
   }
 
   void _onHorizontalDragEnd(DragEndDetails details) {
+    if (_expandController.value > 0.05) {
+      if (_horizontalDragOffset != 0.0) {
+        setState(() => _horizontalDragOffset = 0.0);
+      }
+      return;
+    }
     final vx = details.primaryVelocity ?? 0.0;
     final controller = ref.read(playerControllerProvider.notifier);
     if (_horizontalDragOffset < -52.0 || vx < -320.0) {
@@ -190,6 +224,12 @@ class SlidingPlayerOverlayState extends ConsumerState<SlidingPlayerOverlay>
       controller.skipToPrevious(restartIfNearStart: false);
     }
     setState(() => _horizontalDragOffset = 0.0);
+  }
+
+  void _onHorizontalDragCancel() {
+    if (_horizontalDragOffset != 0.0) {
+      setState(() => _horizontalDragOffset = 0.0);
+    }
   }
 
   @override
@@ -246,6 +286,7 @@ class SlidingPlayerOverlayState extends ConsumerState<SlidingPlayerOverlay>
                       children: [
                         if (t > 0.0)
                           Positioned.fill(
+                            key: const ValueKey('player_scrim_pos'),
                             child: IgnorePointer(
                               ignoring: t < 0.05,
                               child: GestureDetector(
@@ -259,6 +300,7 @@ class SlidingPlayerOverlayState extends ConsumerState<SlidingPlayerOverlay>
                             ),
                           ),
                         Positioned(
+                          key: const ValueKey('player_sheet_pos'),
                           top: currentTop,
                           left: 0,
                           right: 0,
@@ -269,15 +311,16 @@ class SlidingPlayerOverlayState extends ConsumerState<SlidingPlayerOverlay>
                               duration: const Duration(milliseconds: 140),
                               opacity: hiddenCollapsed ? 0.0 : dismissOpacity,
                               child: GestureDetector(
-                                behavior: HitTestBehavior.translucent,
+                                behavior: HitTestBehavior.opaque,
+                                dragStartBehavior: DragStartBehavior.down,
                                 onVerticalDragStart: _onVerticalDragStart,
                                 onVerticalDragUpdate: (d) =>
                                     _onVerticalDragUpdate(d, screenH),
                                 onVerticalDragEnd: _onVerticalDragEnd,
-                                onHorizontalDragUpdate:
-                                    t <= 0.05 ? _onHorizontalDragUpdate : null,
-                                onHorizontalDragEnd:
-                                    t <= 0.05 ? _onHorizontalDragEnd : null,
+                                onVerticalDragCancel: _onVerticalDragCancel,
+                                onHorizontalDragUpdate: _onHorizontalDragUpdate,
+                                onHorizontalDragEnd: _onHorizontalDragEnd,
+                                onHorizontalDragCancel: _onHorizontalDragCancel,
                                 child: Material(
                                   color: Colors.transparent,
                                   elevation: t < 0.05 ? 3 : 0,

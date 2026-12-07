@@ -38,15 +38,13 @@ class SayuriApp extends ConsumerStatefulWidget {
 class _SayuriAppState extends ConsumerState<SayuriApp>
     with WidgetsBindingObserver {
   late final AppLifecycleListener _lifecycle;
-  late final OverlayEntry _playerOverlayEntry;
+  final GlobalKey<NavigatorState> _playerNavigatorKey =
+      GlobalKey<NavigatorState>();
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _playerOverlayEntry = OverlayEntry(
-      builder: (_) => SlidingPlayerOverlay(key: sayuriOverlayKey),
-    );
     // Last chance to close the decoders before the Dart isolate dies.
     _lifecycle = AppLifecycleListener(
       onDetach: () => unawaited(EngineRegistry.disposeAll()),
@@ -62,6 +60,10 @@ class _SayuriAppState extends ConsumerState<SayuriApp>
 
   @override
   Future<bool> didPopRoute() async {
+    final playerNav = _playerNavigatorKey.currentState;
+    if (playerNav != null && await playerNav.maybePop()) {
+      return true;
+    }
     // Step 1 of 4-step back-navigation precedence: collapse expanded player.
     final overlay = sayuriOverlayKey.currentState;
     if (overlay != null && overlay.isExpanded) {
@@ -104,7 +106,7 @@ class _SayuriAppState extends ConsumerState<SayuriApp>
           routerConfig: appRouter,
           builder: (context, child) {
             return _GlobalPlayerHost(
-              overlayEntry: _playerOverlayEntry,
+              playerNavigatorKey: _playerNavigatorKey,
               child: child ?? const SizedBox.shrink(),
             );
           },
@@ -116,11 +118,11 @@ class _SayuriAppState extends ConsumerState<SayuriApp>
 
 class _GlobalPlayerHost extends ConsumerWidget {
   const _GlobalPlayerHost({
-    required this.overlayEntry,
+    required this.playerNavigatorKey,
     required this.child,
   });
 
-  final OverlayEntry overlayEntry;
+  final GlobalKey<NavigatorState> playerNavigatorKey;
   final Widget child;
 
   @override
@@ -134,23 +136,52 @@ class _GlobalPlayerHost extends ConsumerWidget {
         ValueListenableBuilder<int>(
           valueListenable: sayuriRouteObserver.routeDepth,
           builder: (context, routeDepth, routeChild) {
-            final reserveBottom = hasSong && routeDepth > 0;
-            if (!reserveBottom) return routeChild!;
-            return Padding(
-              padding: EdgeInsets.only(
-                bottom: SlidingPlayerOverlayState.miniPlayerHeight + safeBottom,
-              ),
-              child: MediaQuery.removePadding(
-                context: context,
-                removeBottom: true,
-                child: routeChild!,
-              ),
+            return ValueListenableBuilder<int>(
+              valueListenable: sayuriRouteObserver.popupDepth,
+              builder: (context, popupDepth, _) {
+                final reserveBottom =
+                    hasSong && routeDepth > 0 && popupDepth == 0;
+                if (!reserveBottom) return routeChild!;
+                return Padding(
+                  padding: EdgeInsets.only(
+                    bottom:
+                        SlidingPlayerOverlayState.miniPlayerHeight + safeBottom,
+                  ),
+                  child: MediaQuery.removePadding(
+                    context: context,
+                    removeBottom: true,
+                    child: routeChild!,
+                  ),
+                );
+              },
             );
           },
           child: child,
         ),
-        Overlay(initialEntries: [overlayEntry]),
+        // Host the sliding player inside its own Navigator with a
+        // non-blocking OverlayRoute so modal sheets, dialogs and menus opened
+        // from PlayerSheet have a Navigator above the player without
+        // intercepting pointer events on the app beneath.
+        Navigator(
+          key: playerNavigatorKey,
+          onGenerateInitialRoutes: (_, __) => [
+            _PlayerOverlayRoute(
+              builder: (_) => SlidingPlayerOverlay(key: sayuriOverlayKey),
+            ),
+          ],
+        ),
       ],
     );
   }
+}
+
+class _PlayerOverlayRoute extends OverlayRoute<void> {
+  _PlayerOverlayRoute({required this.builder});
+
+  final WidgetBuilder builder;
+
+  @override
+  Iterable<OverlayEntry> createOverlayEntries() => [
+        OverlayEntry(builder: builder),
+      ];
 }

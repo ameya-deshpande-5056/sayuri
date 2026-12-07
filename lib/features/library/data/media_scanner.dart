@@ -114,10 +114,25 @@ class MediaScanner {
   /// a plugin; path_provider resolves the real directory on Windows as well
   /// as the other targets.
   final Directory? _artworkDirectory;
+  Directory? _resolvedArtworkDir;
+  bool _artworkDirResolved = false;
 
   bool _cancelRequested = false;
 
   void cancel() => _cancelRequested = true;
+
+  /// Resolves and caches the artwork directory for the current scan.
+  Future<Directory?> _artworkDirectoryForScan() async {
+    if (_artworkDirectory != null) return _artworkDirectory;
+    if (_artworkDirResolved) return _resolvedArtworkDir;
+    _artworkDirResolved = true;
+    try {
+      final support = await getApplicationSupportDirectory();
+      return _resolvedArtworkDir = Directory(p.join(support.path, 'artwork'));
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// Scans [roots] recursively, honouring [excluded] (blacklisted) folder
   /// prefixes and [excludedSongs] (blacklisted song paths).
@@ -128,6 +143,8 @@ class MediaScanner {
     void Function(ScanProgress progress)? onProgress,
   }) async {
     _cancelRequested = false;
+    _artworkDirResolved = false;
+    _resolvedArtworkDir = null;
     // A new scan sees the current disk, so a cover added since the last pass
     // must be found again.
     _folderCovers.clear();
@@ -181,38 +198,81 @@ class MediaScanner {
       if (_cancelRequested) break;
     }
 
-    final known = (await database.knownPaths()).toSet();
+    final knownStats = await database.knownFileStats();
     var added = 0;
     var updated = 0;
     var skipped = 0;
     final seenPaths = <String>{};
+    final toIngest = <File>[];
 
-    for (var i = 0; i < files.length; i++) {
+    for (final file in files) {
       if (_cancelRequested) break;
-      final file = files[i];
-      onProgress?.call(ScanProgress(
-        scanned: i,
-        total: files.length,
-        currentPath: file.path,
-      ));
       seenPaths.add(file.path);
-      try {
-        final wasKnown = known.contains(file.path);
-        await _ingest(file);
-        if (wasKnown) {
-          updated++;
-        } else {
-          added++;
+      final existing = knownStats[file.path];
+      if (existing != null) {
+        try {
+          final stat = file.statSync();
+          final fileModMs = stat.modified.millisecondsSinceEpoch;
+          // Only skip when the file is older than the recorded scan by >2 s
+          // (handles FAT32 2-second timestamp granularity and same-ms tests).
+          final artOk = existing.artworkPath == null ||
+              existing.artworkPath!.isEmpty ||
+              File(existing.artworkPath!).existsSync();
+          if (stat.size == existing.sizeBytes &&
+              existing.dateModifiedMs - fileModMs > 2000 &&
+              artOk) {
+            updated++;
+            continue;
+          }
+        } catch (_) {
+          // Fall through to full read if stat fails.
         }
-      } catch (error) {
-        skipped++;
-        errors.add('${p.basename(file.path)}: $error');
       }
-      // Hand the event loop back between files. Reading tags and probing a
-      // duration is synchronous work on the UI isolate, and a scan of a large
-      // library would otherwise hold the loop long enough to drop frames. A
-      // zero-length timer lets the engine render the progress just reported
-      // and lets a cancel request land.
+      toIngest.add(file);
+    }
+
+    const chunkSize = 16;
+    for (var start = 0; start < toIngest.length; start += chunkSize) {
+      if (_cancelRequested) break;
+      final end = (start + chunkSize).clamp(0, toIngest.length);
+      final chunk = toIngest.sublist(start, end);
+      onProgress?.call(ScanProgress(
+        scanned: updated + start,
+        total: files.length,
+        currentPath: chunk.first.path,
+      ));
+
+      final tagResults = await readTagsBatchOffThread(
+        chunk.map((f) => f.path).toList(),
+      );
+      final batch = <SongDraft>[];
+      for (var j = 0; j < chunk.length; j++) {
+        if (_cancelRequested) break;
+        final file = chunk[j];
+        final res = tagResults[j];
+        if (res.error != null || res.tags == null) {
+          skipped++;
+          errors.add('${p.basename(file.path)}: ${res.error ?? 'unreadable'}');
+          continue;
+        }
+        try {
+          final draft = await _buildDraft(file, res.tags!, res.sizeBytes);
+          batch.add(draft);
+          if (knownStats.containsKey(file.path)) {
+            updated++;
+          } else {
+            added++;
+          }
+        } catch (error) {
+          skipped++;
+          errors.add('${p.basename(file.path)}: $error');
+        }
+      }
+      if (batch.isNotEmpty) {
+        await database.upsertSongs(batch);
+      }
+      // Hand the event loop back once per chunk so progress renders and cancel
+      // requests land without paying a frame-tick delay on every single file.
       await _yieldToEventLoop();
     }
 
@@ -315,17 +375,134 @@ class MediaScanner {
     }
   }
 
-  Future<void> _ingest(File file) async {
-    // Parsed on a worker isolate: the FLAC/Ogg readers can pull tens of
-    // megabytes into memory per file, which on the UI isolate is dropped
-    // frames for the whole scan.
-    final tags = await readTagsOffThread(file.path);
-    final stat = await file.stat();
+  /// Ingests pre-indexed records from Android's MediaStore in batches.
+  Future<ScanResult> ingestMediaStoreEntries(
+    List<Map<dynamic, dynamic>> entries, {
+    required List<String> roots,
+    Set<String> excluded = const {},
+    Set<String> excludedSongs = const {},
+    void Function(ScanProgress progress)? onProgress,
+  }) async {
+    _cancelRequested = false;
+    _artworkDirResolved = false;
+    _resolvedArtworkDir = null;
+    _folderCovers.clear();
+
+    final normalizedExcluded = excluded.map(_normalizeDir).toSet();
+    final normalizedRoots = roots.map(_normalizeDir).toList();
+    final knownStats = await database.knownFileStats();
+
+    var added = 0;
+    var updated = 0;
+    var skipped = 0;
+    final errors = <String>[];
+    final seenPaths = <String>{};
+    final drafts = <SongDraft>[];
+
+    for (var i = 0; i < entries.length; i++) {
+      if (_cancelRequested) break;
+      final entry = entries[i];
+      final path = entry['path'] as String?;
+      if (path == null || path.isEmpty) continue;
+      if (excludedSongs.contains(path)) continue;
+      if (!AudioFormat.isSupported(path)) continue;
+      if (p.basename(path).startsWith('.')) continue;
+
+      final dirPath = _normalizeDir(p.dirname(path));
+      if (_isProtectedOrHidden(dirPath)) continue;
+      if (_isExcludedDir(dirPath, normalizedExcluded)) continue;
+      final underRoot = normalizedRoots.isEmpty ||
+          normalizedRoots.any(
+            (root) => dirPath == root || dirPath.startsWith('$root${Platform.pathSeparator}'),
+          );
+      if (!underRoot) continue;
+
+      seenPaths.add(path);
+      final sizeBytes = (entry['sizeBytes'] as num?)?.toInt() ?? 0;
+      final dateModifiedMs = (entry['dateModifiedMs'] as num?)?.toInt() ?? 0;
+      final artworkPath = entry['artworkPath'] as String?;
+      final existing = knownStats[path];
+      if (existing != null &&
+          existing.sizeBytes == sizeBytes &&
+          existing.dateModifiedMs - dateModifiedMs > 2000 &&
+          (existing.artworkPath ?? '') == (artworkPath ?? '')) {
+        updated++;
+        continue;
+      }
+
+      final durationMs = (entry['durationMs'] as num?)?.toInt() ?? 0;
+      final duration =
+          durationMs > 0 ? Duration(milliseconds: durationMs) : null;
+      final extension = p.extension(path).replaceFirst('.', '').toLowerCase();
+      final fallbackTitle = p.basenameWithoutExtension(path);
+      final rawTitle = entry['title'] as String?;
+      final artist = entry['artist'] as String?;
+      final albumArtist = entry['albumArtist'] as String?;
+      final bitrate = (entry['bitrate'] as num?)?.toInt() ??
+          _estimateBitrate(const AudioTags(), duration, sizeBytes);
+
+      drafts.add(SongDraft(
+        path: path,
+        title: _cleanTitle(rawTitle) ?? fallbackTitle,
+        artist: artist,
+        albumArtist: albumArtist ?? artist,
+        album: entry['album'] as String?,
+        genre: entry['genre'] as String?,
+        year: (entry['year'] as num?)?.toInt(),
+        trackNumber: (entry['trackNumber'] as num?)?.toInt(),
+        discNumber: (entry['discNumber'] as num?)?.toInt(),
+        duration: duration,
+        sizeBytes: sizeBytes,
+        bitrate: bitrate,
+        format: extension,
+        artworkPath: artworkPath,
+      ));
+      if (existing != null) {
+        updated++;
+      } else {
+        added++;
+      }
+    }
+
+    const batchSize = 200;
+    for (var start = 0; start < drafts.length; start += batchSize) {
+      if (_cancelRequested) break;
+      final end = (start + batchSize).clamp(0, drafts.length);
+      onProgress?.call(ScanProgress(
+        scanned: start,
+        total: drafts.length,
+        currentPath: drafts[start].path,
+      ));
+      await database.upsertSongs(drafts.sublist(start, end));
+      await _yieldToEventLoop();
+    }
+
+    final removed = _cancelRequested
+        ? 0
+        : await _prune(roots, seenPaths, normalizedExcluded, excludedSongs);
+    if (!_cancelRequested) {
+      await _pruneArtwork();
+    }
+    onProgress?.call(ScanProgress(scanned: drafts.length, total: drafts.length));
+    return ScanResult(
+      added: added,
+      updated: updated,
+      removed: removed,
+      skipped: skipped,
+      errors: errors,
+    );
+  }
+
+  Future<SongDraft> _buildDraft(
+    File file,
+    AudioTags tags,
+    int sizeBytes,
+  ) async {
     final extension = p.extension(file.path).replaceFirst('.', '').toLowerCase();
     final duration = tags.duration ?? await _probeDuration(file, tags);
     final fallbackTitle = p.basenameWithoutExtension(file.path);
     final artworkPath = await _writeArtwork(file, tags);
-    await database.upsertSong(SongDraft(
+    return SongDraft(
       path: file.path,
       title: _cleanTitle(tags.title) ?? fallbackTitle,
       artist: tags.artist,
@@ -336,15 +513,15 @@ class MediaScanner {
       trackNumber: tags.trackNumber,
       discNumber: tags.discNumber,
       duration: duration,
-      sizeBytes: stat.size,
-      bitrate: tags.bitrate ?? _estimateBitrate(tags, duration, stat.size),
+      sizeBytes: sizeBytes,
+      bitrate: tags.bitrate ?? _estimateBitrate(tags, duration, sizeBytes),
       sampleRate: tags.sampleRate,
       channels: tags.channels,
       format: extension,
       artworkPath: artworkPath,
       replayGainTrack: tags.replayGainTrack,
       replayGainAlbum: tags.replayGainAlbum,
-    ));
+    );
   }
 
   String? _cleanTitle(String? title) {
@@ -392,7 +569,7 @@ class MediaScanner {
       // carries the cap, so a rescan that finds the file skips the decode
       // entirely.
       final fitted = await fitArtworkForCache(bytes, mime: mime);
-      await out.writeAsBytes(fitted, flush: true);
+      await out.writeAsBytes(fitted);
     }
     return out.path;
   }
@@ -402,22 +579,6 @@ class MediaScanner {
     final key = p.normalize(directory.path);
     if (_folderCovers.containsKey(key)) return _folderCovers[key];
     return _folderCovers[key] = _folderArtworkFinder(directory);
-  }
-
-  /// The artwork cache this scan reads and writes, or null when the host has
-  /// no path_provider (plain unit tests), in which case folder covers are used
-  /// and pruning is skipped.
-  ///
-  /// Injected by tests; otherwise the app support directory, which is the same
-  /// place `artworkPath` pointed at before the cache became content-keyed.
-  Future<Directory?> _artworkDirectoryForScan() async {
-    if (_artworkDirectory != null) return _artworkDirectory;
-    try {
-      final support = await getApplicationSupportDirectory();
-      return Directory(p.join(support.path, 'artwork'));
-    } catch (_) {
-      return null;
-    }
   }
 
   static const _coverNames = {

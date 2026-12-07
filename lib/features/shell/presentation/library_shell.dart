@@ -12,7 +12,6 @@ import '../../cast/presentation/cast_button.dart';
 import '../../library/data/library_providers.dart';
 import '../../player/data/engine_registry.dart';
 import '../../player/data/player_controller.dart';
-import '../../player/data/queue.dart';
 import '../../player/presentation/player_sheet.dart';
 import '../../player/presentation/sliding_player_overlay.dart';
 import 'selection.dart';
@@ -32,6 +31,7 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
   bool _searching = false;
+  DateTime? _lastBackPressedAt;
 
   static const _tabs = <String, (String, IconData, IconData)>{
     'home': ('Home', Icons.home_outlined, Icons.home_rounded),
@@ -75,27 +75,12 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
     await SystemNavigator.pop();
   }
 
-  Future<void> _playAll(List<Song> songs, {required bool shuffle}) async {
-    if (songs.isEmpty) return;
-    final list = List<Song>.of(songs);
-    if (shuffle) list.shuffle();
-    await ref.read(playerControllerProvider.notifier).playQueue(
-          list,
-          source: shuffle ? PlaybackSource.shuffle : PlaybackSource.library,
-          shuffle: shuffle ? ShuffleMode.songs : ShuffleMode.off,
-        );
-  }
-
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
     final selection = ref.watch(selectionProvider);
-    final chrome = ref.watch(chromeProvider);
-    // A decoder is alive (a track is loaded or a scan is probing), so leaving
-    // must close it first; see [_leaveApp].
-    final hasDecoder =
-        ref.watch(playerControllerProvider.select((s) => s.current != null)) ||
-            ref.watch(scanControllerProvider.select((s) => s.running));
+    final hasSong =
+        ref.watch(playerControllerProvider.select((s) => s.current != null));
     final scheme = Theme.of(context).colorScheme;
     final currentIndex = widget.shell.currentIndex;
     final items = [
@@ -111,11 +96,13 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
         selectedNavIndex >= 0 ? tabs[selectedNavIndex] : currentBranchKey;
 
     return PopScope(
-      canPop: !hasDecoder &&
-          !selection.isNotEmpty &&
-          widget.shell.currentIndex == 0,
+      canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
+        if (_searching) {
+          _stopSearch();
+          return;
+        }
         if (selection.isNotEmpty) {
           ref.read(selectionProvider.notifier).clear();
           return;
@@ -124,30 +111,26 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
           widget.shell.goBranch(0);
           return;
         }
+        final now = DateTime.now();
+        if (_lastBackPressedAt == null ||
+            now.difference(_lastBackPressedAt!) > const Duration(seconds: 2)) {
+          _lastBackPressedAt = now;
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              const SnackBar(
+                content: Text('Press back again to exit'),
+                duration: Duration(seconds: 2),
+              ),
+            );
+          return;
+        }
         unawaited(_leaveApp());
       },
       child: Scaffold(
         drawer: const SayuriDrawer(),
         onDrawerChanged: (open) => sayuriRouteObserver.isDrawerOpen.value = open,
         appBar: _searching ? _searchAppBar(context) : _appBar(context, activeKey),
-        floatingActionButton: AnimatedScale(
-          scale: chrome.fabVisible && selection.isEmpty && !_searching ? 1 : 0,
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOutCubic,
-          child: IgnorePointer(
-            ignoring: !chrome.fabVisible || selection.isNotEmpty || _searching,
-            child: PlayerSpeedDial(
-              onPlay: () async {
-                final songs = await ref.read(allSongsProvider.future);
-                await _playAll(songs, shuffle: false);
-              },
-              onShuffle: () async {
-                final songs = await ref.read(allSongsProvider.future);
-                await _playAll(songs, shuffle: true);
-              },
-            ),
-          ),
-        ),
         body: Column(
           children: [
             Expanded(
@@ -158,8 +141,7 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
                 ],
               ),
             ),
-            if (hasDecoder &&
-                ref.watch(playerControllerProvider.select((s) => s.current != null)))
+            if (hasSong)
               const SizedBox(height: SlidingPlayerOverlayState.miniPlayerHeight),
           ],
         ),

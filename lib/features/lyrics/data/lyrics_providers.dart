@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -291,25 +292,48 @@ final songLyricsProvider =
     genre: song.genre,
     duration: song.duration,
   );
-  var lastError = '';
+  Object? lastError;
+  var anyProviderReachable = false;
   for (final provider in ref.watch(lyricsProvidersProvider)) {
     try {
       final lyrics = await provider.search(querySong);
+      anyProviderReachable = true;
       if (lyrics != null && !lyrics.isEmpty) {
         return LyricsResult(lyrics: lyrics, provider: provider.label);
       }
     } catch (error) {
-      lastError = '$error';
+      lastError = error;
     }
   }
   return LyricsResult(
     lyrics: const Lyrics(),
     provider: 'none',
-    error: lastError.isEmpty
+    error: (anyProviderReachable || lastError == null)
         ? 'No lyrics found for this track.'
-        : 'Online lyrics lookup failed: $lastError',
+        : friendlyNetworkError(lastError),
   );
 });
+
+/// Converts raw network, TLS, timeout, or parse exceptions into a concise
+/// user-facing message without exposing internal stack/OpenSSL details.
+String friendlyNetworkError(Object error) {
+  if (error is HandshakeException ||
+      error is TlsException ||
+      '$error'.contains('HandshakeException') ||
+      '$error'.contains('CERTIFICATE_VERIFY_FAILED')) {
+    return 'Could not establish a secure connection to the lyrics service.';
+  }
+  if (error is SocketException || error is http.ClientException) {
+    return 'Network unavailable. Check your internet connection and try again.';
+  }
+  if (error is TimeoutException) {
+    return 'Lyrics request timed out. Please try again.';
+  }
+  if (error is FormatException) {
+    return 'Received an unexpected response from the lyrics service.';
+  }
+  return 'Could not load online lyrics right now.';
+}
 
 /// Manually overrides the artist/title used for an online lookup.
 class LyricsSearchQuery {

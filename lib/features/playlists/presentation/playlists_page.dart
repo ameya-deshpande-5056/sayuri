@@ -317,8 +317,9 @@ class PlaylistMenu extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final actions = ref.read(libraryActionsProvider);
     return SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
         children: [
           ListTile(
             leading: const Icon(Icons.edit_rounded),
@@ -435,6 +436,7 @@ class PlaylistMenu extends ConsumerWidget {
             },
           ),
         ],
+        ),
       ),
     );
   }

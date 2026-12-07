@@ -256,6 +256,88 @@ class SayuriDatabase extends GeneratedDatabase {
     return existing.read<int>('id');
   }
 
+  /// Upserts [drafts] inside a single SQLite transaction, avoiding per-song
+  /// commits and per-song existence lookups during library scans.
+  Future<void> upsertSongs(List<SongDraft> drafts) async {
+    if (drafts.isEmpty) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await transaction(() async {
+      final existingRows = await customSelect(
+        'SELECT file_path FROM songs',
+      ).get();
+      final existingPaths = <String>{
+        for (final row in existingRows) row.read<String>('file_path'),
+      };
+      for (final draft in drafts) {
+        if (existingPaths.add(draft.path)) {
+          await customInsert(
+            '''
+            INSERT INTO songs (file_path, title, artist, album_artist, album,
+              genre, year, track_number, disc_number, duration_ms, size_bytes,
+              bitrate, sample_rate, channels, format, artwork_path,
+              replay_gain_track, replay_gain_album, date_added, date_modified)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ''',
+            variables: [
+              Variable.withString(draft.path),
+              Variable.withString(draft.title),
+              Variable.withString(draft.artist ?? ''),
+              Variable.withString(draft.albumArtist ?? ''),
+              Variable.withString(draft.album ?? ''),
+              Variable.withString(draft.genre ?? ''),
+              Variable.withInt(draft.year ?? 0),
+              Variable.withInt(draft.trackNumber ?? 0),
+              Variable.withInt(draft.discNumber ?? 0),
+              Variable.withInt(draft.duration?.inMilliseconds ?? 0),
+              Variable.withInt(draft.sizeBytes ?? 0),
+              Variable.withInt(draft.bitrate ?? 0),
+              Variable.withInt(draft.sampleRate ?? 0),
+              Variable.withInt(draft.channels ?? 0),
+              Variable.withString(draft.format ?? ''),
+              Variable.withString(draft.artworkPath ?? ''),
+              Variable.withReal(draft.replayGainTrack ?? 0),
+              Variable.withReal(draft.replayGainAlbum ?? 0),
+              Variable.withInt(now),
+              Variable.withInt(now),
+            ],
+          );
+        } else {
+          await customUpdate(
+            '''
+            UPDATE songs SET title = ?, artist = ?, album_artist = ?,
+              album = ?, genre = ?, year = ?, track_number = ?,
+              disc_number = ?, duration_ms = ?, size_bytes = ?, bitrate = ?,
+              sample_rate = ?, channels = ?, format = ?, artwork_path = ?,
+              replay_gain_track = ?, replay_gain_album = ?, date_modified = ?
+            WHERE file_path = ?
+            ''',
+            variables: [
+              Variable.withString(draft.title),
+              Variable.withString(draft.artist ?? ''),
+              Variable.withString(draft.albumArtist ?? ''),
+              Variable.withString(draft.album ?? ''),
+              Variable.withString(draft.genre ?? ''),
+              Variable.withInt(draft.year ?? 0),
+              Variable.withInt(draft.trackNumber ?? 0),
+              Variable.withInt(draft.discNumber ?? 0),
+              Variable.withInt(draft.duration?.inMilliseconds ?? 0),
+              Variable.withInt(draft.sizeBytes ?? 0),
+              Variable.withInt(draft.bitrate ?? 0),
+              Variable.withInt(draft.sampleRate ?? 0),
+              Variable.withInt(draft.channels ?? 0),
+              Variable.withString(draft.format ?? ''),
+              Variable.withString(draft.artworkPath ?? ''),
+              Variable.withReal(draft.replayGainTrack ?? 0),
+              Variable.withReal(draft.replayGainAlbum ?? 0),
+              Variable.withInt(now),
+              Variable.withString(draft.path),
+            ],
+          );
+        }
+      }
+    });
+  }
+
   Future<List<Song>> songs({
     String? query,
     String? where,
@@ -308,6 +390,23 @@ class SayuriDatabase extends GeneratedDatabase {
   Future<List<String>> knownPaths() async {
     final rows = await customSelect('SELECT file_path FROM songs').get();
     return rows.map((r) => r.read<String>('file_path')).toList();
+  }
+
+  /// Returns cached size, last-scan timestamp and artwork path per file path so
+  /// rescans can skip unchanged files.
+  Future<Map<String, ({int sizeBytes, int dateModifiedMs, String? artworkPath})>>
+      knownFileStats() async {
+    final rows = await customSelect(
+      'SELECT file_path, size_bytes, date_modified, artwork_path FROM songs',
+    ).get();
+    return {
+      for (final r in rows)
+        r.read<String>('file_path'): (
+          sizeBytes: r.read<int>('size_bytes'),
+          dateModifiedMs: r.read<int>('date_modified'),
+          artworkPath: r.readNullable<String>('artwork_path'),
+        ),
+    };
   }
 
   Future<void> removeSongs(List<int> ids) async {

@@ -472,6 +472,31 @@ class ScanController extends StateNotifier<ScanState> {
       required Set<String> excludedSongs,
       void Function(ScanProgress)? onProgress,
     }) async {
+      if (Platform.isAndroid) {
+        try {
+          final support = await getApplicationSupportDirectory();
+          final artworkDir = p.join(support.path, 'artwork');
+          final entries = await const MethodChannel('com.sayuri/playback')
+              .invokeListMethod<Map<dynamic, dynamic>>(
+            'scanMediaStore',
+            {'artworkDir': artworkDir},
+          );
+          if (entries != null && entries.isNotEmpty) {
+            return await MediaScanner(database: database)
+                .ingestMediaStoreEntries(
+              entries,
+              roots: roots,
+              excluded: excluded,
+              excludedSongs: excludedSongs,
+              onProgress: onProgress,
+            );
+          }
+        } on MissingPluginException {
+          // Tests and non-Android hosts fall through to the Dart scanner.
+        } on PlatformException {
+          // Fall back to the Dart directory walk if MediaStore query fails.
+        }
+      }
       final probe = DurationProbe();
       try {
         return await MediaScanner(database: database, probe: probe).scan(

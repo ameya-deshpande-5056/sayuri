@@ -41,8 +41,9 @@ class _CastSheet extends ConsumerWidget {
     final cast = ref.watch(castControllerProvider);
     final controller = ref.read(castControllerProvider.notifier);
     return SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
         children: [
           Text(
             cast.connected == null ? 'Cast to a device' : 'Casting',
@@ -98,6 +99,7 @@ class _CastSheet extends ConsumerWidget {
             ),
           const SizedBox(height: 12),
         ],
+        ),
       ),
     );
   }
