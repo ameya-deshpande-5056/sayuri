@@ -6,14 +6,28 @@ import '../../../core/models/models.dart';
 import '../../../core/settings/settings_controller.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/widgets/common.dart';
+import '../../../core/widgets/fast_scroller.dart';
 import '../../library/data/library_providers.dart';
 
 /// The album grid with an adjustable column count.
-class AlbumsPage extends ConsumerWidget {
+class AlbumsPage extends ConsumerStatefulWidget {
   const AlbumsPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AlbumsPage> createState() => _AlbumsPageState();
+}
+
+class _AlbumsPageState extends ConsumerState<AlbumsPage> {
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final albums = ref.watch(allAlbumsProvider);
     final settings = ref.watch(settingsProvider);
     final columns = settings.gridCount.clamp(2, 5);
@@ -34,8 +48,12 @@ class AlbumsPage extends ConsumerWidget {
               message: 'Scan a folder with tagged music to see albums here.',
             );
           }
-          return CustomScrollView(
-            slivers: [
+          return OtoFastScroller(
+            controller: _scrollController,
+            labels: list.map((a) => a.name).toList(),
+            child: CustomScrollView(
+              controller: _scrollController,
+              slivers: [
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(20, 8, 8, 4),
@@ -95,7 +113,8 @@ class AlbumsPage extends ConsumerWidget {
                 ),
               ),
             ],
-          );
+          ),
+        );
         },
       ),
     );

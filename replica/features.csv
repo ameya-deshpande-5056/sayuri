@@ -1,0 +1,35 @@
+feature,area,priority,original,clone,notes
+Global SlidingPlayerOverlay with 3-way gestures (up=expand down=dismiss L/R=skip),player,must,yes,yes,Implemented in sliding_player_overlay.dart mounted in global Overlay in app.dart
+Overflow-free ClipRect+OverflowBox morphing during MiniPlayer drag,player,must,yes,yes,ClipRect+OverflowBox pinned at 62 px and screenH in sliding_player_overlay.dart
+Route-depth & modal/keyboard awareness for MiniPlayer positioning,shell,must,yes,yes,SayuriRouteObserver tracks routeDepth/popupDepth/isDrawerOpen + viewInsets.bottom
+4-step system back navigation precedence (collapse player -> pop modal/route -> home tab -> exit),shell,must,yes,yes,WidgetsBindingObserver.didPopRoute collapses expanded overlay before PopScope/navigation
+5-tab NavigationBar (68 px) + Search Pill Bar (50 px) with drawer & Cast button,shell,must,yes,yes,LibraryShell renders 50 px Search Pill Bar with More/drawer + /search + CastButton
+Navigation Drawer with library sections & utilities,shell,must,yes,yes,SayuriDrawer implemented in library_shell.dart
+Now Playing 8+ themes (Default Blur Editorial Gradient MaterialYou etc.),player,must,yes,yes,Sayuri has 10 NowPlayingTheme styles in player_sheet.dart
+Now Playing bidirectional artwork PageView synced with queue & play/pause scale,player,must,yes,yes,_ArtworkPager in player_sheet.dart synced 1:1 with queue.index and AnimatedScale
+Now Playing seekbar + audio info telemetry (codec/bitrate/sample rate) + volume slider,player,must,yes,yes,_Progress telemetry + _VolumeSlider in player_sheet.dart
+Now Playing 5-icon action bar (Lyrics Favorite SleepTimer Queue More) with live countdown,player,must,yes,yes,5-icon action bar with Favorite toggle and live mm:ss sleep countdown
+Now Playing tappable title -> AlbumDetail and artist -> ArtistDetail,player,should,yes,yes,Title/artist InkWells in player_sheet.dart collapse overlay and push detail routes
+Inline synced lyrics in Now Playing with tap-to-seek,lyrics,must,yes,yes,LyricsPanel + KaraokeLine implemented in player_sheet.dart
+Full-screen lyrics viewer & LRC editor + online lookup (LRCLIB/NetEase/Kugou),lyrics,must,yes,yes,LyricsEditorPage + lyrics_providers.dart implemented
+OtoFastScroller A-Z thumb pill with floating teardrop letter badge,library,must,yes,yes,OtoFastScroller implemented in fast_scroller.dart and wired into Songs/Albums/Artists
+Home screen quick-action circles & configurable recommendation carousels,home,must,yes,yes,HomePage + RecommendationEngine + HomeShortcutSection + HomeArtistSection
+Songs list with sort menu and multi-select mode (Select all Add to playlist),songs,must,yes,yes,SongsPage has sort + multi-select SelectionBar + OtoFastScroller
+Albums & Artists with configurable 1/2/3-column grid/list & detail screens,library,must,yes,yes,AlbumsPage/AlbumDetailPage/ArtistsPage/ArtistDetailPage with portrait+bio
+Playlists with 2-col smart playlists + user playlists + M3U/M3U8/PLS import/export,playlists,must,yes,yes,PlaylistsPage + PlaylistDetailPage + playlist_import_export.dart
+Genres with color-coded cards & GenreDetailScreen,genres,should,yes,yes,GenresPage renders 2-column color-coded genre cards + GenreDetailPage
+Folders browser with blacklist/exclude support & rescan,folders,must,yes,yes,FoldersPage + FolderBrowserPage + excluded folders in settings
+Unified SearchScreen with live query & category filter chips (All Songs Albums Artists),search,must,yes,yes,SearchPage at /search with All/Songs/Albums/Artists chips
+Reorderable & swipe-to-dismiss Up Next QueueSheet with +N badges & active border,queue,must,yes,yes,QueueSheet has ReorderableListView + Dismissible + +N badges + active border
+Equalizer 5/10/16/32-band vertical sliders with custom capsule thumb & presets + AutoEq,equalizer,must,yes,yes,EqualizerPage supports 5/10/16/32 bands + _CapsuleSliderThumbShape + AutoEq
+Equalizer dual-axis rotary Bass boost & Surround knobs,equalizer,should,yes,yes,_RotaryKnob CustomPaint in equalizer_page.dart
+Sleep timer with presets custom duration & end-of-song toggle,player,must,yes,yes,showSleepTimerSheet implemented in player_sheet.dart
+ID3/Vorbis/MP4 tag editor (single & batch) with online metadata & local artwork picker,tags,must,yes,yes,TagEditorPage + TagIO + metadata_providers.dart
+Listening stats (play time streaks heatmap top lists),stats,should,yes,yes,StatsPage + listening_stats.dart
+Settings (ThemeEditor Light/Dark/AMOLED/MaterialYou Search ShortcutCategories Backup Changelog),settings,must,yes,yes,SettingsPage + ThemeEditorPage + ShortcutCategoriesPage + BackupPage + ChangelogPage
+7 Android Home Screen Widgets (Card Md2 MD3 MD4 MD5 Text TextWithImage) + two-way sync,widgets,should,yes,yes,Implemented in Kotlin BaseSayuriWidgetProvider + 6 layouts + native_media_session.dart
+Settings -> Home screen widgets interactive preview & launcher-pinning screen,widgets,should,yes,yes,WidgetsPreviewPage at /widgets-preview with platform-guarded Android requestPinWidget
+Bottom sheets (MediaItemMenu SortSheet CastSheet) & Share service,shared,must,yes,yes,Song/Album/Playlist menus + CastButton + ShareService implemented
+Universal audio engine (libmpv/FFmpeg) dual-deck crossfade ReplayGain gapless,audio,must,yes,yes,MediaKitEngine + Crossfade + ReplayGain implemented & integration-tested
+Play Billing / donations paywall,monetization,could,yes,skip,Sayuri ships all Oto Music+ premium features free
+Proprietary Oto Music artwork/icons/measured EQ/Google Auto allowlist,assets,could,yes,skip,Clean-room Sayuri assets and open allowlist policy

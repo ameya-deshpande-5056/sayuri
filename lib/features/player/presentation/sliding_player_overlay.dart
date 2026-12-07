@@ -1,0 +1,464 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/widgets/common.dart';
+import '../data/player_controller.dart';
+import 'player_sheet.dart';
+
+/// Tracks route depth, modal popup depth, and drawer state so
+/// [SlidingPlayerOverlay] sits above the navigation bar on the shell, drops to
+/// `safeBottom` on pushed sub-routes, and yields to modals/keyboards.
+class SayuriRouteObserver extends NavigatorObserver {
+  final ValueNotifier<int> routeDepth = ValueNotifier<int>(0);
+  final ValueNotifier<int> popupDepth = ValueNotifier<int>(0);
+  final ValueNotifier<bool> isDrawerOpen = ValueNotifier<bool>(false);
+
+  void _schedule(VoidCallback fn) {
+    WidgetsBinding.instance.addPostFrameCallback((_) => fn());
+  }
+
+  bool _isSubPageRoute(Route<dynamic> route) {
+    if (route is! PageRoute<dynamic>) return false;
+    // The root StatefulShellRoute sits at the bottom of the navigator stack.
+    return !route.isFirst;
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is PopupRoute<dynamic>) {
+      _schedule(() => popupDepth.value = popupDepth.value + 1);
+    } else if (_isSubPageRoute(route)) {
+      _schedule(() => routeDepth.value = routeDepth.value + 1);
+    }
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is PopupRoute<dynamic>) {
+      _schedule(
+        () => popupDepth.value = (popupDepth.value - 1).clamp(0, 999),
+      );
+    } else if (_isSubPageRoute(route)) {
+      _schedule(
+        () => routeDepth.value = (routeDepth.value - 1).clamp(0, 999),
+      );
+    }
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is PopupRoute<dynamic>) {
+      _schedule(
+        () => popupDepth.value = (popupDepth.value - 1).clamp(0, 999),
+      );
+    } else if (_isSubPageRoute(route)) {
+      _schedule(
+        () => routeDepth.value = (routeDepth.value - 1).clamp(0, 999),
+      );
+    }
+  }
+}
+
+final sayuriRouteObserver = SayuriRouteObserver();
+final sayuriOverlayKey = GlobalKey<SlidingPlayerOverlayState>();
+
+/// Global morphing MiniPlayer <-> NowPlaying overlay with 3-way finger-flow
+/// gestures (up=expand, down=dismiss, left/right=skip with parallax).
+class SlidingPlayerOverlay extends ConsumerStatefulWidget {
+  const SlidingPlayerOverlay({super.key});
+
+  @override
+  ConsumerState<SlidingPlayerOverlay> createState() =>
+      SlidingPlayerOverlayState();
+}
+
+class SlidingPlayerOverlayState extends ConsumerState<SlidingPlayerOverlay>
+    with SingleTickerProviderStateMixin {
+  static const double miniPlayerHeight = 62.0;
+  static const double navBarHeight = 68.0;
+
+  late final AnimationController _expandController;
+  double _dragStartExpandValue = 0.0;
+  bool _isDraggingDownToDismiss = false;
+  double _dismissDragOffset = 0.0;
+  double _horizontalDragOffset = 0.0;
+
+  bool get isExpanded => _expandController.value > 0.5;
+
+  @override
+  void initState() {
+    super.initState();
+    _expandController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 320),
+    );
+  }
+
+  @override
+  void dispose() {
+    _expandController.dispose();
+    super.dispose();
+  }
+
+  void expand() {
+    _expandController.animateTo(
+      1.0,
+      duration: const Duration(milliseconds: 320),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  void collapse() {
+    _expandController.animateTo(
+      0.0,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  void _onVerticalDragStart(DragStartDetails details) {
+    _dragStartExpandValue = _expandController.value;
+    _isDraggingDownToDismiss = false;
+  }
+
+  void _onVerticalDragUpdate(DragUpdateDetails details, double screenH) {
+    final dy = details.delta.dy;
+    if (_expandController.value <= 0.01 &&
+        (_isDraggingDownToDismiss || dy > 0)) {
+      setState(() {
+        _isDraggingDownToDismiss = true;
+        _dismissDragOffset = (_dismissDragOffset + dy).clamp(0.0, 110.0);
+      });
+      return;
+    }
+
+    final usableHeight = (screenH - miniPlayerHeight).clamp(200.0, 2000.0);
+    _expandController.value =
+        (_expandController.value - dy / usableHeight).clamp(0.0, 1.0);
+  }
+
+  void _onVerticalDragEnd(DragEndDetails details) {
+    final vy = details.primaryVelocity ?? 0.0;
+    if (_isDraggingDownToDismiss) {
+      if (_dismissDragOffset > 36.0 || vy > 320.0) {
+        ref.read(playerControllerProvider.notifier).clearQueue();
+      }
+      setState(() {
+        _isDraggingDownToDismiss = false;
+        _dismissDragOffset = 0.0;
+      });
+      return;
+    }
+
+    if (vy < -200.0) {
+      expand();
+      return;
+    }
+    if (vy > 200.0) {
+      collapse();
+      return;
+    }
+
+    if (_dragStartExpandValue < 0.5) {
+      if (_expandController.value > 0.08) {
+        expand();
+      } else {
+        collapse();
+      }
+    } else {
+      if (_expandController.value < 0.82) {
+        collapse();
+      } else {
+        expand();
+      }
+    }
+  }
+
+  void _onHorizontalDragUpdate(DragUpdateDetails details) {
+    setState(() {
+      _horizontalDragOffset =
+          (_horizontalDragOffset + details.delta.dx).clamp(-140.0, 140.0);
+    });
+  }
+
+  void _onHorizontalDragEnd(DragEndDetails details) {
+    final vx = details.primaryVelocity ?? 0.0;
+    final controller = ref.read(playerControllerProvider.notifier);
+    if (_horizontalDragOffset < -52.0 || vx < -320.0) {
+      controller.skipToNext();
+    } else if (_horizontalDragOffset > 52.0 || vx > 320.0) {
+      controller.skipToPrevious(restartIfNearStart: false);
+    }
+    setState(() => _horizontalDragOffset = 0.0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(playerControllerProvider);
+    final song = state.current;
+    if (song == null) {
+      if (_expandController.value > 0) {
+        _expandController.value = 0.0;
+      }
+      return const SizedBox.shrink();
+    }
+
+    final media = MediaQuery.of(context);
+    final screenH = media.size.height;
+    final safeBottom = media.padding.bottom;
+    final keyboardOpen = media.viewInsets.bottom > 0;
+
+    return ValueListenableBuilder<int>(
+      valueListenable: sayuriRouteObserver.routeDepth,
+      builder: (context, routeDepth, _) {
+        return ValueListenableBuilder<int>(
+          valueListenable: sayuriRouteObserver.popupDepth,
+          builder: (context, popupDepth, _) {
+            return ValueListenableBuilder<bool>(
+              valueListenable: sayuriRouteObserver.isDrawerOpen,
+              builder: (context, drawerOpen, _) {
+                final obscuredByModal =
+                    popupDepth > 0 || drawerOpen || keyboardOpen;
+
+                return AnimatedBuilder(
+                  animation: _expandController,
+                  builder: (context, _) {
+                    final t = _expandController.value;
+                    final isOnMainShell = routeDepth == 0;
+                    final collapsedBottom =
+                        (isOnMainShell ? navBarHeight : 0.0) + safeBottom;
+                    final collapsedTop =
+                        (screenH - collapsedBottom - miniPlayerHeight)
+                            .clamp(0.0, screenH);
+
+                    final currentTop =
+                        collapsedTop * (1.0 - t) + (_dismissDragOffset * (1.0 - t));
+                    final currentBottom = (collapsedBottom * (1.0 - t)) -
+                        (_dismissDragOffset * (1.0 - t));
+
+                    final dismissOpacity = _isDraggingDownToDismiss
+                        ? (1.0 - (_dismissDragOffset / 90.0)).clamp(0.2, 1.0)
+                        : 1.0;
+
+                    final hiddenCollapsed = t <= 0.01 && obscuredByModal;
+
+                    return Stack(
+                      children: [
+                        if (t > 0.0)
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              ignoring: t < 0.05,
+                              child: GestureDetector(
+                                key: const ValueKey('player_scrim'),
+                                onTap: collapse,
+                                child: ColoredBox(
+                                  color: Colors.black
+                                      .withValues(alpha: 0.45 * t),
+                                ),
+                              ),
+                            ),
+                          ),
+                        Positioned(
+                          top: currentTop,
+                          left: 0,
+                          right: 0,
+                          bottom: currentBottom.clamp(0.0, screenH),
+                          child: IgnorePointer(
+                            ignoring: hiddenCollapsed,
+                            child: AnimatedOpacity(
+                              duration: const Duration(milliseconds: 140),
+                              opacity: hiddenCollapsed ? 0.0 : dismissOpacity,
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.translucent,
+                                onVerticalDragStart: _onVerticalDragStart,
+                                onVerticalDragUpdate: (d) =>
+                                    _onVerticalDragUpdate(d, screenH),
+                                onVerticalDragEnd: _onVerticalDragEnd,
+                                onHorizontalDragUpdate:
+                                    t <= 0.05 ? _onHorizontalDragUpdate : null,
+                                onHorizontalDragEnd:
+                                    t <= 0.05 ? _onHorizontalDragEnd : null,
+                                child: Material(
+                                  color: Colors.transparent,
+                                  elevation: t < 0.05 ? 3 : 0,
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      if (t > 0.04)
+                                        Opacity(
+                                          key: const ValueKey(
+                                            'expanded_now_playing',
+                                          ),
+                                          opacity: ((t - 0.04) / 0.5)
+                                              .clamp(0.0, 1.0),
+                                          child: ClipRect(
+                                            child: OverflowBox(
+                                              alignment: Alignment.topCenter,
+                                              minHeight: screenH,
+                                              maxHeight: screenH,
+                                              child: PlayerSheet(
+                                                onCollapse: collapse,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      if (t < 0.85)
+                                        IgnorePointer(
+                                          ignoring: t > 0.3,
+                                          child: Opacity(
+                                            key: const ValueKey(
+                                              'collapsed_mini_player',
+                                            ),
+                                            opacity: (1.0 - t * 2.2)
+                                                .clamp(0.0, 1.0),
+                                            child: ClipRect(
+                                              child: OverflowBox(
+                                                alignment: Alignment.topCenter,
+                                                minHeight: miniPlayerHeight,
+                                                maxHeight: miniPlayerHeight,
+                                                child: _CollapsedMiniPlayer(
+                                                  state: state,
+                                                  horizontalOffset:
+                                                      _horizontalDragOffset,
+                                                  onTap: expand,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                );
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _CollapsedMiniPlayer extends ConsumerWidget {
+  const _CollapsedMiniPlayer({
+    required this.state,
+    required this.horizontalOffset,
+    required this.onTap,
+  });
+
+  final PlayerState state;
+  final double horizontalOffset;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final controller = ref.read(playerControllerProvider.notifier);
+    final song = state.current!;
+    final scheme = Theme.of(context).colorScheme;
+    final swipeOpacity =
+        (1.0 - horizontalOffset.abs() / 180.0).clamp(0.35, 1.0);
+
+    return Material(
+      color: scheme.surfaceContainerHigh,
+      child: InkWell(
+        onTap: onTap,
+        child: SizedBox(
+          height: SlidingPlayerOverlayState.miniPlayerHeight,
+          child: Column(
+            children: [
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Transform.translate(
+                          offset: Offset(horizontalOffset * 0.55, 0),
+                          child: Opacity(
+                            opacity: swipeOpacity,
+                            child: Row(
+                              children: [
+                                AlbumArtwork(
+                                  path: song.artworkPath,
+                                  label: song.displayAlbum,
+                                  size: 44,
+                                  borderRadius: 10,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      MarqueeText(
+                                        song.title,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      Text(
+                                        song.displayArtist,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall
+                                            ?.copyWith(
+                                              color: scheme.onSurfaceVariant,
+                                            ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: state.playing ? 'Pause' : 'Play',
+                        onPressed: controller.toggle,
+                        icon: state.buffering
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : Icon(
+                                state.playing
+                                    ? Icons.pause_rounded
+                                    : Icons.play_arrow_rounded,
+                              ),
+                      ),
+                      IconButton(
+                        tooltip: 'Next',
+                        onPressed: controller.skipToNext,
+                        icon: const Icon(Icons.skip_next_rounded),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              LinearProgressIndicator(
+                value: state.progress,
+                minHeight: 2.5,
+                backgroundColor: Colors.transparent,
+                color: scheme.primary,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

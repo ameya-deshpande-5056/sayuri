@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/material.dart';
@@ -11,8 +12,22 @@ import 'features/backup/data/scheduled_backup.dart';
 import 'features/library/data/startup_scan.dart';
 import 'features/player/data/engine_registry.dart';
 import 'features/player/data/native_media_session.dart';
+import 'features/player/data/player_controller.dart';
+import 'features/player/presentation/sliding_player_overlay.dart';
 
-/// The root widget: dynamic colour, Material You theming and the GoRouter shell.
+/// Enables 1:1 finger-flow gestures across touch, mouse, stylus, and trackpad.
+class _SayuriScrollBehavior extends MaterialScrollBehavior {
+  @override
+  Set<PointerDeviceKind> get dragDevices => const {
+        PointerDeviceKind.touch,
+        PointerDeviceKind.mouse,
+        PointerDeviceKind.stylus,
+        PointerDeviceKind.trackpad,
+      };
+}
+
+/// The root widget: dynamic colour, Material You theming, GoRouter shell, and
+/// the global [SlidingPlayerOverlay].
 class SayuriApp extends ConsumerStatefulWidget {
   const SayuriApp({super.key});
 
@@ -20,20 +35,19 @@ class SayuriApp extends ConsumerStatefulWidget {
   ConsumerState<SayuriApp> createState() => _SayuriAppState();
 }
 
-class _SayuriAppState extends ConsumerState<SayuriApp> {
+class _SayuriAppState extends ConsumerState<SayuriApp>
+    with WidgetsBindingObserver {
   late final AppLifecycleListener _lifecycle;
+  late final OverlayEntry _playerOverlayEntry;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _playerOverlayEntry = OverlayEntry(
+      builder: (_) => SlidingPlayerOverlay(key: sayuriOverlayKey),
+    );
     // Last chance to close the decoders before the Dart isolate dies.
-    //
-    // Android destroys the Flutter engine with the activity, which shuts the
-    // isolate down; a media_kit player still alive then calls a deleted Dart
-    // callback from its mpv thread and the process aborts (media-kit#1477).
-    // Android does not reliably deliver this event before the isolate is gone
-    // (flutter#151427), so the back press is handled in the shell too; this is
-    // a second net, not the primary one.
     _lifecycle = AppLifecycleListener(
       onDetach: () => unawaited(EngineRegistry.disposeAll()),
     );
@@ -41,8 +55,20 @@ class _SayuriAppState extends ConsumerState<SayuriApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _lifecycle.dispose();
     super.dispose();
+  }
+
+  @override
+  Future<bool> didPopRoute() async {
+    // Step 1 of 4-step back-navigation precedence: collapse expanded player.
+    final overlay = sayuriOverlayKey.currentState;
+    if (overlay != null && overlay.isExpanded) {
+      overlay.collapse();
+      return true;
+    }
+    return false;
   }
 
   @override
@@ -55,11 +81,13 @@ class _SayuriAppState extends ConsumerState<SayuriApp> {
     // Mirror the player into Android's MediaSession, Android Auto, Wear OS
     // and the home-screen widget.
     ref.watch(nativeMediaSessionProvider);
+
     return DynamicColorBuilder(
       builder: (light, dark) {
         return MaterialApp.router(
           title: 'Sayuri',
           debugShowCheckedModeBanner: false,
+          scrollBehavior: _SayuriScrollBehavior(),
           themeMode: settings.themeMode,
           theme: buildSayuriTheme(
             settings: settings,
@@ -74,8 +102,55 @@ class _SayuriAppState extends ConsumerState<SayuriApp> {
             scaffoldBackgroundColor: settings.amoled ? Colors.black : null,
           ),
           routerConfig: appRouter,
+          builder: (context, child) {
+            return _GlobalPlayerHost(
+              overlayEntry: _playerOverlayEntry,
+              child: child ?? const SizedBox.shrink(),
+            );
+          },
         );
       },
+    );
+  }
+}
+
+class _GlobalPlayerHost extends ConsumerWidget {
+  const _GlobalPlayerHost({
+    required this.overlayEntry,
+    required this.child,
+  });
+
+  final OverlayEntry overlayEntry;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hasSong =
+        ref.watch(playerControllerProvider.select((s) => s.current != null));
+    final safeBottom = MediaQuery.paddingOf(context).bottom;
+
+    return Stack(
+      children: [
+        ValueListenableBuilder<int>(
+          valueListenable: sayuriRouteObserver.routeDepth,
+          builder: (context, routeDepth, routeChild) {
+            final reserveBottom = hasSong && routeDepth > 0;
+            if (!reserveBottom) return routeChild!;
+            return Padding(
+              padding: EdgeInsets.only(
+                bottom: SlidingPlayerOverlayState.miniPlayerHeight + safeBottom,
+              ),
+              child: MediaQuery.removePadding(
+                context: context,
+                removeBottom: true,
+                child: routeChild!,
+              ),
+            );
+          },
+          child: child,
+        ),
+        Overlay(initialEntries: [overlayEntry]),
+      ],
     );
   }
 }

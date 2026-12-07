@@ -15,11 +15,14 @@ import '../../features/folders/presentation/folders_page.dart';
 import '../../features/genres/presentation/genres_page.dart';
 import '../../features/home/presentation/home_page.dart';
 import '../../features/lyrics/presentation/lyrics_editor_page.dart';
+import '../../features/player/presentation/sliding_player_overlay.dart';
 import '../../features/playlists/presentation/playlist_detail_page.dart';
 import '../../features/playlists/presentation/playlists_page.dart';
+import '../../features/search/presentation/search_page.dart';
 import '../../features/settings/presentation/settings_page.dart';
 import '../../features/settings/presentation/shortcut_categories_page.dart';
 import '../../features/settings/presentation/theme_editor_page.dart';
+import '../../features/settings/presentation/widgets_preview_page.dart';
 import '../../features/shell/presentation/library_shell.dart';
 import '../../features/songs/presentation/songs_page.dart';
 import '../../features/stats/presentation/stats_page.dart';
@@ -34,6 +37,7 @@ String _initialLocation() {
 
 final GoRouter appRouter = GoRouter(
   initialLocation: _initialLocation(),
+  observers: [sayuriRouteObserver],
   routes: [
     StatefulShellRoute.indexedStack(
       builder: (context, state, shell) => LibraryShell(shell: shell),
@@ -106,8 +110,16 @@ final GoRouter appRouter = GoRouter(
       builder: (context, state) => const SettingsPage(),
     ),
     GoRoute(
+      path: '/search',
+      builder: (context, state) => const SearchPage(),
+    ),
+    GoRoute(
       path: ThemeEditorPage.routeName,
       builder: (context, state) => const ThemeEditorPage(),
+    ),
+    GoRoute(
+      path: WidgetsPreviewPage.routeName,
+      builder: (context, state) => const WidgetsPreviewPage(),
     ),
     GoRoute(
       path: ShortcutCategoriesPage.routeName,

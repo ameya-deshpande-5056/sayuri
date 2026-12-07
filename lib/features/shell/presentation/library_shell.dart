@@ -8,11 +8,12 @@ import 'package:go_router/go_router.dart';
 import '../../../core/models/models.dart';
 import '../../../core/settings/settings_controller.dart';
 import '../../../core/widgets/common.dart';
+import '../../cast/presentation/cast_button.dart';
 import '../../library/data/library_providers.dart';
 import '../../player/data/engine_registry.dart';
 import '../../player/data/player_controller.dart';
 import '../../player/data/queue.dart';
-import '../../player/presentation/mini_player.dart';
+import '../../player/presentation/sliding_player_overlay.dart';
 import 'selection.dart';
 
 /// The root shell: drawer, expandable search, bottom navigation, mini player,
@@ -46,11 +47,6 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
     _searchController.dispose();
     _searchFocus.dispose();
     super.dispose();
-  }
-
-  void _startSearch() {
-    setState(() => _searching = true);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _searchFocus.requestFocus());
   }
 
   void _stopSearch() {
@@ -126,6 +122,7 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
       },
       child: Scaffold(
         drawer: const SayuriDrawer(),
+        onDrawerChanged: (open) => sayuriRouteObserver.isDrawerOpen.value = open,
         appBar: _searching ? _searchAppBar(context) : _appBar(context, activeKey),
         floatingActionButton: AnimatedScale(
           scale: chrome.fabVisible && selection.isEmpty && !_searching ? 1 : 0,
@@ -145,31 +142,34 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
             ),
           ),
         ),
-        body: Stack(
+        body: Column(
           children: [
-            widget.shell,
-            if (_searching) Positioned.fill(child: _SearchOverlay(onClose: _stopSearch)),
+            Expanded(
+              child: Stack(
+                children: [
+                  widget.shell,
+                  if (_searching) Positioned.fill(child: _SearchOverlay(onClose: _stopSearch)),
+                ],
+              ),
+            ),
+            if (hasDecoder &&
+                ref.watch(playerControllerProvider.select((s) => s.current != null)))
+              const SizedBox(height: SlidingPlayerOverlayState.miniPlayerHeight),
           ],
         ),
-        bottomNavigationBar: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const MiniPlayer(),
-            NavigationBar(
-              selectedIndex: currentIndex.clamp(0, tabs.length - 1),
-              onDestinationSelected: (index) {
-                ref.read(chromeProvider.notifier).reset();
-                widget.shell.goBranch(_branchFor(tabs[index]));
-              },
-              destinations: [
-                for (final key in tabs)
-                  NavigationDestination(
-                    icon: Icon(_tabs[key]!.$2),
-                    selectedIcon: Icon(_tabs[key]!.$3),
-                    label: _tabs[key]!.$1,
-                  ),
-              ],
-            ),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: currentIndex.clamp(0, tabs.length - 1),
+          onDestinationSelected: (index) {
+            ref.read(chromeProvider.notifier).reset();
+            widget.shell.goBranch(_branchFor(tabs[index]));
+          },
+          destinations: [
+            for (final key in tabs)
+              NavigationDestination(
+                icon: Icon(_tabs[key]!.$2),
+                selectedIcon: Icon(_tabs[key]!.$3),
+                label: _tabs[key]!.$1,
+              ),
           ],
         ),
         backgroundColor: scheme.surface,
@@ -186,48 +186,55 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
     if (selection.isNotEmpty) return _selectionAppBar(context);
     final scheme = Theme.of(context).colorScheme;
     return AppBar(
-      title: Row(
-        children: [
-          Text(_tabs[key]?.$1 ?? 'Sayuri'),
-          if (scan.running) ...[
-            const SizedBox(width: 12),
-            SizedBox(
-              width: 56,
-              child: LinearProgressIndicator(
-                value: scan.fraction == 0 ? null : scan.fraction,
-                minHeight: 3,
+      automaticallyImplyLeading: false,
+      toolbarHeight: 64,
+      titleSpacing: 16,
+      title: Material(
+        color: scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(28),
+        clipBehavior: Clip.antiAlias,
+        child: SizedBox(
+          height: 50,
+          child: Row(
+            children: [
+              Builder(
+                builder: (ctx) => IconButton(
+                  tooltip: 'More',
+                  onPressed: () => Scaffold.of(ctx).openDrawer(),
+                  icon: Icon(Icons.menu_rounded, color: scheme.onSurface),
+                ),
               ),
-            ),
-          ],
-        ],
-      ),
-      actions: [
-        IconButton(
-          tooltip: 'Search',
-          onPressed: _startSearch,
-          icon: const Icon(Icons.search_rounded),
-        ),
-        IconButton(
-          tooltip: 'Scan library',
-          onPressed: scan.running
-              ? null
-              : () => ref.read(scanControllerProvider.notifier).scanAll(),
-          icon: scan.running
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.refresh_rounded),
-        ),
-        Builder(
-          builder: (context) => IconButton(
-            tooltip: 'More',
-            onPressed: () => Scaffold.of(context).openDrawer(),
-            icon: Icon(Icons.menu_rounded, color: scheme.onSurface),
+              Expanded(
+                child: InkWell(
+                  onTap: () => context.push('/search'),
+                  child: Center(
+                    child: Text(
+                      scan.running
+                          ? 'Scanning… ${(scan.fraction * 100).round()}%'
+                          : 'Search your music',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                    ),
+                  ),
+                ),
+              ),
+              if (scan.running)
+                const Padding(
+                  padding: EdgeInsets.only(right: 6),
+                  child: SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                ),
+              const CastButton(),
+            ],
           ),
         ),
-      ],
+      ),
     );
   }
 

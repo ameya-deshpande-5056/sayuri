@@ -4,17 +4,31 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/models/models.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/widgets/common.dart';
+import '../../../core/widgets/fast_scroller.dart';
 import '../../library/data/library_providers.dart';
 import '../../player/data/player_controller.dart';
 import '../../player/data/queue.dart';
 import '../../shell/presentation/selection.dart';
 
 /// The full song list with sorting, selection and shuffle-all.
-class SongsPage extends ConsumerWidget {
+class SongsPage extends ConsumerStatefulWidget {
   const SongsPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SongsPage> createState() => _SongsPageState();
+}
+
+class _SongsPageState extends ConsumerState<SongsPage> {
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final songs = ref.watch(allSongsProvider);
     final sort = ref.watch(songsSortProvider);
     final selection = ref.watch(selectionProvider);
@@ -43,8 +57,12 @@ class SongsPage extends ConsumerWidget {
               ),
             );
           }
-          return CustomScrollView(
-            slivers: [
+          return OtoFastScroller(
+            controller: _scrollController,
+            labels: list.map((s) => s.title).toList(),
+            child: CustomScrollView(
+              controller: _scrollController,
+              slivers: [
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(20, 8, 8, 4),
@@ -128,7 +146,8 @@ class SongsPage extends ConsumerWidget {
               ),
               const SliverToBoxAdapter(child: SizedBox(height: 96)),
             ],
-          );
+          ),
+        );
         },
       ),
     );

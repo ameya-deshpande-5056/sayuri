@@ -1,7 +1,8 @@
 import 'dart:math' as math;
 
-/// The three selectable graphic equalizer resolutions.
+/// The four selectable graphic equalizer resolutions.
 enum EqBandCount {
+  five(5, '5 band'),
   ten(10, '10 band'),
   sixteen(16, '16 band'),
   thirtyTwo(32, '32 band');
@@ -11,6 +12,7 @@ enum EqBandCount {
   final String label;
 
   static EqBandCount fromBands(int bands) => switch (bands) {
+        5 => EqBandCount.five,
         16 => EqBandCount.sixteen,
         32 => EqBandCount.thirtyTwo,
         _ => EqBandCount.ten,
@@ -20,6 +22,8 @@ enum EqBandCount {
 /// Band frequencies for each resolution.
 class EqBands {
   const EqBands._();
+
+  static const List<double> five = [60, 230, 910, 3600, 14000];
 
   static const List<double> ten = [
     31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000,
@@ -37,6 +41,7 @@ class EqBands {
   );
 
   static List<double> forCount(EqBandCount count) => switch (count) {
+        EqBandCount.five => five,
         EqBandCount.ten => ten,
         EqBandCount.sixteen => sixteen,
         EqBandCount.thirtyTwo => thirtyTwo,

@@ -48,6 +48,7 @@ class PlayerState {
     this.sleepRemaining,
     this.sleepFinishesTrack = false,
     this.crossfading = false,
+    this.volume = 1.0,
   });
 
   static final empty = PlayerState(
@@ -72,6 +73,9 @@ class PlayerState {
   /// True while two decoders are overlapping for a crossfade.
   final bool crossfading;
 
+  /// Current user playback volume in `[0.0, 1.0]`.
+  final double volume;
+
   Song? get current => queue.current;
   RepeatMode get repeat => queue.repeat;
   ShuffleMode get shuffle => queue.shuffle;
@@ -95,6 +99,7 @@ class PlayerState {
     bool clearSleep = false,
     bool? sleepFinishesTrack,
     bool? crossfading,
+    double? volume,
   }) =>
       PlayerState(
         queue: queue ?? this.queue,
@@ -107,6 +112,7 @@ class PlayerState {
         sleepRemaining: clearSleep ? null : (sleepRemaining ?? this.sleepRemaining),
         sleepFinishesTrack: sleepFinishesTrack ?? this.sleepFinishesTrack,
         crossfading: crossfading ?? this.crossfading,
+        volume: volume ?? this.volume,
       );
 }
 
@@ -436,6 +442,7 @@ class PlayerController extends StateNotifier<PlayerState> {
 
   Future<void> setVolume(double volume) async {
     _userVolume = volume.clamp(0.0, 1.0);
+    state = state.copyWith(volume: _userVolume);
     await _applyVolume();
   }
 

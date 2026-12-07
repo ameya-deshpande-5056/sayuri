@@ -84,8 +84,9 @@ class QueueSheet extends ConsumerWidget {
                         itemBuilder: (context, index) {
                           final song = songs[index];
                           final isCurrent = index == currentIndex;
+                          final upcomingOffset = index - currentIndex;
                           return Dismissible(
-                            key: ValueKey('queue-${song.id}'),
+                            key: ValueKey('queue-${song.id}-$index'),
                             direction: DismissDirection.endToStart,
                             background: Container(
                               color: scheme.errorContainer,
@@ -96,20 +97,58 @@ class QueueSheet extends ConsumerWidget {
                             onDismissed: (_) => controller.removeFromQueue(index),
                             child: ReorderableDragStartListener(
                               index: index,
-                              child: SongTile(
-                                song: song,
-                                selected: isCurrent,
-                                onTap: () => controller.jumpToIndex(index),
-                                trailing: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    IconButton(
-                                      tooltip: 'Remove',
-                                      icon: const Icon(Icons.close_rounded, size: 18),
-                                      onPressed: () => controller.removeFromQueue(index),
-                                    ),
-                                    const Icon(Icons.drag_handle_rounded),
-                                  ],
+                              child: Container(
+                                margin: isCurrent
+                                    ? const EdgeInsets.symmetric(horizontal: 10, vertical: 2)
+                                    : EdgeInsets.zero,
+                                decoration: isCurrent
+                                    ? BoxDecoration(
+                                        borderRadius: BorderRadius.circular(14),
+                                        border: Border.all(
+                                          color: scheme.primary.withValues(alpha: 0.7),
+                                          width: 1.4,
+                                        ),
+                                        color: scheme.primaryContainer.withValues(alpha: 0.22),
+                                      )
+                                    : null,
+                                child: SongTile(
+                                  song: song,
+                                  selected: isCurrent,
+                                  onTap: () => controller.jumpToIndex(index),
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (upcomingOffset > 0)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
+                                          margin: const EdgeInsets.only(right: 4),
+                                          decoration: BoxDecoration(
+                                            color: scheme.surfaceContainerHighest,
+                                            borderRadius: BorderRadius.circular(6),
+                                          ),
+                                          child: Text(
+                                            '+$upcomingOffset',
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .labelSmall
+                                                ?.copyWith(
+                                                  fontFeatures: const [
+                                                    FontFeature.tabularFigures(),
+                                                  ],
+                                                ),
+                                          ),
+                                        ),
+                                      IconButton(
+                                        tooltip: 'Remove',
+                                        icon: const Icon(Icons.close_rounded, size: 18),
+                                        onPressed: () => controller.removeFromQueue(index),
+                                      ),
+                                      const Icon(Icons.drag_handle_rounded),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),

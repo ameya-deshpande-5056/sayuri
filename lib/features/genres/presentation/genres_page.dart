@@ -70,27 +70,76 @@ class GenresPage extends ConsumerWidget {
                   ),
                 ),
               ),
-              SliverList.builder(
-                itemCount: list.length,
-                itemBuilder: (context, index) {
-                  final genre = list[index];
-                  return ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor:
-                          Theme.of(context).colorScheme.tertiaryContainer,
-                      child: Icon(
-                        Icons.category_rounded,
-                        color: Theme.of(context).colorScheme.onTertiaryContainer,
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 96),
+                sliver: SliverGrid.builder(
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    mainAxisSpacing: 12,
+                    crossAxisSpacing: 12,
+                    childAspectRatio: 1.55,
+                  ),
+                  itemCount: list.length,
+                  itemBuilder: (context, index) {
+                    final genre = list[index];
+                    final hue = (genre.name.hashCode.abs() % 360).toDouble();
+                    final cardColor =
+                        HSLColor.fromAHSL(1.0, hue, 0.42, 0.24).toColor();
+                    final accentColor =
+                        HSLColor.fromAHSL(1.0, hue, 0.65, 0.72).toColor();
+                    return Material(
+                      color: cardColor,
+                      borderRadius: BorderRadius.circular(18),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () => context.push(
+                          '/genre?name=${Uri.encodeQueryComponent(genre.name)}',
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Icon(
+                                Icons.category_rounded,
+                                color: accentColor,
+                                size: 24,
+                              ),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    genre.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium
+                                        ?.copyWith(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                  ),
+                                  Text(
+                                    plural(genre.songCount, 'song'),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall
+                                        ?.copyWith(
+                                          color: Colors.white
+                                              .withValues(alpha: 0.78),
+                                        ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
-                    ),
-                    title: Text(genre.name),
-                    subtitle: Text(plural(genre.songCount, 'song')),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () => context.push(
-                      '/genre?name=${Uri.encodeQueryComponent(genre.name)}',
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
               const SliverToBoxAdapter(child: SizedBox(height: 96)),
             ],

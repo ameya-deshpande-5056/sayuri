@@ -14,6 +14,7 @@ import '../../../core/utils/format.dart';
 import '../../../core/widgets/common.dart';
 import '../../library/data/library_providers.dart';
 import '../../player/presentation/player_sheet.dart';
+import 'widgets_preview_page.dart';
 
 /// The top-level settings list with a live in-settings search.
 class SettingsPage extends ConsumerStatefulWidget {
@@ -198,6 +199,13 @@ class SettingsSectionPage extends ConsumerWidget {
             subtitle: const Text('Preview palettes, contrast and layout live'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => context.push('/theme-editor'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.widgets_outlined),
+            title: const Text('Home screen widgets'),
+            subtitle: const Text('Preview all 7 styles and pin to launcher'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => context.push(WidgetsPreviewPage.routeName),
           ),
           const _GroupHeader('Theme'),
           SegmentedPills<ThemeMode>(

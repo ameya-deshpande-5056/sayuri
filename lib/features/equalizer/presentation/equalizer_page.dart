@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -158,14 +160,23 @@ class EqualizerPage extends ConsumerWidget {
                             Expanded(
                               child: RotatedBox(
                                 quarterTurns: 3,
-                                child: Slider(
-                                  value: gain.clamp(-12, 12),
-                                  min: -12,
-                                  max: 12,
-                                  divisions: 48,
-                                  onChanged: settings.equalizerEnabled
-                                      ? (value) => setGain(index, value)
-                                      : null,
+                                child: SliderTheme(
+                                  data: SliderTheme.of(context).copyWith(
+                                    trackHeight: 4,
+                                    thumbShape: _CapsuleSliderThumbShape(
+                                      accent: scheme.primary,
+                                      surface: scheme.surfaceContainerHighest,
+                                    ),
+                                  ),
+                                  child: Slider(
+                                    value: gain.clamp(-12, 12),
+                                    min: -12,
+                                    max: 12,
+                                    divisions: 48,
+                                    onChanged: settings.equalizerEnabled
+                                        ? (value) => setGain(index, value)
+                                        : null,
+                                  ),
                                 ),
                               ),
                             ),
@@ -217,23 +228,30 @@ class EqualizerPage extends ConsumerWidget {
                 ),
             ],
           ),
-          const _Header('Bass boost'),
-          Slider(
-            value: settings.bassBoost.clamp(0, BoostSettings.maxBassBoost),
-            max: BoostSettings.maxBassBoost,
-            divisions: 20,
-            label: '${settings.bassBoost.round()}',
-            onChanged: (value) =>
-                controller.update((s) => s.copyWith(bassBoost: value)),
-          ),
-          const _Header('Virtualizer'),
-          Slider(
-            value: settings.virtualizer.clamp(0, BoostSettings.maxVirtualizer),
-            max: BoostSettings.maxVirtualizer,
-            divisions: 20,
-            label: '${settings.virtualizer.round()}',
-            onChanged: (value) =>
-                controller.update((s) => s.copyWith(virtualizer: value)),
+          const _Header('Effects'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                _RotaryKnob(
+                  label: 'Bass boost',
+                  value: settings.bassBoost,
+                  max: BoostSettings.maxBassBoost,
+                  enabled: settings.equalizerEnabled,
+                  onChanged: (value) =>
+                      controller.update((s) => s.copyWith(bassBoost: value)),
+                ),
+                _RotaryKnob(
+                  label: 'Surround',
+                  value: settings.virtualizer,
+                  max: BoostSettings.maxVirtualizer,
+                  enabled: settings.equalizerEnabled,
+                  onChanged: (value) =>
+                      controller.update((s) => s.copyWith(virtualizer: value)),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 8),
           Padding(
@@ -278,4 +296,180 @@ class _Header extends StatelessWidget {
       ),
     );
   }
+}
+
+class _CapsuleSliderThumbShape extends SliderComponentShape {
+  const _CapsuleSliderThumbShape({
+    required this.accent,
+    required this.surface,
+  });
+
+  final Color accent;
+  final Color surface;
+
+  @override
+  Size getPreferredSize(bool isEnabled, bool isDiscrete) => const Size(18, 32);
+
+  @override
+  void paint(
+    PaintingContext context,
+    Offset center, {
+    required Animation<double> activationAnimation,
+    required Animation<double> enableAnimation,
+    required bool isDiscrete,
+    required TextPainter labelPainter,
+    required RenderBox parentBox,
+    required SliderThemeData sliderTheme,
+    required TextDirection textDirection,
+    required double value,
+    required double textScaleFactor,
+    required Size sizeWithOverflow,
+  }) {
+    final canvas = context.canvas;
+    final rect = RRect.fromRectAndRadius(
+      Rect.fromCenter(center: center, width: 18, height: 30),
+      const Radius.circular(9),
+    );
+    canvas.drawRRect(rect, Paint()..color = surface);
+    canvas.drawRRect(
+      rect,
+      Paint()
+        ..color = accent.withValues(alpha: 0.7)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5,
+    );
+    canvas.drawLine(
+      Offset(center.dx, center.dy - 6),
+      Offset(center.dx, center.dy + 6),
+      Paint()
+        ..color = accent
+        ..strokeWidth = 2.2
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+}
+
+/// Dual-axis rotary knob (responds to both vertical and horizontal drags).
+class _RotaryKnob extends StatelessWidget {
+  const _RotaryKnob({
+    required this.label,
+    required this.value,
+    required this.max,
+    required this.enabled,
+    required this.onChanged,
+  });
+
+  final String label;
+  final double value;
+  final double max;
+  final bool enabled;
+  final ValueChanged<double> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final fraction = (value / max).clamp(0.0, 1.0);
+
+    void handleDrag(Offset delta) {
+      if (!enabled) return;
+      final nextFraction =
+          (fraction + (-delta.dy + delta.dx) / 140.0).clamp(0.0, 1.0);
+      onChanged(nextFraction * max);
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onVerticalDragUpdate: (d) => handleDrag(d.delta),
+          onHorizontalDragUpdate: (d) => handleDrag(d.delta),
+          child: SizedBox(
+            width: 112,
+            height: 112,
+            child: CustomPaint(
+              painter: _RotaryKnobPainter(
+                fraction: fraction,
+                activeColor:
+                    enabled ? scheme.primary : scheme.onSurfaceVariant,
+                trackColor: scheme.surfaceContainerHighest,
+                knobColor: scheme.surfaceContainerHigh,
+              ),
+              child: Center(
+                child: Text(
+                  '${(fraction * 100).round()}%',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(label, style: Theme.of(context).textTheme.labelLarge),
+      ],
+    );
+  }
+}
+
+class _RotaryKnobPainter extends CustomPainter {
+  const _RotaryKnobPainter({
+    required this.fraction,
+    required this.activeColor,
+    required this.trackColor,
+    required this.knobColor,
+  });
+
+  final double fraction;
+  final Color activeColor;
+  final Color trackColor;
+  final Color knobColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = size.width / 2 - 8;
+    const startAngle = 0.75 * math.pi;
+    const totalSweep = 1.5 * math.pi;
+
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: radius),
+      startAngle,
+      totalSweep,
+      false,
+      Paint()
+        ..color = trackColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 6
+        ..strokeCap = StrokeCap.round,
+    );
+
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: radius),
+      startAngle,
+      totalSweep * fraction,
+      false,
+      Paint()
+        ..color = activeColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 6
+        ..strokeCap = StrokeCap.round,
+    );
+
+    canvas.drawCircle(center, radius - 10, Paint()..color = knobColor);
+
+    final angle = startAngle + totalSweep * fraction;
+    final dotCenter = Offset(
+      center.dx + math.cos(angle) * (radius - 18),
+      center.dy + math.sin(angle) * (radius - 18),
+    );
+    canvas.drawCircle(dotCenter, 4, Paint()..color = activeColor);
+  }
+
+  @override
+  bool shouldRepaint(covariant _RotaryKnobPainter oldDelegate) =>
+      oldDelegate.fraction != fraction ||
+      oldDelegate.activeColor != activeColor;
 }

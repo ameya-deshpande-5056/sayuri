@@ -5,14 +5,28 @@ import 'package:go_router/go_router.dart';
 import '../../../core/models/models.dart';
 import '../../../core/settings/settings_controller.dart';
 import '../../../core/widgets/common.dart';
+import '../../../core/widgets/fast_scroller.dart';
 import '../../library/data/library_providers.dart';
 
 /// A grid of artists with circular artwork.
-class ArtistsPage extends ConsumerWidget {
+class ArtistsPage extends ConsumerStatefulWidget {
   const ArtistsPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ArtistsPage> createState() => _ArtistsPageState();
+}
+
+class _ArtistsPageState extends ConsumerState<ArtistsPage> {
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final artists = ref.watch(allArtistsProvider);
     final settings = ref.watch(settingsProvider);
     final columns = settings.gridCount.clamp(2, 5);
@@ -33,8 +47,12 @@ class ArtistsPage extends ConsumerWidget {
               message: 'Artists appear here once your library is tagged.',
             );
           }
-          return CustomScrollView(
-            slivers: [
+          return OtoFastScroller(
+            controller: _scrollController,
+            labels: list.map((a) => a.name).toList(),
+            child: CustomScrollView(
+              controller: _scrollController,
+              slivers: [
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
@@ -87,7 +105,8 @@ class ArtistsPage extends ConsumerWidget {
                 ),
               ),
             ],
-          );
+          ),
+        );
         },
       ),
     );
