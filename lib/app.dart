@@ -9,6 +9,7 @@ import 'core/router/app_router.dart';
 import 'core/settings/settings_controller.dart';
 import 'core/theme/app_theme.dart';
 import 'features/backup/data/scheduled_backup.dart';
+import 'features/home/data/recommendation_jobs.dart';
 import 'features/library/data/startup_scan.dart';
 import 'features/player/data/engine_registry.dart';
 import 'features/player/data/native_media_session.dart';
@@ -78,6 +79,8 @@ class _SayuriAppState extends ConsumerState<SayuriApp>
     final settings = ref.watch(settingsProvider);
     // Start/refresh the OS backup schedule for the current interval.
     ref.watch(backupSchedulerProvider);
+    // Run periodic recommendation retention and mode discovery (G22).
+    ref.watch(recommendationSchedulerProvider);
     // Populate the library on launch when it is empty or stale (G5).
     ref.watch(startupScanProvider);
     // Mirror the player into Android's MediaSession, Android Auto, Wear OS

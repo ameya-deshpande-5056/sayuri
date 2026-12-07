@@ -12,6 +12,7 @@ import '../../../core/widgets/common.dart';
 import '../../library/data/library_providers.dart';
 import '../../player/data/player_controller.dart';
 import '../data/metadata_providers.dart';
+import '../data/scoped_tag_writer.dart';
 import '../data/tag_io.dart';
 
 /// A picked cover file: its bytes plus the file name (used for the MIME type).
@@ -361,7 +362,7 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
       lyrics: _lyrics,
     );
     try {
-      TagIO.write(
+      await ScopedTagWriter.write(
         File(song.path),
         tags,
         artwork: _artwork,
@@ -412,7 +413,7 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
             genre: genre.isNotEmpty ? genre : existing.genre,
             year: year ?? existing.year,
           );
-          TagIO.write(
+          await ScopedTagWriter.write(
             File(song.path),
             merged,
             artwork: _artwork ?? existing.artwork,

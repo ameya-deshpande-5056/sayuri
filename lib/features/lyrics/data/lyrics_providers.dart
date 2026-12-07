@@ -10,6 +10,7 @@ import '../../../core/models/models.dart';
 import '../../../core/settings/settings_controller.dart';
 import '../../library/data/library_providers.dart';
 import '../../player/data/player_controller.dart';
+import '../../tags/data/scoped_tag_writer.dart';
 import '../../tags/data/tag_io.dart';
 import 'lrc.dart';
 
@@ -218,7 +219,7 @@ class LyricsFileStore {
     final file = File(song.path);
     if (!file.existsSync()) return;
     final existing = TagIO.read(file);
-    TagIO.write(
+    await ScopedTagWriter.write(
       file,
       existing.copyWith(lyrics: lyrics.toLrc()),
       artwork: existing.artwork,

@@ -1,7 +1,10 @@
 package com.sayuri.sayuri
 
 import android.Manifest
+import android.app.Activity
+import android.app.RecoverableSecurityException
 import android.appwidget.AppWidgetManager
+import android.content.ContentUris
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -11,6 +14,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import android.support.v4.media.MediaDescriptionCompat
@@ -32,6 +36,9 @@ import java.lang.ref.WeakReference
  */
 class MainActivity : FlutterActivity() {
     private var pendingPermissionResult: MethodChannel.Result? = null
+    private var pendingWriteResult: MethodChannel.Result? = null
+    private var pendingWriteUri: Uri? = null
+    private var pendingWriteTempPath: String? = null
 
     // State arrives on every position tick, so the cover is decoded once per
     // track rather than on every update.
@@ -66,6 +73,15 @@ class MainActivity : FlutterActivity() {
                 "requestPinWidget" -> {
                     val style = call.argument<String>("style") ?: ""
                     result.success(requestPinWidget(style))
+                }
+                "writeMediaStoreFile" -> {
+                    val path = call.argument<String>("path")
+                    val tempPath = call.argument<String>("tempPath")
+                    if (path.isNullOrEmpty() || tempPath.isNullOrEmpty()) {
+                        result.error("invalid_args", "Missing path or tempPath", null)
+                    } else {
+                        writeMediaStoreFile(path, tempPath, result)
+                    }
                 }
                 else -> result.notImplemented()
             }
@@ -245,6 +261,105 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun writeMediaStoreFile(
+        path: String,
+        tempPath: String,
+        result: MethodChannel.Result,
+    ) {
+        val uri = findAudioMediaUri(path)
+        if (uri == null) {
+            result.error("not_found", "No MediaStore entry for $path", null)
+            return
+        }
+        try {
+            copyTempToUri(uri, tempPath)
+            result.success(true)
+        } catch (security: SecurityException) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val pendingIntent = MediaStore.createWriteRequest(contentResolver, listOf(uri))
+                pendingWriteResult?.success(false)
+                pendingWriteResult = result
+                pendingWriteUri = uri
+                pendingWriteTempPath = tempPath
+                startIntentSenderForResult(
+                    pendingIntent.intentSender,
+                    REQUEST_WRITE_MEDIA,
+                    null,
+                    0,
+                    0,
+                    0,
+                )
+            } else if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q &&
+                security is RecoverableSecurityException
+            ) {
+                pendingWriteResult?.success(false)
+                pendingWriteResult = result
+                pendingWriteUri = uri
+                pendingWriteTempPath = tempPath
+                startIntentSenderForResult(
+                    security.userAction.actionIntent.intentSender,
+                    REQUEST_WRITE_MEDIA,
+                    null,
+                    0,
+                    0,
+                    0,
+                )
+            } else {
+                result.error("permission_denied", security.message, null)
+            }
+        } catch (error: Exception) {
+            result.error("write_failed", error.message, null)
+        }
+    }
+
+    private fun findAudioMediaUri(path: String): Uri? {
+        val projection = arrayOf(MediaStore.Audio.Media._ID)
+        val selection = "${MediaStore.Audio.Media.DATA} = ?"
+        return contentResolver.query(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            projection,
+            selection,
+            arrayOf(path),
+            null,
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID))
+                ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
+            } else {
+                null
+            }
+        }
+    }
+
+    private fun copyTempToUri(uri: Uri, tempPath: String) {
+        val tempFile = java.io.File(tempPath)
+        contentResolver.openOutputStream(uri, "wt")?.use { output ->
+            tempFile.inputStream().use { input -> input.copyTo(output) }
+        } ?: throw IllegalStateException("Could not open MediaStore output stream for $uri")
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_WRITE_MEDIA) {
+            val res = pendingWriteResult
+            val uri = pendingWriteUri
+            val tempPath = pendingWriteTempPath
+            pendingWriteResult = null
+            pendingWriteUri = null
+            pendingWriteTempPath = null
+            if (resultCode == Activity.RESULT_OK && uri != null && tempPath != null) {
+                try {
+                    copyTempToUri(uri, tempPath)
+                    res?.success(true)
+                } catch (error: Exception) {
+                    res?.error("write_failed", error.message, null)
+                }
+            } else {
+                res?.success(false)
+            }
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -260,6 +375,7 @@ class MainActivity : FlutterActivity() {
         const val ACTION_FAVORITES = "com.sayuri.FAVORITES"
         const val ACTION_MOST_PLAYED = "com.sayuri.MOST_PLAYED"
         const val REQUEST_AUDIO_PERMISSION = 4201
+        const val REQUEST_WRITE_MEDIA = 4202
 
         const val ACTIONS = PlaybackStateCompat.ACTION_PLAY or
             PlaybackStateCompat.ACTION_PAUSE or

@@ -635,6 +635,16 @@ class SayuriDatabase extends GeneratedDatabase {
         .toList();
   }
 
+  /// Deletes listening events older than [olderThan] and any orphan events
+  /// whose song has been removed from the library (G22).
+  Future<int> pruneListeningEvents({required DateTime olderThan}) async {
+    return customUpdate(
+      'DELETE FROM play_events WHERE played_at < ? OR song_id NOT IN (SELECT id FROM songs)',
+      variables: [Variable.withInt(olderThan.millisecondsSinceEpoch)],
+      updates: const {},
+    );
+  }
+
   // ------------------------------------------------------------- playlists --
 
   Future<List<Playlist>> playlists() async {

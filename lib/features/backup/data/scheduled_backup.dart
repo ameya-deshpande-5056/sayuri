@@ -12,6 +12,7 @@ import 'package:workmanager/workmanager.dart';
 import '../../../core/database/sayuri_database.dart';
 import '../../../core/settings/app_settings.dart';
 import '../../../core/settings/settings_controller.dart';
+import '../../home/data/recommendation_jobs.dart';
 import '../../player/data/player_controller.dart';
 import 'backup_schedule.dart';
 import 'backup_service.dart';
@@ -81,7 +82,11 @@ void backupCallbackDispatcher() {
   Workmanager().executeTask((task, inputData) async {
     WidgetsFlutterBinding.ensureInitialized();
     try {
-      await runScheduledBackup();
+      if (task == RecommendationScheduler.taskName) {
+        await runRecommendationMaintenance();
+      } else {
+        await runScheduledBackup();
+      }
       return true;
     } catch (_) {
       return false;

@@ -3,6 +3,7 @@ package com.sayuri.sayuri
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -15,6 +16,7 @@ import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import androidx.core.app.NotificationCompat
 import androidx.media.MediaBrowserServiceCompat
+import androidx.media.session.MediaButtonReceiver
 import com.sayuri.sayuri.widget.WidgetCardColoredProvider
 import com.sayuri.sayuri.widget.WidgetMd2Provider
 import com.sayuri.sayuri.widget.WidgetMd3Provider
@@ -58,6 +60,16 @@ class PlaybackService : MediaBrowserServiceCompat() {
             setCallback(callback)
             setFlags(MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS or
                 MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS)
+            setMediaButtonReceiver(
+                PendingIntent.getBroadcast(
+                    this@PlaybackService,
+                    0,
+                    Intent(Intent.ACTION_MEDIA_BUTTON).setComponent(
+                        ComponentName(this@PlaybackService, MediaButtonReceiver::class.java),
+                    ),
+                    PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
             isActive = true
         }
         sessionToken = session.sessionToken
@@ -89,6 +101,7 @@ class PlaybackService : MediaBrowserServiceCompat() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        MediaButtonReceiver.handleIntent(session, intent)
         when (intent?.action) {
             ACTION_TOGGLE -> PlaybackBridge.send("toggle")
             ACTION_PLAY -> PlaybackBridge.send("play")

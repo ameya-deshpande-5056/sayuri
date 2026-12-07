@@ -4,6 +4,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import '../../lyrics/data/lrc.dart';
+import 'ape_tag_io.dart';
 import 'mp4_tag_io.dart';
 import 'vorbis_tag_writer.dart';
 
@@ -190,15 +191,32 @@ class TagIO {
       if (head.length >= 8 && String.fromCharCodes(head.skip(4).take(4)) == 'ftyp') {
         return Mp4TagIO.read(raf, length);
       }
+      if (signature == 'DSD ') {
+        return _readDsf(raf, length);
+      }
+      if (signature == 'MAC ' || signature == 'wvpk' || signature == 'TTA1') {
+        final container = switch (signature) {
+          'MAC ' => 'APE',
+          'wvpk' => 'WavPack',
+          _ => 'TTA',
+        };
+        return ApeTagIO.read(raf, length, container: container) ??
+            _readId3v1(raf, length) ??
+            AudioTags(container: container);
+      }
       if (String.fromCharCodes(head.take(3)) == 'ID3') {
         final tags = _readId3v2(raf, length);
-        return _withId3v1Fallback(raf, length, tags);
+        if (!tags.isEmpty) return tags;
+        return ApeTagIO.read(raf, length, container: 'APEv2') ??
+            _withId3v1Fallback(raf, length, tags);
       }
       // RIFF/WAVE may embed an ID3 chunk.
       if (String.fromCharCodes(head.take(4)) == 'RIFF') {
         final tags = _readRiffId3(raf, length);
         if (tags != null) return tags;
       }
+      final ape = ApeTagIO.read(raf, length, container: 'APEv2');
+      if (ape != null) return ape;
       final v1 = _readId3v1(raf, length);
       return v1 ?? const AudioTags(container: 'unknown');
     } finally {
@@ -239,14 +257,23 @@ class TagIO {
     );
   }
 
-  static AudioTags _readId3v2(RandomAccessFile raf, int length) {
-    raf.setPositionSync(0);
+  static AudioTags _readId3v2(RandomAccessFile raf, int length) =>
+      _readId3v2At(raf, 0, length);
+
+  static AudioTags _readId3v2At(
+    RandomAccessFile raf,
+    int startOffset,
+    int length,
+  ) {
+    raf.setPositionSync(startOffset);
     final header = _readCounted(raf, 10);
-    if (header.length < 10) return const AudioTags(container: 'ID3');
+    if (header.length < 10 || String.fromCharCodes(header.take(3)) != 'ID3') {
+      return const AudioTags(container: 'ID3');
+    }
     final major = header[3];
     final flags = header[5];
-    final tagEnd = (10 + _syncsafe(header, 6)).clamp(0, length);
-    var offset = 10;
+    final tagEnd = (startOffset + 10 + _syncsafe(header, 6)).clamp(0, length);
+    var offset = startOffset + 10;
     if ((flags & 0x40) != 0) {
       // Extended header: its size field starts the tag body.
       raf.setPositionSync(offset);
@@ -273,6 +300,76 @@ class TagIO {
       offset += 10 + size;
     }
     return frames.toTags(major);
+  }
+
+  static AudioTags _readDsf(RandomAccessFile raf, int length) {
+    if (length < 28) return const AudioTags(container: 'DSF');
+    raf.setPositionSync(0);
+    final dsd = _readCounted(raf, 28);
+    if (dsd.length < 28) return const AudioTags(container: 'DSF');
+    final metadataOffset = _uint64LE(dsd, 20);
+
+    int? channels;
+    int? sampleRate;
+    Duration? duration;
+    if (length >= 80) {
+      raf.setPositionSync(28);
+      final fmt = _readCounted(raf, 52);
+      if (fmt.length >= 40 && String.fromCharCodes(fmt.take(4)) == 'fmt ') {
+        channels = _uint32LE(fmt, 20);
+        final rate = _uint32LE(fmt, 24);
+        sampleRate = rate;
+        final sampleCount = _uint64LE(fmt, 32);
+        if (rate > 0 && sampleCount > 0) {
+          duration = Duration(milliseconds: (sampleCount * 1000) ~/ rate);
+        }
+      }
+    }
+
+    if (metadataOffset >= 28 && metadataOffset + 10 <= length) {
+      final id3 = _readId3v2At(raf, metadataOffset, length);
+      return AudioTags(
+        title: id3.title,
+        artist: id3.artist,
+        albumArtist: id3.albumArtist,
+        album: id3.album,
+        genre: id3.genre,
+        year: id3.year,
+        trackNumber: id3.trackNumber,
+        discNumber: id3.discNumber,
+        replayGainTrack: id3.replayGainTrack,
+        replayGainAlbum: id3.replayGainAlbum,
+        duration: id3.duration ?? duration,
+        sampleRate: id3.sampleRate ?? sampleRate,
+        channels: id3.channels ?? channels,
+        artwork: id3.artwork,
+        artworkMime: id3.artworkMime,
+        lyrics: id3.lyrics,
+        container: 'DSF',
+      );
+    }
+    return AudioTags(
+      duration: duration,
+      sampleRate: sampleRate,
+      channels: channels,
+      container: 'DSF',
+    );
+  }
+
+  static int _uint64LE(Uint8List b, int o) {
+    var value = 0;
+    for (var i = 7; i >= 0; i--) {
+      value = (value << 8) | b[o + i];
+    }
+    return value;
+  }
+
+  static void _writeUint64LE(Uint8List b, int o, int v) {
+    var value = v;
+    for (var i = 0; i < 8; i++) {
+      b[o + i] = value & 0xFF;
+      value >>= 8;
+    }
   }
 
   static final RegExp _bracketGenre = RegExp(r'\((\d{1,3})\)');
@@ -598,31 +695,30 @@ class TagIO {
       );
       return;
     }
+    if (head.length >= 4) {
+      final sig = String.fromCharCodes(head.take(4));
+      if (sig == 'DSD ') {
+        _writeDsf(file, tags, artwork: artwork, artworkMime: artworkMime);
+        return;
+      }
+      if (sig == 'MAC ' || sig == 'wvpk' || sig == 'TTA1') {
+        ApeTagIO.write(
+          file,
+          tags,
+          artwork: artwork,
+          artworkMime: artworkMime,
+        );
+        return;
+      }
+    }
     _writeId3v2(file, tags, artwork: artwork, artworkMime: artworkMime);
   }
 
-  static void _writeId3v2(
-    File file,
+  static Uint8List _buildId3v2Tag(
     AudioTags tags, {
     Uint8List? artwork,
     String? artworkMime,
   }) {
-    final raf = file.openSync(mode: FileMode.read);
-    final length = raf.lengthSync();
-    Uint8List existingHead;
-    try {
-      existingHead = raf.readSync(length < 10 ? length : 10);
-    } finally {
-      raf.closeSync();
-    }
-    var audioOffset = 0;
-    if (existingHead.length >= 10 &&
-        String.fromCharCodes(existingHead.take(3)) == 'ID3') {
-      final size = _syncsafe(existingHead, 6);
-      final flags = existingHead[5];
-      audioOffset = 10 + size + ((flags & 0x10) != 0 ? 10 : 0);
-    }
-
     final frames = BytesBuilder(copy: false);
     void text(String id, String? value) {
       if (value == null || value.isEmpty) return;
@@ -665,6 +761,79 @@ class TagIO {
       ..[4] = 0
       ..[5] = 0;
     _writeSyncSafe(header, 6, padded.length);
+    return Uint8List.fromList([...header, ...padded]);
+  }
+
+  static void _writeDsf(
+    File file,
+    AudioTags tags, {
+    Uint8List? artwork,
+    String? artworkMime,
+  }) {
+    final raf = file.openSync(mode: FileMode.read);
+    final int length;
+    final Uint8List dsdHeader;
+    try {
+      length = raf.lengthSync();
+      if (length < 28) {
+        throw TagWriteException('Invalid DSF file: header too short');
+      }
+      dsdHeader = raf.readSync(28);
+    } finally {
+      raf.closeSync();
+    }
+    final metadataOffset = _uint64LE(dsdHeader, 20);
+    final audioEnd =
+        (metadataOffset >= 28 && metadataOffset <= length) ? metadataOffset : length;
+    final id3Bytes = _buildId3v2Tag(
+      tags,
+      artwork: artwork,
+      artworkMime: artworkMime,
+    );
+    final newTotalSize = audioEnd + id3Bytes.length;
+    final updatedHeader = Uint8List.fromList(dsdHeader);
+    _writeUint64LE(updatedHeader, 12, newTotalSize);
+    _writeUint64LE(updatedHeader, 20, audioEnd);
+
+    final out = file.openSync(mode: FileMode.writeOnlyAppend);
+    try {
+      out.truncateSync(audioEnd);
+      out.setPositionSync(audioEnd);
+      out.writeFromSync(id3Bytes);
+      out.setPositionSync(0);
+      out.writeFromSync(updatedHeader);
+    } finally {
+      out.closeSync();
+    }
+  }
+
+  static void _writeId3v2(
+    File file,
+    AudioTags tags, {
+    Uint8List? artwork,
+    String? artworkMime,
+  }) {
+    final raf = file.openSync(mode: FileMode.read);
+    final length = raf.lengthSync();
+    Uint8List existingHead;
+    try {
+      existingHead = raf.readSync(length < 10 ? length : 10);
+    } finally {
+      raf.closeSync();
+    }
+    var audioOffset = 0;
+    if (existingHead.length >= 10 &&
+        String.fromCharCodes(existingHead.take(3)) == 'ID3') {
+      final size = _syncsafe(existingHead, 6);
+      final flags = existingHead[5];
+      audioOffset = 10 + size + ((flags & 0x10) != 0 ? 10 : 0);
+    }
+
+    final tagBytes = _buildId3v2Tag(
+      tags,
+      artwork: artwork,
+      artworkMime: artworkMime,
+    );
 
     final source = file.openSync(mode: FileMode.read);
     Uint8List audio;
@@ -678,8 +847,7 @@ class TagIO {
     final temp = File('${file.path}.sayuri-tag');
     final sink = temp.openSync(mode: FileMode.write);
     try {
-      sink.writeFromSync(header);
-      sink.writeFromSync(padded);
+      sink.writeFromSync(tagBytes);
       sink.writeFromSync(audio);
     } finally {
       sink.closeSync();

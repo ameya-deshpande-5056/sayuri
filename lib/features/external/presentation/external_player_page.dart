@@ -26,6 +26,7 @@ class ExternalPlayerPage extends StatefulWidget {
 class _ExternalPlayerPageState extends State<ExternalPlayerPage> {
   final AudioPlayer _player = AudioPlayer();
   StreamSubscription<PlayerState>? _subscription;
+  StreamSubscription<Duration>? _positionSubscription;
   String _title = '';
   String _artist = '';
   Duration _duration = Duration.zero;
@@ -37,6 +38,16 @@ class _ExternalPlayerPageState extends State<ExternalPlayerPage> {
   void initState() {
     super.initState();
     _open();
+  }
+
+  @override
+  void didUpdateWidget(covariant ExternalPlayerPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.path != widget.path) {
+      _subscription?.cancel();
+      _positionSubscription?.cancel();
+      _open();
+    }
   }
 
   Future<void> _open() async {
@@ -61,7 +72,7 @@ class _ExternalPlayerPageState extends State<ExternalPlayerPage> {
           _position = _player.position;
         });
       });
-      await _player.positionStream.forEach((position) {
+      _positionSubscription = _player.positionStream.listen((position) {
         if (!mounted) return;
         setState(() => _position = position);
       });
@@ -74,6 +85,7 @@ class _ExternalPlayerPageState extends State<ExternalPlayerPage> {
   @override
   void dispose() {
     _subscription?.cancel();
+    _positionSubscription?.cancel();
     _player.dispose();
     super.dispose();
   }
