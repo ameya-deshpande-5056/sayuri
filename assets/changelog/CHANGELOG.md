@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.3.1 — 2026-12-07
+
+- Release pipeline fixes: raised the iOS minimum deployment target to 15.0 so
+  `workmanager_apple` and `flutter_chrome_cast` resolve under CocoaPods; fixed
+  the Flatpak `appstreamcli compose` failure by shipping the app icon under its
+  app id (`com.sayuri.sayuri.png`) and adding the cached icon to the metainfo;
+  and made the Windows arm64 job actually build for `windows-arm64` instead of
+  defaulting to x64.
+
 ## 0.0.3 — 2026-12-07
 
 - Fast library scanning & launch delta sync: Android `MediaStoreScanner` skips
