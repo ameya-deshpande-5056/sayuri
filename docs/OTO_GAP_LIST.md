@@ -11,7 +11,7 @@ stripped (some call sites are missing), so a few items are inferred from its
 models, manifest and listing rather than read end-to-end; those are marked
 **(inferred)**.
 
-Last reconciled with the code: 2026-12-05. Every "closed" row below names the
+Last reconciled with the code: 2026-12-07. Every "closed" row below names the
 file that implements it; every "open" row says what is missing.
 
 ## Verdict
@@ -107,7 +107,7 @@ durability.
   category instead of being dropped.
 - **G23** — schema v2 with a versioned migration runner: the v2 step adds the
   per-song indexes, and a migration test upgrades a real v1 database in place.
-- **Verification** — `flutter analyze`, `flutter test` (222 tests, including
+- **Verification** — `flutter analyze`, `flutter test` (261 tests, including
   the new shortcut-category and migration suites) and
   `tool/validate_release_surface.py` (324 checks, now also covering the five
   Android monochrome layers, their adaptive-icon reference, the Windows SMTC
@@ -122,7 +122,7 @@ durability.
   media_kit/libmpv engine covers the same set and is verified by real decoding
   and bundled `libmpv.so` decoder flags.
 - Gapless + true dual-deck crossfade (Sayuri integration-tested).
-- 10 now-playing themes, including the 5 Oto gates as premium.
+- 11 now-playing themes, including the 5 Oto gates as premium.
 - 10/16/32-band equalizer, presets, bass boost, virtualizer (Sayuri applies the
   graph in the decoder's audio-filter chain).
 - AutoEq catalogue + parametric import.

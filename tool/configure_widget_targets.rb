@@ -58,7 +58,13 @@ if platform == 'ios'
 else
   project_path = 'macos/Runner.xcodeproj'
   platform_sym = :osx
-  deployment = '11.0'
+  # The widget's SwiftUI markup uses `foregroundStyle`, the hierarchical
+  # styles (`.primary`/.secondary/.tertiary/.quaternary) and
+  # `Color(nsColor:)`, which AppKit only exposes to app extensions from macOS
+  # 14 (12 for some of them). The extension may target a newer system than the
+  # 10.15 app, exactly as the iOS extension targets 14.0 under a 13.0 app: on
+  # an older macOS the widget simply is not offered.
+  deployment = '14.0'
   shared_rel = 'Shared/NowPlayingSnapshot.swift'
   bridge_rel = 'Runner/NowPlayingBridge.swift'
   widget_rels = %w[
@@ -181,10 +187,21 @@ runner_sources = runner.source_build_phase
   runner_sources.add_file_reference(reference)
 end
 
-# Idempotency: nothing to do if the extension target already exists.
+# The target may already exist in the project (an earlier run added it and its
+# pbxproj was committed). Refresh its deployment target instead of skipping it:
+# the widget's SwiftUI needs a macOS 14 app extension, and a target that keeps
+# the 11.0 it was first created with fails to compile.
 if (existing = project.targets.find { |t| t.name == 'SayuriWidget' })
+  existing.build_configurations.each do |config|
+    if platform == 'ios'
+      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = deployment
+    else
+      config.build_settings['MACOSX_DEPLOYMENT_TARGET'] = deployment
+    end
+  end
   project.save
-  puts "SayuriWidget target already present (#{existing.uuid})"
+  puts "SayuriWidget target already present (#{existing.uuid}); " \
+       "deployment target set to #{deployment}"
   exit 0
 end
 

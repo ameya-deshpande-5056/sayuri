@@ -21,6 +21,14 @@ add_executable(${BINARY_NAME} WIN32
 # that need different build settings.
 apply_standard_settings(${BINARY_NAME})
 
+# now_playing.cpp drives System Media Transport Controls through C++/WinRT
+# coroutines. The project-wide cxx_std_17 makes MSVC compile those with the
+# deprecated /await extension and <experimental/coroutine>, which the current
+# toolchain rejects outright as an error; C++20 has standard coroutines (and
+# C++/WinRT then includes <coroutine>). Scoped to the runner target: plugins
+# keep building at the standard Flutter sets.
+target_compile_features(${BINARY_NAME} PRIVATE cxx_std_20)
+
 # Add preprocessor definitions for the build version.
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION=\"${FLUTTER_VERSION}\"")
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_MAJOR=${FLUTTER_VERSION_MAJOR}")

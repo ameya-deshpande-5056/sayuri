@@ -90,7 +90,7 @@ class AboutPage extends ConsumerWidget {
             title: const Text('Design'),
             subtitle: const Text(
               'Material 3 with Material You dynamic colour, AMOLED black and '
-              'ten now-playing themes.',
+              'eleven now-playing themes.',
             ),
           ),
           ListTile(

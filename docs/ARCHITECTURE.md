@@ -41,7 +41,7 @@ SQL to keep every query auditable in one file.
 - `songs.file_path` is unique, so a rescan updates in place; deleted files are
   pruned by path.
 
-The database (`core/database/sayuri_database.dart`, schema v1, raw SQL) holds
+The database (`core/database/sayuri_database.dart`, schema v2, raw SQL) holds
 `songs`, `playlists`, `playlist_songs`, `play_events`, `pinned_items`,
 `impressions` (home recommendations) and `folder_rules`, with indexes on artist,
 album, genre and last played. WAL and foreign keys are enabled on open.
@@ -133,11 +133,11 @@ Flutter NativeMediaSession  ──MethodChannel 'com.sayuri/playback'──►  
 
 - Read: ID3v1, ID3v2.3/2.4 (including APIC artwork and TXXX), FLAC Vorbis
   comments + picture, Ogg/Opus comments + picture, RIFF/INFO.
-- Write: ID3v2.3 (MP3), FLAC (rebuild metadata blocks) and Ogg/Opus (rebuild
+- Write: ID3v2.4 (MP3), FLAC (rebuild metadata blocks) and Ogg/Opus (rebuild
   pages with new CRC), including artwork; `VorbisTagWriter` implements the
   FLAC/Ogg formats and is round-trip tested with real ffmpeg/ffprobe.
-- M4A/MP4 atoms and embedded lyric frames are not read or written yet (see
-  [STATUS.md](STATUS.md)).
+- M4A/MP4 (`ilst`) atoms and embedded lyric frames (`USLT`/`SYLT`, Vorbis
+  `LYRICS`, MP4 `©lyr`) are also read and written (see [STATUS.md](STATUS.md)).
 
 ## Backup
 
@@ -152,7 +152,7 @@ Flutter NativeMediaSession  ──MethodChannel 'com.sayuri/playback'──►  
 ## Testing
 
 ```
-test/                  unit + widget tests (106 total)
+test/                  unit + widget tests (261 total)
 integration_test/       real device/desktop tests
   playback_test.dart   real decode of the Ado and Prime Time libraries on Linux
   crossfade_test.dart  two overlapping real Ogg decoders

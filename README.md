@@ -37,7 +37,7 @@ Built to match Oto Music feature-for-feature — including the features Oto sell
 | Tags | Read and write ID3v2 (MP3), FLAC and Ogg/Opus tags, including artwork; read ID3v1, FLAC, Ogg/Opus and RIFF tags; batch tag editor |
 | Metadata | Artwork/metadata lookup through iTunes, Deezer, MusicBrainz, Cover Art Archive and optional Last.fm; artist pages show a portrait and biography from Last.fm, with keyless iTunes and Wikipedia fallbacks |
 | Statistics | Listening time, plays, top songs/albums/artists, heatmap, busiest day, streaks and averages |
-| Customisation | Light/dark/system, Material You dynamic colour, custom palettes (hue, scheme variant, contrast) with a live theme editor at Settings → Appearance → **Theme editor**, AMOLED black, accent presets, ten now-playing themes, configurable grid and bottom navigation, reorderable home rows, pinned shortcuts and settings search |
+| Customisation | Light/dark/system, Material You dynamic colour, custom palettes (hue, scheme variant, contrast) with a live theme editor at Settings → Appearance → **Theme editor**, AMOLED black, accent presets, eleven now-playing themes, configurable grid and bottom navigation, reorderable home rows, pinned shortcuts and settings search |
 | Sharing | Share a song's audio file, a playlist as an M3U file, or plain text (lyrics) from the song and playlist menus |
 | Backup | Versioned JSON backup/restore of settings, playlists, favourites, pins and play history; scheduled backups through Android WorkManager or a desktop timer; manual export/import |
 | Android surfaces | MediaSession + media notification, Bluetooth/media buttons, Android Auto and Wear OS `MediaBrowserService` library, seven home-screen now-playing widget styles (each with its own picker entry, preview and cover art), Chromecast discovery/connect/streaming |
@@ -152,7 +152,7 @@ product goals and acceptance criteria.
 Proven on this host:
 
 - `flutter analyze`: no issues.
-- `flutter test`: the full suite passes (246 tests), including the palette
+- `flutter test`: the full suite passes (261 tests), including the palette
   generator and theme editor, PLS import/export with sparse indices, the
   startup-scan decision, the exit engine registry, the scanner's cover
   extraction, changelog asset

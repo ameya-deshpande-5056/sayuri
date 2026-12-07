@@ -1,6 +1,6 @@
 # Sayuri implementation status
 
-Last verified: 2026-12-05, on the owner's Linux machine
+Last verified: 2026-12-07, on the owner's Linux machine
 (`/home/ameya/sayuri`, Flutter from `$HOME/develop/flutter/bin`).
 
 ## Verification snapshot
@@ -8,7 +8,7 @@ Last verified: 2026-12-05, on the owner's Linux machine
 | Check | Command | Result |
 | --- | --- | --- |
 | Static analysis | `flutter analyze` | 0 issues |
-| Unit/widget tests | `flutter test` | 246 / 246 pass |
+| Unit/widget tests | `flutter test` | 261 / 261 pass |
 | Release surface | `python3 tool/validate_release_surface.py` | 324 checks pass across the release workflow, nfpm, Flatpak (including the manifest↔workflow runtime pin), Inno Setup, packaging scripts, pubspec pins, the iOS appiconset, macOS, the Android manifest and monochrome icons, and the iOS/macOS/Windows now-playing surfaces (App Group store, channel agreement, widget extension point, deep-link scheme, CMake/SMTC wiring, the artwork path and thumbnail construction, CI compile steps). Database migrations are not checked here; `database_migration_test.dart` covers them under `flutter test`. |
 | Workflow lint | `actionlint` 1.7.12 | clean on every workflow |
 | Script lint | `shellcheck -x packaging/*/*.sh` 0.10.0 | clean |
@@ -38,7 +38,7 @@ Last verified: 2026-12-05, on the owner's Linux machine
 | Artist portrait + biography on the artist screen | Implemented (G10) | `artistInfoProvider` merges Last.fm, keyless iTunes and keyless Wikipedia; `artist_info_test.dart`, `artist_detail_test.dart` |
 | Sharing (song file, playlist M3U, text) | Implemented (G15) | `share_service_test.dart` |
 | Seven widget styles | Implemented (G6) | six extra layouts + providers, each with its own picker label, description and preview layout; widgets draw the track cover and cold-start taps open the app |
-| iOS/macOS WidgetKit widgets and Windows transport controls | Implemented, unverified (compiled in CI) | shared App Group snapshot store, `com.sayuri/now-playing` channel, SwiftUI widget (artwork, title/artist, transport Links), MPNowPlayingInfoCenter + remote commands on macOS, Windows System Media Transport Controls with the cover opened and decoded on a thread-pool thread (the class is agile/MTA), never on the Flutter platform thread, and with the flyout cleared rather than showing the previous track's art when that cover file cannot be read; WidgetKit extension targets injected by `tool/configure_widget_targets.rb` in CI; not built on this host |
+| iOS/macOS WidgetKit widgets and Windows transport controls | Implemented, unverified (compiled in CI) | shared App Group snapshot store, `com.sayuri/now-playing` channel, SwiftUI widget (artwork, title/artist, transport Links), MPNowPlayingInfoCenter + remote commands on macOS, Windows System Media Transport Controls with the cover opened and decoded on a thread-pool thread (the class is agile/MTA), never on the Flutter platform thread, and with the flyout cleared rather than showing the previous track's art when that cover file cannot be read; WidgetKit extension targets injected by `tool/configure_widget_targets.rb` in CI; not built on this host. **Widget parity gap:** iOS/macOS currently ship a single WidgetKit style, Windows exposes SMTC only and Linux has no home-screen widget; Android ships seven styles. Bringing all platforms to the full seven-style set is tracked as a standing requirement (AGENTS.md §5) and needs Xcode/Windows hosts to build and verify. |
 | iOS target (audio session, Now Playing + remote commands, Documents library, Cast entitlements) | Generated and wired | not built (no Xcode on this host) |
 | Release workflow for Android/iOS/Linux/Windows/macOS with in-place upgrades | Implemented | workflow + packaging YAML validated; not yet run on CI |
 | Database (songs, playlists, play events, pinned items, impressions, folder rules; schema v2 with versioned migrations, raw SQL) | Implemented (G23) | database tests; `database_migration_test.dart` upgrades a real v1 file in place |
@@ -60,7 +60,7 @@ Last verified: 2026-12-05, on the owner's Linux machine
 | Tag writing: ID3v2.4 (MP3), FLAC, Ogg/Opus, M4A/MP4 (`ilst` + `stco`/`co64`), artwork, embedded lyrics | Implemented | `vorbis_tag_writer_test.dart`, `mp4_and_lyrics_test.dart` with real ffmpeg/ffprobe |
 | Tag editor UI (single & batch multi-select) | Implemented | smoke test |
 | Listening statistics (totals, top lists, heatmap, streaks) | Implemented | stats unit tests + UI |
-| Theming (light/dark/system, dynamic colour, custom palettes, AMOLED, accents, 10 now-playing themes, grid, nav items, home rows, theme editor) | Implemented | `theme_editor_test.dart`, `settings_search_test.dart` |
+| Theming (light/dark/system, dynamic colour, custom palettes, AMOLED, accents, 11 now-playing themes, grid, nav items, home rows, theme editor) | Implemented | `theme_editor_test.dart`, `settings_search_test.dart` |
 | Backup/restore (versioned JSON: settings, playlists, pins, play events, favourites) | Implemented | `database_backup_test.dart` |
 | M3U/M3U8 playlist import/export | Implemented | `playlist_import_export_test.dart`; native file/save pickers wired into the playlists UI |
 | List sorting for songs, albums, artists, genres, folders and playlists | Implemented (G8) | Sort menus write through `SortActions` into persisted `AppSettings`; `sort_persistence_test.dart` (JSON round-trip, restart, folder/playlist ordering, unknown-value fallback) |
@@ -166,4 +166,4 @@ The open gap list is now documentation and polish; see
 - [x] `README.md`, `AGENTS.md`, `docs/GOALS.md`, `docs/ARCHITECTURE.md` and this
   status file.
 - [ ] `LICENSE` (owner decision).
-- [ ] Release notes / changelog for the first public build.
+- [x] Release notes / changelog (`assets/changelog/CHANGELOG.md`).

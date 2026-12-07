@@ -76,7 +76,7 @@ does not want a cloud service between them and their files.
 ### Customisation
 
 - [x] Light/dark/system, dynamic colour, AMOLED black, accent presets.
-- [x] Ten now-playing themes.
+- [x] Eleven now-playing themes.
 - [x] Configurable grid, bottom navigation, home rows and pinned shortcuts.
 
 ### Backup

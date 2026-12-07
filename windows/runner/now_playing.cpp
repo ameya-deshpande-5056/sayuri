@@ -1,5 +1,6 @@
 #include "now_playing.h"
 
+#include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
 
 // The interop interface that binds System Media Transport Controls to a Win32
@@ -75,7 +76,8 @@ std::optional<bool> GetBool(const flutter::EncodableMap& map,
 /// This is the documented C++/WinRT SMTC pattern: open the file with
 /// `StorageFile::GetFileFromPathAsync`, wrap it with
 /// `RandomAccessStreamReference::CreateFromFile`, then assign it to the
-/// controls' `Thumbnail`. C++/WinRT resumes the coroutine after the first
+/// display updater's `Thumbnail` and commit it with `Update()`. C++/WinRT
+/// resumes the coroutine after the first
 /// suspension on a thread-pool thread, so neither the file open nor the image
 /// decode runs on the Flutter platform thread; the class is declared agile
 /// with MTA threading, so the `Thumbnail` assignment is valid on that thread.
@@ -94,7 +96,11 @@ winrt::fire_and_forget LoadThumbnail(
     if (!alive->load() || generation->load() != expected) {
       co_return;
     }
-    controls.Thumbnail(RandomAccessStreamReference::CreateFromFile(file));
+    // The cover is a property of the display updater, not of the controls
+    // themselves; Update() is what pushes it to the flyout.
+    auto updater = controls.DisplayUpdater();
+    updater.Thumbnail(RandomAccessStreamReference::CreateFromFile(file));
+    updater.Update();
   } catch (const std::exception&) {
     // The snapshot names this track's cover but the file cannot be read: clear
     // the flyout rather than leaving the previous track's art, and never let
@@ -102,7 +108,9 @@ winrt::fire_and_forget LoadThumbnail(
     // flyout by now, so it is only cleared while this path is still current.
     try {
       if (alive->load() && generation->load() == expected) {
-        controls.Thumbnail(nullptr);
+        auto updater = controls.DisplayUpdater();
+        updater.Thumbnail(nullptr);
+        updater.Update();
       }
     } catch (const std::exception&) {
       // Nothing left to do: the flyout just shows no cover.
@@ -299,7 +307,9 @@ void NowPlayingController::Impl::UpdateThumbnail(const std::string& path) {
   thumbnail_path = path;
   if (path.empty()) {
     // Clearing the old cover keeps the flyout from showing the last track.
-    controls.Thumbnail(nullptr);
+    auto updater = controls.DisplayUpdater();
+    updater.Thumbnail(nullptr);
+    updater.Update();
     return;
   }
   const uint64_t generation = ++*thumbnail_generation;
