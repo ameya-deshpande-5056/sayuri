@@ -23,7 +23,7 @@ cp -a "$bundle"/. "$appdir/usr/bin/"
 
 # Icons: the top-level PNG is what appimagetool embeds.
 cp -a "$root/linux/data/icons/hicolor" "$appdir/usr/share/icons/"
-cp "$root/linux/data/icons/hicolor/256x256/apps/sayuri.png" "$appdir/sayuri.png"
+cp "$root/linux/data/icons/hicolor/256x256/apps/com.sayuri.sayuri.png" "$appdir/com.sayuri.sayuri.png"
 
 sed 's|^Exec=.*|Exec=sayuri|' "$root/linux/data/sayuri.desktop" \
   > "$appdir/sayuri.desktop"

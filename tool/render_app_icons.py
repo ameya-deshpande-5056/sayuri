@@ -236,7 +236,7 @@ def main() -> None:
     for size in (16, 24, 32, 48, 64, 128, 256, 512):
         png(
             master,
-            ROOT / f'linux/data/icons/hicolor/{size}x{size}/apps/sayuri.png',
+            ROOT / f'linux/data/icons/hicolor/{size}x{size}/apps/com.sayuri.sayuri.png',
             size,
         )
 

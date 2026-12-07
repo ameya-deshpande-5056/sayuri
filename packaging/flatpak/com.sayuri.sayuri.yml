@@ -41,6 +41,12 @@ modules:
       # flatpak-builder copies a `type: dir` source's *contents* into the
       # build directory, so the staged `icons/` prefix does not exist there.
       - cp -a hicolor /app/share/icons/
+      # AppStream expects the icon to be named after the app id. Older builds
+      # shipped it as `sayuri.png`, so rename it in place when needed.
+      - |
+        for f in /app/share/icons/hicolor/*/apps/sayuri.png; do
+          [ -e "$f" ] && mv "$f" "${f%/*}/com.sayuri.sayuri.png"
+        done
     sources:
       - type: dir
         path: bundle

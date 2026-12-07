@@ -2,7 +2,7 @@
 Name=Sayuri
 Comment=A clean-room music player for your own library
 Exec=sayuri
-Icon=sayuri
+Icon=com.sayuri.sayuri
 Terminal=false
 Type=Application
 Categories=AudioVideo;Audio;Player;

@@ -20,6 +20,7 @@
     </p>
   </description>
   <launchable type="desktop-id">com.sayuri.sayuri.desktop</launchable>
+  <icon type="cached">com.sayuri.sayuri</icon>
   <url type="homepage">https://github.com/sayuri-player/sayuri</url>
   <developer id="com.sayuri">
     <name>Sayuri contributors</name>

@@ -359,6 +359,7 @@ jobs:
           set -euo pipefail
           flutter pub get
           flutter build windows --release \
+            --target-platform windows-${{ matrix.arch == 'arm64' && 'arm64' || 'x64' }} \
             --build-name "${{ needs.version.outputs.version }}" \
             --build-number "${{ needs.version.outputs.build }}"
       - name: Package portable ZIP and installer
