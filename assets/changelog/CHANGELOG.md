@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.3.2 — 2026-12-07
+
+- Release pipeline fixes: pinned `workmanager` (`0.9.2` / `workmanager_apple`
+  `0.9.5`) so iOS builds compile on `macos-15` (Xcode 16) without requiring
+  iOS 26 SDK APIs; authenticated `api.github.com` release lookups in the
+  `nfpm` and `actionlint` steps to avoid 403 rate limits; and omitted
+  `flutter-version` on `master` for `windows-11-arm` so it pulls a native
+  `arm64` Dart SDK instead of falling back to `x64`.
+
 ## 0.0.3.1 — 2026-12-07
 
 - Release pipeline fixes: raised the iOS minimum deployment target to 15.0 so
