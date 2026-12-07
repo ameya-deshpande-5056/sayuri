@@ -7,22 +7,35 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/models/models.dart';
 import '../../../core/widgets/common.dart';
+import '../../../core/widgets/fast_scroller.dart';
 import '../../library/data/library_providers.dart';
 import '../../player/data/player_controller.dart';
-import '../../player/data/queue.dart';
 import '../../share/data/share_service.dart';
 
 import '../data/playlist_import_export.dart';
 
 /// User playlists plus the built-in smart playlists and Favourites.
-class PlaylistsPage extends ConsumerWidget {
+class PlaylistsPage extends ConsumerStatefulWidget {
   const PlaylistsPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PlaylistsPage> createState() => _PlaylistsPageState();
+}
+
+class _PlaylistsPageState extends ConsumerState<PlaylistsPage> {
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final playlists = ref.watch(regularPlaylistsProvider);
     final actions = ref.read(libraryActionsProvider);
-    final player = ref.read(playerControllerProvider.notifier);
+    final scheme = Theme.of(context).colorScheme;
 
     Future<void> create() async {
       final controller = TextEditingController();
@@ -53,9 +66,41 @@ class PlaylistsPage extends ConsumerWidget {
       if (context.mounted) context.push('/playlist?id=$id');
     }
 
+    final smartGridItems = <(String, IconData, Color, String)>[
+      (
+        'Favorites',
+        Icons.favorite_rounded,
+        const Color(0xFFEFA59A),
+        '/playlist?id=${Playlist.favoritesPlaylistId}',
+      ),
+      (
+        'Recently added',
+        Icons.fiber_new_rounded,
+        const Color(0xFF90CAF9),
+        '/playlist?smart=${SmartPlaylist.recentlyAdded.name}',
+      ),
+      (
+        'Most played',
+        Icons.trending_up_rounded,
+        const Color(0xFFB5D146),
+        '/playlist?smart=${SmartPlaylist.mostPlayed.name}',
+      ),
+      (
+        'History',
+        Icons.history_rounded,
+        const Color(0xFFB9A7F8),
+        '/playlist?smart=${SmartPlaylist.recentlyPlayed.name}',
+      ),
+    ];
+
     return ScrollAware(
-      child: CustomScrollView(
-        slivers: [
+      child: OtoFastScroller(
+        controller: _scrollController,
+        labels: playlists.valueOrNull?.map((p) => p.name).toList() ??
+            const ['F', 'R', 'M', 'H'],
+        child: CustomScrollView(
+          controller: _scrollController,
+          slivers: [
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 8, 12, 8),
@@ -123,52 +168,62 @@ class PlaylistsPage extends ConsumerWidget {
               ),
             ),
           ),
-          SliverToBoxAdapter(
-            child: ListTile(
-              leading: CircleAvatar(
-                backgroundColor: Theme.of(context).colorScheme.errorContainer,
-                child: Icon(
-                  Icons.favorite_rounded,
-                  color: Theme.of(context).colorScheme.onErrorContainer,
-                ),
-              ),
-              title: const Text('Favourites'),
-              subtitle: const Text('Smart playlist'),
-              trailing: IconButton(
-                tooltip: 'Shuffle favourites',
-                onPressed: () async {
-                  final songs = await ref.read(favoritesProvider.future);
-                  if (songs.isEmpty) return;
-                  await player.playQueue(
-                    List<Song>.of(songs)..shuffle(),
-                    source: PlaybackSource.favorites,
-                    shuffle: ShuffleMode.songs,
-                  );
-                },
-                icon: const Icon(Icons.shuffle_rounded),
-              ),
-              onTap: () => context.push('/playlist?id=${Playlist.favoritesPlaylistId}'),
+          const SliverToBoxAdapter(
+            child: SectionHeader(
+              title: 'Smart playlists',
+              subtitle: 'Generated from your play history',
             ),
           ),
-          const SliverToBoxAdapter(child: Divider()),
-          SliverToBoxAdapter(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const SectionHeader(
-                  title: 'Smart playlists',
-                  subtitle: 'Generated from your play history',
-                ),
-                for (final smart in SmartPlaylist.values)
-                  ListTile(
-                    leading: const Icon(Icons.auto_awesome_rounded),
-                    title: Text(smart.label),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () => context.push('/playlist?smart=${smart.name}'),
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            sliver: SliverGrid.builder(
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                crossAxisSpacing: 12,
+                mainAxisSpacing: 12,
+                childAspectRatio: 2.35,
+              ),
+              itemCount: smartGridItems.length,
+              itemBuilder: (context, idx) {
+                final item = smartGridItems[idx];
+                return Material(
+                  color: scheme.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(14),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => context.push(item.$4),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(item.$2, color: item.$3, size: 24),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              item.$1,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleSmall
+                                  ?.copyWith(fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                const Divider(),
-                const SectionHeader(title: 'Your playlists'),
-              ],
+                );
+              },
+            ),
+          ),
+          const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.only(top: 12),
+              child: SectionHeader(title: 'Your playlists'),
             ),
           ),
           playlists.when(
@@ -239,6 +294,7 @@ class PlaylistsPage extends ConsumerWidget {
           ),
           const SliverToBoxAdapter(child: SizedBox(height: 96)),
         ],
+      ),
       ),
     );
   }

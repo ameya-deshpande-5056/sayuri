@@ -77,6 +77,7 @@ class HomePage extends ConsumerWidget {
                 ),
               )
             else ...[
+              const SliverToBoxAdapter(child: _OtoQuickActionsRow()),
               const SliverToBoxAdapter(child: _ShortcutRow()),
               ...rows.when(
                 data: (list) => [
@@ -200,6 +201,132 @@ class HomeShortcutSection extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// Four tinted quick-action circles matching Oto Music+'s Home top bar.
+class _OtoQuickActionsRow extends ConsumerWidget {
+  const _OtoQuickActionsRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final player = ref.read(playerControllerProvider.notifier);
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 14, 12, 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: _QuickCircle(
+              icon: Icons.history_rounded,
+              label: 'History',
+              bgColor:
+                  isDark ? const Color(0xFF28203D) : const Color(0xFFEDE7F6),
+              iconColor:
+                  isDark ? const Color(0xFFB39DDB) : const Color(0xFF5E35B1),
+              onTap: () =>
+                  context.push('/playlist?smart=${SmartPlaylist.recentlyPlayed.name}'),
+            ),
+          ),
+          Expanded(
+            child: _QuickCircle(
+              icon: Icons.add_box_outlined,
+              label: 'Last added',
+              bgColor:
+                  isDark ? const Color(0xFF3E2E14) : const Color(0xFFFFF8E1),
+              iconColor:
+                  isDark ? const Color(0xFFFFC107) : const Color(0xFFF57F17),
+              onTap: () =>
+                  context.push('/playlist?smart=${SmartPlaylist.recentlyAdded.name}'),
+            ),
+          ),
+          Expanded(
+            child: _QuickCircle(
+              icon: Icons.trending_up_rounded,
+              label: 'Most played',
+              bgColor:
+                  isDark ? const Color(0xFF1B3320) : const Color(0xFFE8F5E9),
+              iconColor:
+                  isDark ? const Color(0xFF66BB6A) : const Color(0xFF2E7D32),
+              onTap: () =>
+                  context.push('/playlist?smart=${SmartPlaylist.mostPlayed.name}'),
+            ),
+          ),
+          Expanded(
+            child: _QuickCircle(
+              icon: Icons.shuffle_rounded,
+              label: 'Shuffle',
+              bgColor:
+                  isDark ? const Color(0xFF2C1E3D) : const Color(0xFFF3E5F5),
+              iconColor:
+                  isDark ? const Color(0xFFBA68C8) : const Color(0xFF7B1FA2),
+              onTap: () async {
+                final songs = List<Song>.of(
+                  await ref.read(allSongsProvider.future),
+                )..shuffle();
+                if (songs.isEmpty) return;
+                await player.playQueue(
+                  songs,
+                  source: PlaybackSource.shuffle,
+                  shuffle: ShuffleMode.songs,
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _QuickCircle extends StatelessWidget {
+  const _QuickCircle({
+    required this.icon,
+    required this.label,
+    required this.bgColor,
+    required this.iconColor,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color bgColor;
+  final Color iconColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 54,
+              height: 54,
+              decoration: BoxDecoration(
+                color: bgColor,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, color: iconColor, size: 24),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w500,
+                  ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

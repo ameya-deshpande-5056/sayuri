@@ -30,7 +30,7 @@ class _AlbumsPageState extends ConsumerState<AlbumsPage> {
   Widget build(BuildContext context) {
     final albums = ref.watch(allAlbumsProvider);
     final settings = ref.watch(settingsProvider);
-    final columns = settings.gridCount.clamp(2, 5);
+    final columns = settings.gridCount.clamp(1, 5);
 
     return ScrollAware(
       child: albums.when(
@@ -89,29 +89,65 @@ class _AlbumsPageState extends ConsumerState<AlbumsPage> {
                         tooltip: 'Grid size',
                         onPressed: () => _chooseColumns(context, ref),
                         icon: Icon(
-                          columns <= 2
-                              ? Icons.view_agenda_rounded
-                              : Icons.grid_view_rounded,
+                          columns == 1
+                              ? Icons.view_list_rounded
+                              : (columns <= 2
+                                  ? Icons.view_agenda_rounded
+                                  : Icons.grid_view_rounded),
                         ),
                       ),
                     ],
                   ),
                 ),
               ),
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-                sliver: SliverGrid.builder(
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: columns,
-                    mainAxisSpacing: 12,
-                    crossAxisSpacing: 12,
-                    childAspectRatio: 0.74,
+              if (columns == 1)
+                SliverPadding(
+                  padding: const EdgeInsets.only(bottom: 96),
+                  sliver: SliverList.builder(
+                    itemCount: list.length,
+                    itemBuilder: (context, index) {
+                      final album = list[index];
+                      return ListTile(
+                        leading: AlbumArtwork(
+                          path: album.artworkPath,
+                          label: album.name,
+                          size: 52,
+                          borderRadius: 10,
+                        ),
+                        title: Text(
+                          album.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: Text(
+                          '${album.artist} · ${plural(album.songCount, 'song')}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        onTap: () => context.push(
+                          '/album?name=${Uri.encodeQueryComponent(album.name)}'
+                          '&artist=${Uri.encodeQueryComponent(album.artist)}',
+                        ),
+                      );
+                    },
                   ),
-                  itemCount: list.length,
-                  itemBuilder: (context, index) =>
-                      _AlbumTile(album: list[index]),
+                )
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                  sliver: SliverGrid.builder(
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: columns,
+                      mainAxisSpacing: 12,
+                      crossAxisSpacing: 12,
+                      childAspectRatio: 0.74,
+                    ),
+                    itemCount: list.length,
+                    itemBuilder: (context, index) =>
+                        _AlbumTile(album: list[index]),
+                  ),
                 ),
-              ),
             ],
           ),
         );
@@ -131,17 +167,17 @@ class _AlbumsPageState extends ConsumerState<AlbumsPage> {
           children: [
             const SectionHeader(title: 'Grid size', subtitle: 'Albums per row'),
             RadioGroup<int>(
-              groupValue: settings.gridCount.clamp(2, 5),
+              groupValue: settings.gridCount.clamp(1, 5),
               onChanged: (value) {
                 if (value != null) Navigator.pop(context, value);
               },
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  for (final count in [2, 3, 4, 5])
+                  for (final count in [1, 2, 3, 4, 5])
                     RadioListTile<int>(
                       value: count,
-                      title: Text('$count per row'),
+                      title: Text(count == 1 ? 'List view' : '$count per row'),
                     ),
                 ],
               ),

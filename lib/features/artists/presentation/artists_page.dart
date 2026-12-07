@@ -29,7 +29,7 @@ class _ArtistsPageState extends ConsumerState<ArtistsPage> {
   Widget build(BuildContext context) {
     final artists = ref.watch(allArtistsProvider);
     final settings = ref.watch(settingsProvider);
-    final columns = settings.gridCount.clamp(2, 5);
+    final columns = settings.gridCount.clamp(1, 5);
 
     return ScrollAware(
       child: artists.when(
@@ -88,22 +88,58 @@ class _ArtistsPageState extends ConsumerState<ArtistsPage> {
                   ),
                 ),
               ),
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-                sliver: SliverGrid.builder(
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: columns,
-                    mainAxisSpacing: 14,
-                    crossAxisSpacing: 12,
-                    childAspectRatio: 0.78,
+              if (columns == 1)
+                SliverPadding(
+                  padding: const EdgeInsets.only(bottom: 96),
+                  sliver: SliverList.builder(
+                    itemCount: list.length,
+                    itemBuilder: (context, index) {
+                      final artist = list[index];
+                      return ListTile(
+                        leading: ClipOval(
+                          child: SizedBox(
+                            width: 48,
+                            height: 48,
+                            child: AlbumArtwork(
+                              path: artist.artworkPath,
+                              label: artist.name,
+                              size: 48,
+                              icon: Icons.person_rounded,
+                              borderRadius: 24,
+                            ),
+                          ),
+                        ),
+                        title: Text(
+                          artist.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: Text('${artist.songCount} songs'),
+                        onTap: () => context.push(
+                          '/artist?name=${Uri.encodeQueryComponent(artist.name)}',
+                        ),
+                      );
+                    },
                   ),
-                  itemCount: list.length,
-                  itemBuilder: (context, index) {
-                    final artist = list[index];
-                    return _ArtistTile(artist: artist);
-                  },
+                )
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                  sliver: SliverGrid.builder(
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: columns,
+                      mainAxisSpacing: 14,
+                      crossAxisSpacing: 12,
+                      childAspectRatio: 0.78,
+                    ),
+                    itemCount: list.length,
+                    itemBuilder: (context, index) {
+                      final artist = list[index];
+                      return _ArtistTile(artist: artist);
+                    },
+                  ),
                 ),
-              ),
             ],
           ),
         );

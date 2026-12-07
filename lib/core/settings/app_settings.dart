@@ -64,7 +64,7 @@ class AppSettings {
     this.dynamicColor = true,
     this.amoled = false,
     this.edgeToEdge = true,
-    this.bottomNavItems = const ['home','songs','albums','artists','genres','playlists','folders'],
+    this.bottomNavItems = const ['home', 'albums', 'songs', 'playlists', 'artists'],
     this.homeRows = const [HomeRowKind.shortcuts, HomeRowKind.dailyMixes, HomeRowKind.recentAlbums, HomeRowKind.recentSongs, HomeRowKind.onRepeatSongs, HomeRowKind.topArtists, HomeRowKind.forgotten, HomeRowKind.hiddenGems, HomeRowKind.trendingSongs, HomeRowKind.listeningStats, HomeRowKind.pinned],
     this.gridCount = 2,
     this.engine = PlaybackEngine.ffmpeg,

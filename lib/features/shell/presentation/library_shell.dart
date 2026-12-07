@@ -13,6 +13,7 @@ import '../../library/data/library_providers.dart';
 import '../../player/data/engine_registry.dart';
 import '../../player/data/player_controller.dart';
 import '../../player/data/queue.dart';
+import '../../player/presentation/player_sheet.dart';
 import '../../player/presentation/sliding_player_overlay.dart';
 import 'selection.dart';
 
@@ -102,7 +103,12 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
         if (_tabs.containsKey(key)) key,
     ];
     final tabs = items.isEmpty ? _tabs.keys.toList() : items;
-    final activeKey = tabs[(currentIndex).clamp(0, tabs.length - 1)];
+    final currentBranchKey = _tabs.keys.elementAt(
+      currentIndex.clamp(0, _tabs.length - 1),
+    );
+    final selectedNavIndex = tabs.indexOf(currentBranchKey);
+    final activeKey =
+        selectedNavIndex >= 0 ? tabs[selectedNavIndex] : currentBranchKey;
 
     return PopScope(
       canPop: !hasDecoder &&
@@ -158,7 +164,7 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
           ],
         ),
         bottomNavigationBar: NavigationBar(
-          selectedIndex: currentIndex.clamp(0, tabs.length - 1),
+          selectedIndex: selectedNavIndex >= 0 ? selectedNavIndex : 0,
           onDestinationSelected: (index) {
             ref.read(chromeProvider.notifier).reset();
             widget.shell.goBranch(_branchFor(tabs[index]));
@@ -376,17 +382,23 @@ class SayuriDrawer extends ConsumerWidget {
 
     return Drawer(
       child: SafeArea(
-        child: ListView(
+        child: ListTileTheme(
+          data: const ListTileThemeData(
+            dense: true,
+            visualDensity: VisualDensity.compact,
+            contentPadding: EdgeInsets.symmetric(horizontal: 20, vertical: 0),
+          ),
+          child: ListView(
           padding: const EdgeInsets.only(bottom: 24),
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     'Sayuri',
-                    style: text.headlineMedium?.copyWith(
+                    style: text.headlineSmall?.copyWith(
                       fontWeight: FontWeight.w800,
                       letterSpacing: -0.6,
                     ),
@@ -398,7 +410,7 @@ class SayuriDrawer extends ConsumerWidget {
                       color: scheme.onSurfaceVariant,
                     ),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 8),
                   summary.when(
                     data: (data) => Text(
                       '${data.songs} songs · ${data.albums} albums · '
@@ -415,6 +427,27 @@ class SayuriDrawer extends ConsumerWidget {
             ),
             const Divider(),
             ListTile(
+              leading: const Icon(Icons.category_rounded),
+              title: const Text('Genres'),
+              onTap: () {
+                Navigator.pop(context);
+                context.go('/genres');
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.folder_rounded),
+              title: const Text('Folders'),
+              onTap: () {
+                Navigator.pop(context);
+                context.go('/folders');
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.insights_rounded),
+              title: const Text('Listening stats'),
+              onTap: () => go('/stats'),
+            ),
+            ListTile(
               leading: const Icon(Icons.equalizer_rounded),
               title: const Text('Equalizer'),
               subtitle: Text(
@@ -424,16 +457,11 @@ class SayuriDrawer extends ConsumerWidget {
               onTap: () => go('/equalizer'),
             ),
             ListTile(
-              leading: const Icon(Icons.insights_rounded),
-              title: const Text('Listening stats'),
-              onTap: () => go('/stats'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.folder_rounded),
-              title: const Text('Folders'),
+              leading: const Icon(Icons.bedtime_rounded),
+              title: const Text('Sleep timer'),
               onTap: () {
                 Navigator.pop(context);
-                context.go('/folders');
+                showSleepTimerSheet(context);
               },
             ),
             ListTile(
@@ -446,6 +474,11 @@ class SayuriDrawer extends ConsumerWidget {
               title: const Text('Backup & restore'),
               onTap: () => go('/backup'),
             ),
+            ListTile(
+              leading: const Icon(Icons.new_releases_outlined),
+              title: const Text("What's new"),
+              onTap: () => go('/changelog'),
+            ),
             const Divider(),
             ListTile(
               leading: const Icon(Icons.info_outline_rounded),
@@ -453,6 +486,7 @@ class SayuriDrawer extends ConsumerWidget {
               onTap: () => go('/about'),
             ),
           ],
+        ),
         ),
       ),
     );

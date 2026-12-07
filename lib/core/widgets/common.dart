@@ -320,6 +320,7 @@ class SongTile extends StatelessWidget {
     this.trailing,
     this.selected = false,
     this.selectionMode = false,
+    this.playing = false,
     this.showArtwork = true,
     this.showAlbum = true,
   });
@@ -331,6 +332,7 @@ class SongTile extends StatelessWidget {
   final Widget? trailing;
   final bool selected;
   final bool selectionMode;
+  final bool playing;
   final bool showArtwork;
   final bool showAlbum;
 
@@ -354,27 +356,57 @@ class SongTile extends StatelessWidget {
                 color: selected ? scheme.primary : scheme.onSurfaceVariant,
               )
             : showArtwork
-                ? AlbumArtwork(
-                    path: song.artworkPath,
-                    label: song.displayAlbum,
-                    size: 48,
-                    borderRadius: 10,
+                ? Stack(
+                    children: [
+                      AlbumArtwork(
+                        path: song.artworkPath,
+                        label: song.displayAlbum,
+                        size: 48,
+                        borderRadius: 10,
+                      ),
+                      if (playing)
+                        Positioned.fill(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.45),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(
+                              Icons.graphic_eq_rounded,
+                              color: scheme.primary,
+                              size: 22,
+                            ),
+                          ),
+                        ),
+                    ],
                   )
                 : SizedBox(
                     width: 28,
-                    child: Text(
-                      index == null ? '' : '${index! + 1}',
-                      textAlign: TextAlign.end,
-                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                            color: scheme.onSurfaceVariant,
+                    child: playing
+                        ? Icon(
+                            Icons.graphic_eq_rounded,
+                            color: scheme.primary,
+                            size: 18,
+                          )
+                        : Text(
+                            index == null ? '' : '${index! + 1}',
+                            textAlign: TextAlign.end,
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelMedium
+                                ?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                ),
                           ),
-                    ),
                   ),
         title: Text(
           song.title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontWeight: FontWeight.w600),
+          style: TextStyle(
+            fontWeight: FontWeight.w600,
+            color: playing ? scheme.primary : null,
+          ),
         ),
         subtitle: Text(
           subtitle,

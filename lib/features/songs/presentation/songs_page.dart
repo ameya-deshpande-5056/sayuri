@@ -34,6 +34,8 @@ class _SongsPageState extends ConsumerState<SongsPage> {
     final selection = ref.watch(selectionProvider);
     final selectionMode = selection.isNotEmpty;
     final player = ref.read(playerControllerProvider.notifier);
+    final playingSongId =
+        ref.watch(playerControllerProvider.select((s) => s.current?.id));
 
     return ScrollAware(
       child: songs.when(
@@ -123,6 +125,7 @@ class _SongsPageState extends ConsumerState<SongsPage> {
                     index: index,
                     selectionMode: selectionMode,
                     selected: selection.contains(song.id),
+                    playing: song.id == playingSongId,
                     onTap: () {
                       if (selectionMode) {
                         ref.read(selectionProvider.notifier).toggle(song.id);
