@@ -149,7 +149,7 @@ durability.
 - **G23** — schema v3 with a versioned migration runner: v2 adds the per-song
   indexes, v3 adds composer/release type and the artwork-override table, and a
   migration test upgrades a real v1 database in place.
-- **Verification** — `flutter analyze`, `flutter test` (349 tests, including
+- **Verification** — `flutter analyze`, `flutter test` (362 tests, including
   the shortcut-category, migration, localisation and Oto-parity suites) and
   `tool/validate_release_surface.py` (324 checks, now also covering the five
   Android monochrome layers, their adaptive-icon reference, the Windows SMTC

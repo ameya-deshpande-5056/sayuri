@@ -153,7 +153,7 @@ product goals and acceptance criteria.
 Proven on this host:
 
 - `flutter analyze`: no issues.
-- `flutter test`: the full suite passes (349 tests), including the palette
+- `flutter test`: the full suite passes (362 tests), including the palette
   generator and theme editor, PLS import/export with sparse indices, the
   startup-scan decision, fast launch delta sync & unmounted-root listening-stats
   preservation, artist & genre delimiter splitting, the exit engine registry,
