@@ -8,7 +8,7 @@ Last verified: 2026-12-08, on the owner's Linux machine
 | Check | Command | Result |
 | --- | --- | --- |
 | Static analysis | `flutter analyze` | 0 issues |
-| Unit/widget tests | `flutter test` | 283 / 283 pass |
+| Unit/widget tests | `flutter test` | 349 / 349 pass |
 | Release surface | `python3 tool/validate_release_surface.py` | 324 checks pass across the release workflow, nfpm, Flatpak (including the manifest↔workflow runtime pin), Inno Setup, packaging scripts, pubspec pins, the iOS appiconset, macOS, the Android manifest and monochrome icons, and the iOS/macOS/Windows now-playing surfaces (App Group store, channel agreement, widget extension point, deep-link scheme, CMake/SMTC wiring, the artwork path and thumbnail construction, CI compile steps). Database migrations are not checked here; `database_migration_test.dart` covers them under `flutter test`. |
 | Workflow lint | `actionlint` 1.7.12 | clean on every workflow |
 | Script lint | `shellcheck -x packaging/*/*.sh` 0.10.0 | clean |
@@ -38,10 +38,22 @@ Last verified: 2026-12-08, on the owner's Linux machine
 | Artist portrait + biography on the artist screen | Implemented (G10) | `artistInfoProvider` merges Last.fm, keyless iTunes and keyless Wikipedia; `artist_info_test.dart`, `artist_detail_test.dart` |
 | Sharing (song file, playlist M3U, text) | Implemented (G15) | `share_service_test.dart` |
 | Seven widget styles | Implemented (G6) | six extra layouts + providers, each with its own picker label, description and preview layout; widgets draw the track cover and cold-start taps open the app |
-| iOS/macOS WidgetKit widgets and Windows transport controls | Implemented, unverified (compiled in CI) | shared App Group snapshot store, `com.sayuri/now-playing` channel, all seven SwiftUI widget styles (`SayuriWidgetBundle` matching Android's seven styles: artwork, title/artist, transport Links), MPNowPlayingInfoCenter + remote commands on macOS, Windows System Media Transport Controls with the cover opened and decoded on a thread-pool thread (the class is agile/MTA), never on the Flutter platform thread, and with the flyout cleared rather than showing the previous track's art when that cover file cannot be read; WidgetKit extension targets injected by `tool/configure_widget_targets.rb` in CI; not built on this host. **Widget parity gap:** Windows exposes SMTC only and Linux has no home-screen widget; Android, iOS, and macOS ship all seven styles. |
+| iOS/macOS WidgetKit widgets and Windows transport controls | Implemented, unverified (compiled in CI); the iOS embed phase is forced ahead of Flutter's "Thin Binary" by `tool/configure_widget_targets.rb` and checked by `tool/check_ios_widget_phases.py`, which also drops Thin Binary's Info.plist input — the two changes that stopped Xcode's "Cycle inside Runner" failure, and the iOS IPA job has since built and uploaded the IPA on CI (careful: Flutter's own thin-binary migration re-adds that input during each `flutter build ios`, so the phase order is what must hold) | shared App Group snapshot store, `com.sayuri/now-playing` channel, all seven SwiftUI widget styles (`SayuriWidgetBundle` matching Android's seven styles: artwork, title/artist, transport Links), MPNowPlayingInfoCenter + remote commands on macOS, Windows System Media Transport Controls with the cover opened and decoded on a thread-pool thread (the class is agile/MTA), never on the Flutter platform thread, and with the flyout cleared rather than showing the previous track's art when that cover file cannot be read; WidgetKit extension targets injected by `tool/configure_widget_targets.rb` in CI; not built on this host. **Widget parity gap:** Windows exposes SMTC only and Linux has no home-screen widget; Android, iOS, and macOS ship all seven styles. |
 | iOS target (audio session, Now Playing + remote commands, Documents library, Cast entitlements) | Generated and wired | not built (no Xcode on this host) |
-| Release workflow for Android/iOS/Linux/Windows/macOS with in-place upgrades | Implemented | workflow + packaging YAML validated; not yet run on CI |
-| Database (songs, playlists, play events, pinned items, impressions, folder rules; schema v2 with versioned migrations, raw SQL) | Implemented (G23) | database tests; `database_migration_test.dart` upgrades a real v1 file in place |
+| Release workflow for Android/iOS/Linux/Windows/macOS with in-place upgrades | Implemented; iOS IPA proven on CI | run [47930906036](https://github.com/ameya-deshpande-5056/sayuri/actions/runs/47930906036) at `3a8dc77`: "iOS IPA (unsigned)" green, `Sayuri-0.0.4-ios-unsigned.ipa` (18.5 MB, sha256 `859ec659…`) attached to the v0.0.4 release, and publish green; every other job green except "macOS arm64", cancelled after 15 min with zero steps (no runner was assigned, its release assets are the earlier run's) |
+| Database (songs, playlists, play events, pinned items, impressions, folder rules; schema v3 with versioned migrations, raw SQL) | Implemented (G23) | database tests; `database_migration_test.dart` upgrades a real v1 file through v2 and v3 in place; `library_data_test.dart` covers the v3 composer/release-type columns, artwork overrides, dedupe and album artists |
+| Localisation (English, Hindi, Spanish; per-app language) | Implemented (G16) | `flutter_localizations` + `l10n.yaml` + `lib/l10n/*.arb`; `localization_test.dart` (locales, translations, plural, delegate support) |
+| TTML timed lyrics with background vocals (G32) | Implemented | `ttml.dart`, `LyricsFileStore` `.ttml` sidecars, `KaraokeLine` background line; `ttml_lyrics_test.dart` |
+| Playlist duplicate removal + save queue as playlist (G33) | Implemented | `removeDuplicatePlaylistSongs`, `PlaylistMenu`, `QueueSheet`; `library_data_test.dart` |
+| Delete from device (G34) | Implemented | `song_deletion.dart` + `SongMenuSheet` confirmation + `MainActivity.deleteMediaFile`; `song_deletion_test.dart` |
+| Duration range filter + include singles + album artists (G35/G36) | Implemented | `library_filters.dart`, `albumArtists()`, `/album-artists`, Settings → Library; `library_filters_test.dart`, `library_data_test.dart` |
+| Artwork overrides for album/artist/playlist (G37) | Implemented | `artwork_override_store.dart`, `artwork_overrides` table, three menu actions; `library_filters_test.dart` |
+| Six daily mixes + time-of-day mix (G45) | Implemented | `recommendations.dart` (`dailyMixes`, `timeOfDayMix`, `allMixes`); `daily_mixes_test.dart` |
+| MediaStore playlist import + smart-playlist intervals (G46) | Implemented | `mediastore_playlist_import.dart`, Android import action, `recentlyAddedDays`/`recentlyPlayedDays`; `metadata_jobs_test.dart` |
+| Wikidata artist provider + automatic artwork backfill (G44) | Implemented | `WikidataArtistProvider`, `metadata_backfill.dart`, `artwork_backfill_job.dart`, Settings → Tags; `metadata_jobs_test.dart` |
+| Volume boost + limiter + reverb, pitch lock, non-RG preamp (G47/G41) | Implemented | `EqualizerConfig.volumeBoostDb`/`reverb` with `alimiter`, `_effectivePitch`, `replayGainPreampMissingDb`; `library_filters_test.dart` |
+| Headset auto-play, keep shuffle, mini-player extra controls, lock-screen artwork/blur (G40/G39) | Implemented (compiled into APK) | `AudioDeviceCallback`/`ACTION_HEADSET_PLUG` → `headsetConnected`, `keepShuffle`, `miniPlayerExtraControls`, `displayOptions`; device check outstanding |
+| Post-crash diagnostic prompt (G48) | Implemented | `crash_reporter.dart`, `FlutterError.onError`/`PlatformDispatcher.onError` in `main.dart`, dialog in `app.dart`; `crash_reporter_test.dart` |
 | Browsing (songs, albums, artists, genres, folders, playlists, smart playlists), search, pinned items | Implemented | widget/unit tests, smoke test |
 | Queue, repeat, shuffle, history | Implemented | `queue_test.dart` |
 | Universal decoding (media_kit/libmpv + FFmpeg, APE/WavPack/DSD/TTA/MPC/ALAC/E-AC-3/TrueHD…) with system-engine fallback | Implemented | real playback integration test; bundled Android `libmpv.so` decoder flags inspected |
@@ -60,7 +72,7 @@ Last verified: 2026-12-08, on the owner's Linux machine
 | Tag writing: ID3v2.4 (MP3), FLAC, Ogg/Opus, M4A/MP4 (`ilst` + `stco`/`co64`), artwork, embedded lyrics | Implemented | `vorbis_tag_writer_test.dart`, `mp4_and_lyrics_test.dart` with real ffmpeg/ffprobe |
 | Tag editor UI (single & batch multi-select) | Implemented | smoke test |
 | Listening statistics (totals, top lists, heatmap, streaks) | Implemented | stats unit tests + UI |
-| Theming (light/dark/system, dynamic colour, custom palettes, AMOLED, accents, 11 now-playing themes, grid, nav items, home rows, theme editor) | Implemented | `theme_editor_test.dart`, `settings_search_test.dart` |
+| Theming (light/dark/system, dynamic colour, custom palettes, AMOLED, accents, 14 now-playing themes, grid, nav items, home rows, theme editor) | Implemented | `theme_editor_test.dart`, `settings_search_test.dart` |
 | Backup/restore (versioned JSON: settings, playlists, pins, play events, favourites) | Implemented | `database_backup_test.dart` |
 | M3U/M3U8 playlist import/export | Implemented | `playlist_import_export_test.dart`; native file/save pickers wired into the playlists UI |
 | List sorting for songs, albums, artists, genres, folders and playlists | Implemented (G8) | Sort menus write through `SortActions` into persisted `AppSettings`; `sort_persistence_test.dart` (JSON round-trip, restart, folder/playlist ordering, unknown-value fallback) |
@@ -78,16 +90,37 @@ Last verified: 2026-12-08, on the owner's Linux machine
 ## Remaining work and gaps
 
 A complete, evidence-based comparison against the decompiled Oto Music 5.1.8 is
-in [OTO_GAP_LIST.md](OTO_GAP_LIST.md): 49 concrete gaps (G1–G49), now **29
-closed, 3 partial, and 17 open** (G31 editorial falling-letter + animated
-play/pause icons, G42 multi-artist/genre picker dialog + "Always navigate to
-first artist", and G49 landscape/tablet layouts closed; remaining open rows are
-localisation G16 and G32–G41, G43–G48).
+in [OTO_GAP_LIST.md](OTO_GAP_LIST.md): 49 concrete gaps (G1–G49), now **49
+closed, 0 partial, 0 open**, each row citing both the Oto 5.1.8 class/string it
+matches and the Sayuri file/test that implements it (see the
+"APK-referenced audit" section at the end of that document). The Oto-parity batch closed G16
+(English/Hindi/Spanish ARB localisation) and G32–G48 (TTML lyrics, playlist
+dedupe, delete from device, duration filter/singles/album artists, artwork
+overrides, three more Now Playing themes, mini-player/lock-screen controls,
+headset auto-play and keep-shuffle, pitch lock and non-RG preamp, tag
+merge/composer/release type, Wikidata + artwork backfill, daily/time-of-day
+mixes, MediaStore playlist import and smart-playlist intervals, reverb/limiter,
+and the crash reporter). The previously partial rows G18, G28 and G30 are now
+closed at the software level: the scoped-storage tag fallback and its
+`writeMediaStoreFile` payload, the Cast retry/teardown policy and the
+media-button action routing (`canonicalTransportAction`) are all asserted by
+tests. What remains is only the OS boundary — the MediaStore consent dialog, a
+real Cast receiver/head unit and a Bluetooth headset — documented with manual
+device steps in the audit section; no test is skipped.
+
+The 2026-12-07 re-audit opened every citation in the APK. It corrected several
+imprecise references (G2, G8, G9, G13, G15, G22, G23, G26, G27, G45–G49 — listed
+at the end of the gap register) and two real behaviour differences: Oto's crash
+reporting is gated by `acra.enable`, which defaults to **false**, so Sayuri's
+`crashReporting` is now off by default and opt-in from Settings → About; and
+the tablet grid breakpoint, Cast reconnection policy and lock-pitch rule are now
+pure, tested helpers (`layout_breakpoints_test.dart`, `cast_reconnect_test.dart`,
+`playback_pitch_test.dart`) instead of untested widget code.
 
 ### Blocking gaps found by the Oto comparison
 
 All three original blockers are closed: `INTERNET`/`ACCESS_NETWORK_STATE` are in
-the main manifest (G1), runtime permission onboarding runs on first start (G2,
+the main manifest (G1), the first-run runtime permission request runs from `main.dart` (G2,
 G4), and the Cast/Wi-Fi permissions are declared with `neverForLocation` (G3).
 The open gap list is now documentation and polish; see
 [OTO_GAP_LIST.md](OTO_GAP_LIST.md).
@@ -159,8 +192,9 @@ The open gap list is now documentation and polish; see
 ### Documentation and housekeeping
 
 - [x] `docs/OTO_GAP_LIST.md`: complete Sayuri vs Oto Music 5.1.8 gap register.
-- [x] Reconcile every G1–G31 row with the code: closed rows name their file,
-  partial/open rows name what is missing.
+- [x] Reconcile every G1–G49 row with the code: closed rows name their file,
+  partial rows name the hardware check that is still outstanding, and no row is
+  left open.
 
 
 - [x] `README.md`, `AGENTS.md`, `docs/GOALS.md`, `docs/ARCHITECTURE.md` and this
