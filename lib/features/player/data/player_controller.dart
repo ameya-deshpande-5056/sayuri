@@ -126,6 +126,22 @@ double effectivePitch({
 }) =>
     lockPitchToSpeed ? speed : pitch;
 
+/// Pause/resume fade (G9): the eased volume for a ramp that starts at [from]
+/// and reaches [to] after [durationMs]. The curve is the ease-in-out the
+/// controller's timer applies, expressed as a pure function so it can be
+/// tested without a decoder or a real clock.
+double fadeVolumeAt({
+  required int elapsedMs,
+  required int durationMs,
+  required double from,
+  required double to,
+}) {
+  if (durationMs <= 0 || elapsedMs >= durationMs) return to;
+  final t = (elapsedMs / durationMs).clamp(0.0, 1.0);
+  final eased = t < 0.5 ? 2 * t * t : 1 - math.pow(-2 * t + 2, 2) / 2;
+  return (from + (to - from) * eased).clamp(0.0, 1.0);
+}
+
 class PlayerController extends StateNotifier<PlayerState> {
   PlayerController(this._ref)
       : _db = _ref.read(databaseProvider),
@@ -807,13 +823,14 @@ class PlayerController extends StateNotifier<PlayerState> {
         _targetVolume = target;
         return;
       }
-      final t = elapsed / durationMs;
-      // Ease-in-out for a smoother feel.
-      final eased = t < 0.5
-          ? 2 * t * t
-          : 1 - math.pow(-2 * t + 2, 2) / 2;
-      final vol = currentVol + (target - currentVol) * eased;
-      _engine.setVolume(vol.clamp(0.0, 1.0));
+      _engine.setVolume(
+        fadeVolumeAt(
+          elapsedMs: elapsed,
+          durationMs: durationMs,
+          from: currentVol,
+          to: target,
+        ),
+      );
     });
   }
 
