@@ -44,6 +44,8 @@ class VorbisTagWriter {
     put('DATE', tags.year?.toString());
     put('TRACKNUMBER', tags.trackNumber?.toString());
     put('DISCNUMBER', tags.discNumber?.toString());
+    put('COMPOSER', tags.composer);
+    put('RELEASETYPE', tags.releaseType);
     put('REPLAYGAIN_TRACK_GAIN', _gainText(tags.replayGainTrack));
     put('REPLAYGAIN_ALBUM_GAIN', _gainText(tags.replayGainAlbum));
     put('LYRICS', tags.lyrics);

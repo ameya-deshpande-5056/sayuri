@@ -6,6 +6,57 @@ import 'sort_options.dart';
 enum PlaybackEngine { system, ffmpeg }
 enum ReplayGainMode { off, track, album }
 
+/// Oto's `CutOff` enum for "recently played" and "last added": Today, This
+/// week, This month, Past three months, Past year.
+enum LibraryCutOff {
+  today('Today', 1),
+  thisWeek('This week', 7),
+  thisMonth('This month', 30),
+  pastThreeMonths('Past three months', 90),
+  pastYear('Past year', 365);
+
+  const LibraryCutOff(this.label, this.days);
+
+  final String label;
+  final int days;
+
+  static LibraryCutOff fromDays(int days) {
+    if (days <= 1) return today;
+    if (days <= 7) return thisWeek;
+    if (days <= 30) return thisMonth;
+    if (days <= 90) return pastThreeMonths;
+    return pastYear;
+  }
+}
+
+/// Oto's `MetadataDownloadOptions`: automatic metadata/artwork downloads are
+/// Always, Only on Wi-Fi, or Never.
+enum MetadataDownloadMode {
+  always('Always'),
+  onlyWifi('Only Wi-Fi'),
+  never('Never');
+
+  const MetadataDownloadMode(this.label);
+
+  final String label;
+}
+
+/// Reverb presets applied in the decoder's filter chain (G47).
+enum ReverbPreset {
+  off('Off'),
+  room('Room'),
+  hall('Hall'),
+  plate('Plate');
+
+  const ReverbPreset(this.label);
+  final String label;
+
+  static ReverbPreset fromName(String? name) => values.firstWhere(
+        (preset) => preset.name == name,
+        orElse: () => ReverbPreset.off,
+      );
+}
+
 /// Material You tonal-palette variants (G11).
 ///
 /// These mirror Flutter's [DynamicSchemeVariant]; keeping the enum here means
@@ -99,6 +150,24 @@ class AppSettings {
     this.metadataProviders = const ['itunes','deezer','musicbrainz','coverart'],
     this.lastfmApiKey = '',
     this.onlineLyricsEnabled = true,
+    this.localeCode = '',
+    this.lockPitchToSpeed = false,
+    this.replayGainPreampMissingDb = 0.0,
+    this.volumeBoostDb = 0.0,
+    this.reverbPreset = ReverbPreset.off,
+    this.keepShuffle = false,
+    this.autoPlayOnHeadset = false,
+    this.miniPlayerExtraControls = false,
+    this.lockscreenArtwork = false,
+    this.lockscreenBlur = false,
+    this.minDurationMs = 0,
+    this.maxDurationMs = 0,
+    this.includeSingles = true,
+    this.recentlyAddedCutoff = LibraryCutOff.thisMonth,
+    this.recentlyPlayedCutoff = LibraryCutOff.thisMonth,
+    this.metadataDownloadMode = MetadataDownloadMode.always,
+    this.useMediaStoreArtwork = false,
+    this.crashReporting = false,
     this.shortcutCategories = defaultShortcutCategories,
     this.songsSort = SongsSort.title,
     this.albumSort = CollectionSort.name,
@@ -148,6 +217,68 @@ class AppSettings {
   final List<String> metadataProviders;
   final String lastfmApiKey;
   final bool onlineLyricsEnabled;
+
+  /// Empty means "follow the system language" (G16).
+  final String localeCode;
+
+  /// Vinyl-style speed change: when on, the pitch follows the speed slider
+  /// instead of staying independent (G41).
+  final bool lockPitchToSpeed;
+
+  /// Extra gain for tracks that carry no ReplayGain tag, so they can be
+  /// matched to analysed tracks without touching the analysed ones (G41).
+  final double replayGainPreampMissingDb;
+
+  /// Look-ahead limited output gain in dB, 0 = off (G47).
+  final double volumeBoostDb;
+  final ReverbPreset reverbPreset;
+
+  /// Keep the shuffle mode when a new queue starts (G40).
+  final bool keepShuffle;
+
+  /// Resume playback when a wired headset or Bluetooth audio device connects
+  /// (G40; the decision is made on the Android side).
+  final bool autoPlayOnHeadset;
+
+  /// Show previous/next buttons in the collapsed mini-player (G39).
+  final bool miniPlayerExtraControls;
+
+  /// Whether the Android lock-screen/notification shows the cover and whether
+  /// it is blurred (G39).
+  final bool lockscreenArtwork;
+  final bool lockscreenBlur;
+
+  /// Library duration filter in milliseconds (G35); 0 disables that bound.
+  final int minDurationMs;
+  final int maxDurationMs;
+
+  /// Show one-track albums in the album list / album artists (G36).
+  final bool includeSingles;
+
+  /// Windows used by the "Recently added" and "Recently played" smart
+  /// playlists (G46). Oto stores these as its five `CutOff` values, not as an
+  /// arbitrary number of days.
+  final LibraryCutOff recentlyAddedCutoff;
+  final LibraryCutOff recentlyPlayedCutoff;
+
+  /// When Oto fetches metadata/artwork automatically (G44). Oto's
+  /// `MetadataDownloadOptions` has exactly these three values
+  /// (`"always"`, `"only_wifi"`, `"never"`), so a plain on/off switch is not
+  /// the same behaviour.
+  final MetadataDownloadMode metadataDownloadMode;
+
+  /// Prefer the artwork MediaStore already has for the album instead of the
+  /// embedded/folder cover (G43). Oto exposes this as "Use MediaStore provided
+  /// artworks" — faster, but it can show the wrong cover.
+  final bool useMediaStoreArtwork;
+
+  /// True when automatic downloads are enabled in any form.
+  bool get autoDownloadMetadata =>
+      metadataDownloadMode != MetadataDownloadMode.never;
+
+  /// Write crash diagnostics for the next launch (Oto's `crashReporting`).
+  final bool crashReporting;
+
   /// Named home shortcut rows, drawn in this order (G14).
   final List<ShortcutCategory> shortcutCategories;
 
@@ -175,6 +306,14 @@ class AppSettings {
     DelimiterConfig? delimiters, bool? alwaysNavigateToFirstArtist, List<String>? scanFolders, List<String>? excludedFolders,
     String? backupInterval, DateTime? lastBackupAt, bool? showScanProgress,
     List<String>? metadataProviders, String? lastfmApiKey, bool? onlineLyricsEnabled,
+    String? localeCode, bool? lockPitchToSpeed, double? replayGainPreampMissingDb,
+    double? volumeBoostDb, ReverbPreset? reverbPreset, bool? keepShuffle,
+    bool? autoPlayOnHeadset, bool? miniPlayerExtraControls,
+    bool? lockscreenArtwork, bool? lockscreenBlur,
+    int? minDurationMs, int? maxDurationMs, bool? includeSingles,
+    LibraryCutOff? recentlyAddedCutoff, LibraryCutOff? recentlyPlayedCutoff,
+    MetadataDownloadMode? metadataDownloadMode, bool? useMediaStoreArtwork,
+    bool? crashReporting,
     List<ShortcutCategory>? shortcutCategories,
     SongsSort? songsSort, CollectionSort? albumSort, CollectionSort? artistSort,
     CollectionSort? genreSort, CollectionSort? folderSort, PlaylistSort? playlistSort,
@@ -216,6 +355,30 @@ class AppSettings {
         metadataProviders: metadataProviders ?? this.metadataProviders,
         lastfmApiKey: lastfmApiKey ?? this.lastfmApiKey,
         onlineLyricsEnabled: onlineLyricsEnabled ?? this.onlineLyricsEnabled,
+        localeCode: localeCode ?? this.localeCode,
+        lockPitchToSpeed: lockPitchToSpeed ?? this.lockPitchToSpeed,
+        replayGainPreampMissingDb:
+            replayGainPreampMissingDb ?? this.replayGainPreampMissingDb,
+        volumeBoostDb: volumeBoostDb ?? this.volumeBoostDb,
+        reverbPreset: reverbPreset ?? this.reverbPreset,
+        keepShuffle: keepShuffle ?? this.keepShuffle,
+        autoPlayOnHeadset: autoPlayOnHeadset ?? this.autoPlayOnHeadset,
+        miniPlayerExtraControls:
+            miniPlayerExtraControls ?? this.miniPlayerExtraControls,
+        lockscreenArtwork: lockscreenArtwork ?? this.lockscreenArtwork,
+        lockscreenBlur: lockscreenBlur ?? this.lockscreenBlur,
+        minDurationMs: minDurationMs ?? this.minDurationMs,
+        maxDurationMs: maxDurationMs ?? this.maxDurationMs,
+        includeSingles: includeSingles ?? this.includeSingles,
+        recentlyAddedCutoff:
+            recentlyAddedCutoff ?? this.recentlyAddedCutoff,
+        recentlyPlayedCutoff:
+            recentlyPlayedCutoff ?? this.recentlyPlayedCutoff,
+        metadataDownloadMode:
+            metadataDownloadMode ?? this.metadataDownloadMode,
+        useMediaStoreArtwork:
+            useMediaStoreArtwork ?? this.useMediaStoreArtwork,
+        crashReporting: crashReporting ?? this.crashReporting,
         shortcutCategories: shortcutCategories ?? this.shortcutCategories,
         songsSort: songsSort ?? this.songsSort,
         albumSort: albumSort ?? this.albumSort,
@@ -248,11 +411,67 @@ class AppSettings {
     'lastBackupAt': lastBackupAt?.toIso8601String(), 'showScanProgress': showScanProgress,
     'metadataProviders': metadataProviders, 'lastfmApiKey': lastfmApiKey,
     'onlineLyricsEnabled': onlineLyricsEnabled,
+    'localeCode': localeCode,
+    'lockPitchToSpeed': lockPitchToSpeed,
+    'replayGainPreampMissingDb': replayGainPreampMissingDb,
+    'volumeBoostDb': volumeBoostDb,
+    'reverbPreset': reverbPreset.name,
+    'keepShuffle': keepShuffle,
+    'autoPlayOnHeadset': autoPlayOnHeadset,
+    'miniPlayerExtraControls': miniPlayerExtraControls,
+    'lockscreenArtwork': lockscreenArtwork,
+    'lockscreenBlur': lockscreenBlur,
+    'minDurationMs': minDurationMs,
+    'maxDurationMs': maxDurationMs,
+    'includeSingles': includeSingles,
+    'recentlyAddedCutoff': recentlyAddedCutoff.name,
+    'recentlyPlayedCutoff': recentlyPlayedCutoff.name,
+    'metadataDownloadMode': metadataDownloadMode.name,
+    'useMediaStoreArtwork': useMediaStoreArtwork,
+    'crashReporting': crashReporting,
+    // Kept for backups made before the three-way mode existed.
+    'autoDownloadMetadata': autoDownloadMetadata,
     'shortcutCategories': shortcutCategories.map((c) => c.toJson()).toList(),
     'songsSort': songsSort.name, 'albumSort': albumSort.name,
     'artistSort': artistSort.name, 'genreSort': genreSort.name,
     'folderSort': folderSort.name, 'playlistSort': playlistSort.name,
   };
+
+  /// Reads a cut-off, upgrading the old free-form day count.
+  static LibraryCutOff _cutoff(
+    Map<String, Object?> json,
+    String key,
+    LibraryCutOff fallback,
+  ) {
+    final raw = json[key];
+    if (raw is String) {
+      for (final cutoff in LibraryCutOff.values) {
+        if (cutoff.name == raw) return cutoff;
+      }
+    }
+    final legacy = json[key.replaceFirst('Cutoff', 'Days')];
+    if (legacy is int) return LibraryCutOff.fromDays(legacy);
+    return fallback;
+  }
+
+  /// Reads the three-way mode, upgrading a backup that only stored the old
+  /// `autoDownloadMetadata` switch (true meant Always).
+  static MetadataDownloadMode _metadataMode(
+    Map<String, Object?> json,
+    AppSettings defaults,
+  ) {
+    final raw = json['metadataDownloadMode'];
+    if (raw is String) {
+      for (final mode in MetadataDownloadMode.values) {
+        if (mode.name == raw) return mode;
+      }
+    }
+    final legacy = json['autoDownloadMetadata'];
+    if (legacy is bool) {
+      return legacy ? MetadataDownloadMode.always : MetadataDownloadMode.never;
+    }
+    return defaults.metadataDownloadMode;
+  }
 
   factory AppSettings.fromJson(Map<String, Object?> json) {
     T? pick<T>(String key) => json[key] is T ? json[key] as T : null;
@@ -303,6 +522,30 @@ class AppSettings {
       metadataProviders: strs('metadataProviders').isEmpty ? d.metadataProviders : strs('metadataProviders'),
       lastfmApiKey: pick<String>('lastfmApiKey') ?? '',
       onlineLyricsEnabled: pick<bool>('onlineLyricsEnabled') ?? d.onlineLyricsEnabled,
+      localeCode: pick<String>('localeCode') ?? d.localeCode,
+      lockPitchToSpeed: pick<bool>('lockPitchToSpeed') ?? d.lockPitchToSpeed,
+      replayGainPreampMissingDb: (pick<num>('replayGainPreampMissingDb') ??
+              d.replayGainPreampMissingDb)
+          .toDouble(),
+      volumeBoostDb:
+          (pick<num>('volumeBoostDb') ?? d.volumeBoostDb).toDouble().clamp(0.0, 24.0),
+      reverbPreset: ReverbPreset.fromName(pick<String>('reverbPreset')),
+      keepShuffle: pick<bool>('keepShuffle') ?? d.keepShuffle,
+      autoPlayOnHeadset: pick<bool>('autoPlayOnHeadset') ?? d.autoPlayOnHeadset,
+      miniPlayerExtraControls:
+          pick<bool>('miniPlayerExtraControls') ?? d.miniPlayerExtraControls,
+      lockscreenArtwork: pick<bool>('lockscreenArtwork') ?? d.lockscreenArtwork,
+      lockscreenBlur: pick<bool>('lockscreenBlur') ?? d.lockscreenBlur,
+      minDurationMs: pick<int>('minDurationMs') ?? d.minDurationMs,
+      maxDurationMs: pick<int>('maxDurationMs') ?? d.maxDurationMs,
+      includeSingles: pick<bool>('includeSingles') ?? d.includeSingles,
+      recentlyAddedCutoff: _cutoff(json, 'recentlyAddedCutoff', d.recentlyAddedCutoff),
+      recentlyPlayedCutoff:
+          _cutoff(json, 'recentlyPlayedCutoff', d.recentlyPlayedCutoff),
+      metadataDownloadMode: _metadataMode(json, d),
+      useMediaStoreArtwork:
+          pick<bool>('useMediaStoreArtwork') ?? d.useMediaStoreArtwork,
+      crashReporting: pick<bool>('crashReporting') ?? d.crashReporting,
       // Old flat lists upgrade into one category, so nothing pinned is lost.
       shortcutCategories: readShortcutCategories(json),
       // A missing or unknown name falls back to the default, so old settings

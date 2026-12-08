@@ -76,6 +76,8 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
   final _year = TextEditingController();
   final _track = TextEditingController();
   final _disc = TextEditingController();
+  final _composer = TextEditingController();
+  String _releaseType = '';
   Uint8List? _artwork;
   String? _artworkMime;
   String? _lyrics;
@@ -94,6 +96,7 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
       _year,
       _track,
       _disc,
+      _composer,
     ]) {
       controller.dispose();
     }
@@ -120,6 +123,8 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
     _year.text = tags.year?.toString() ?? song.year?.toString() ?? '';
     _track.text = tags.trackNumber?.toString() ?? song.trackNumber?.toString() ?? '';
     _disc.text = tags.discNumber?.toString() ?? song.discNumber?.toString() ?? '';
+    _composer.text = tags.composer ?? song.composer ?? '';
+    _releaseType = tags.releaseType ?? song.releaseType ?? '';
     _artwork = tags.artwork;
     _artworkMime = tags.artworkMime;
     _lyrics = tags.lyrics;
@@ -318,6 +323,34 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
                   ],
                 ],
               ),
+              if (!_isBatch) ...[
+                _Field(controller: _composer, label: 'Composer'),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                  child: DropdownButtonFormField<String>(
+                    initialValue: _releaseType.isEmpty ? null : _releaseType,
+                    decoration: const InputDecoration(
+                      labelText: 'Release type',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.all(Radius.circular(14)),
+                      ),
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'Album', child: Text('Album')),
+                      DropdownMenuItem(value: 'EP', child: Text('EP')),
+                      DropdownMenuItem(value: 'Single', child: Text('Single')),
+                      DropdownMenuItem(value: 'Live', child: Text('Live')),
+                      DropdownMenuItem(value: 'Remix', child: Text('Remix')),
+                      DropdownMenuItem(
+                        value: 'Compilation',
+                        child: Text('Compilation'),
+                      ),
+                    ],
+                    onChanged: (value) =>
+                        setState(() => _releaseType = value ?? ''),
+                  ),
+                ),
+              ],
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
                 child: Text(
@@ -357,6 +390,8 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
       year: int.tryParse(_year.text.trim()),
       trackNumber: int.tryParse(_track.text.trim()),
       discNumber: int.tryParse(_disc.text.trim()),
+      composer: _composer.text.trim(),
+      releaseType: _releaseType.trim(),
       replayGainTrack: song.replayGainTrack,
       replayGainAlbum: song.replayGainAlbum,
       lyrics: _lyrics,
@@ -378,6 +413,8 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
             year: tags.year,
             trackNumber: tags.trackNumber,
             discNumber: tags.discNumber,
+            composer: tags.composer,
+            releaseType: tags.releaseType,
             replayGainTrack: tags.replayGainTrack,
             replayGainAlbum: tags.replayGainAlbum,
           );
@@ -496,19 +533,74 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
     );
     if (candidates == null || candidates.isEmpty) return;
     final chosen = candidates.first;
+
+    // Oto shows a side-by-side "yours vs source" merge instead of overwriting
+    // every field (G43). Each row is opt-in, so a good local title is never
+    // replaced by a worse online one.
+    final suggestions = <String, ({String label, String yours, String theirs})>{
+      'title': (label: 'Title', yours: _title.text, theirs: chosen.title),
+      'artist': (label: 'Artist', yours: _artist.text, theirs: chosen.artist),
+      'album': (
+        label: 'Album',
+        yours: _album.text,
+        theirs: chosen.album ?? '',
+      ),
+      'albumArtist': (
+        label: 'Album artist',
+        yours: _albumArtist.text,
+        theirs: chosen.albumArtist ?? '',
+      ),
+      'year': (
+        label: 'Year',
+        yours: _year.text,
+        theirs: chosen.year?.toString() ?? '',
+      ),
+      'track': (
+        label: 'Track',
+        yours: _track.text,
+        theirs: chosen.trackNumber?.toString() ?? '',
+      ),
+    };
+    if (!context.mounted) return;
+    final selected = await showModalBottomSheet<Set<String>>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => _TagMergeSheet(
+        source: chosen.source,
+        fields: suggestions,
+        offersArtwork: (chosen.artworkUrl?.isNotEmpty ?? false) ||
+            (chosen.musicBrainzId?.isNotEmpty ?? false),
+      ),
+    );
+    if (selected == null) return;
     setState(() {
-      if (chosen.title.isNotEmpty) _title.text = chosen.title;
-      if (chosen.artist.isNotEmpty) _artist.text = chosen.artist;
+      if (selected.contains('title') && chosen.title.isNotEmpty) {
+        _title.text = chosen.title;
+      }
+      if (selected.contains('artist') && chosen.artist.isNotEmpty) {
+        _artist.text = chosen.artist;
+      }
       final album = chosen.album;
-      if (album != null && album.isNotEmpty) _album.text = album;
+      if (selected.contains('album') && album != null && album.isNotEmpty) {
+        _album.text = album;
+      }
       final albumArtist = chosen.albumArtist;
-      if (albumArtist != null && albumArtist.isNotEmpty) {
+      if (selected.contains('albumArtist') &&
+          albumArtist != null &&
+          albumArtist.isNotEmpty) {
         _albumArtist.text = albumArtist;
       }
-      if (chosen.year != null) _year.text = '${chosen.year}';
-      if (chosen.trackNumber != null) _track.text = '${chosen.trackNumber}';
-      _status = 'Filled from ${chosen.source}. Save to write the file.';
+      if (selected.contains('year') && chosen.year != null) {
+        _year.text = '${chosen.year}';
+      }
+      if (selected.contains('track') && chosen.trackNumber != null) {
+        _track.text = '${chosen.trackNumber}';
+      }
+      _status = 'Merged ${selected.length} fields from ${chosen.source}. '
+          'Save to write the file.';
     });
+    if (!selected.contains('artwork')) return;
     var url = chosen.artworkUrl;
     final mbid = chosen.musicBrainzId;
     if ((url == null || url.isEmpty) && mbid != null && mbid.isNotEmpty) {
@@ -527,6 +619,110 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
     } catch (_) {
       // Artwork download is best effort.
     }
+  }
+}
+
+/// Side-by-side "yours vs source" merge shown after an online lookup (G43).
+class _TagMergeSheet extends StatefulWidget {
+  const _TagMergeSheet({
+    required this.source,
+    required this.fields,
+    required this.offersArtwork,
+  });
+
+  final String source;
+  final Map<String, ({String label, String yours, String theirs})> fields;
+  final bool offersArtwork;
+
+  @override
+  State<_TagMergeSheet> createState() => _TagMergeSheetState();
+}
+
+class _TagMergeSheetState extends State<_TagMergeSheet> {
+  late final Set<String> _selected = {
+    for (final entry in widget.fields.entries)
+      if (entry.value.theirs.trim().isNotEmpty &&
+          entry.value.theirs.trim() != entry.value.yours.trim())
+        entry.key,
+    if (widget.offersArtwork) 'artwork',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final entries = widget.fields.entries
+        .where((entry) => entry.value.theirs.trim().isNotEmpty)
+        .toList();
+    return SafeArea(
+      child: FractionallySizedBox(
+        heightFactor: 0.8,
+        child: Column(
+          children: [
+            SectionHeader(
+              title: 'Merge from ${widget.source}',
+              subtitle: 'Tick the values to keep from the online source',
+            ),
+            Expanded(
+              child: ListView(
+                children: [
+                  for (final entry in entries)
+                    CheckboxListTile(
+                      value: _selected.contains(entry.key),
+                      onChanged: (checked) => setState(() {
+                        if (checked == true) {
+                          _selected.add(entry.key);
+                        } else {
+                          _selected.remove(entry.key);
+                        }
+                      }),
+                      title: Text(entry.value.label),
+                      subtitle: Text(
+                        'Yours: ${entry.value.yours.trim().isEmpty ? '—' : entry.value.yours}\n'
+                        'Source: ${entry.value.theirs}',
+                      ),
+                      isThreeLine: true,
+                    ),
+                  if (widget.offersArtwork)
+                    CheckboxListTile(
+                      value: _selected.contains('artwork'),
+                      onChanged: (checked) => setState(() {
+                        if (checked == true) {
+                          _selected.add('artwork');
+                        } else {
+                          _selected.remove('artwork');
+                        }
+                      }),
+                      title: const Text('Cover art'),
+                      subtitle: const Text('Replace the embedded cover'),
+                    ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('Cancel'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 2,
+                    child: FilledButton.icon(
+                      onPressed: () => Navigator.pop(context, _selected),
+                      icon: const Icon(Icons.merge_rounded),
+                      label: Text('Merge ${_selected.length} fields'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

@@ -76,4 +76,42 @@ void main() {
 
     expect(find.text('Contrast level'), findsOneWidget);
   });
+
+  testWidgets('settings search finds the new tags and diagnostics entries',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final container = ProviderContainer(overrides: [
+      sharedPreferencesProvider.overrideWithValue(preferences),
+    ]);
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: buildSayuriTheme(
+            settings: AppSettings(),
+            dynamicScheme: null,
+            brightness: Brightness.light,
+          ),
+          home: const SettingsPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Search settings'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'crash');
+    await tester.pumpAndSettle();
+    expect(find.text('Crash reports'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'MediaStore');
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Use MediaStore provided artworks'),
+      findsOneWidget,
+    );
+  });
 }

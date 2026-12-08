@@ -544,7 +544,15 @@ class MediaScanner {
     int sizeBytes,
   ) async {
     final extension = p.extension(file.path).replaceFirst('.', '').toLowerCase();
-    final duration = tags.duration ?? await _probeDuration(file, tags);
+    // A fragmented MP4 (moof/mfra) carries a zero `mvhd` duration, and a
+    // failed tag probe also reads as zero; only a positive tag duration can be
+    // trusted, otherwise ask the decoder. Without this, every fragmented E-AC-3
+    // or ALAC track indexed as a 0:00 song and was excluded by the duration
+    // filter.
+    final tagDuration = tags.duration;
+    final duration = tagDuration != null && tagDuration > Duration.zero
+        ? tagDuration
+        : await _probeDuration(file, tags);
     final fallbackTitle = p.basenameWithoutExtension(file.path);
     final artworkPath = await _writeArtwork(file, tags);
     return SongDraft(
@@ -557,6 +565,8 @@ class MediaScanner {
       year: tags.year,
       trackNumber: tags.trackNumber,
       discNumber: tags.discNumber,
+      composer: tags.composer,
+      releaseType: tags.releaseType,
       duration: duration,
       sizeBytes: sizeBytes,
       bitrate: tags.bitrate ?? _estimateBitrate(tags, duration, sizeBytes),

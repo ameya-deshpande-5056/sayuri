@@ -20,7 +20,13 @@ class LyricWord {
 
 /// A single timed lyric line.
 class LyricLine {
-  const LyricLine({required this.time, required this.text, this.words = const []});
+  const LyricLine({
+    required this.time,
+    required this.text,
+    this.words = const [],
+    this.backgroundText,
+    this.backgroundWords = const [],
+  });
 
   final Duration time;
   final String text;
@@ -28,7 +34,16 @@ class LyricLine {
   /// Word timings from `<mm:ss.xx>` tags, empty for plain synced lines.
   final List<LyricWord> words;
 
+  /// Background vocal phrase from a TTML `ttm:role="x-bg"` span (G32).
+  final String? backgroundText;
+
+  /// Word timings inside that background span, when the file times them.
+  final List<LyricWord> backgroundWords;
+
   bool get hasWords => words.isNotEmpty;
+
+  bool get hasBackground =>
+      backgroundText != null && backgroundText!.trim().isNotEmpty;
 
   bool isBefore(Duration position) => time <= position;
 
@@ -37,10 +52,12 @@ class LyricLine {
       other is LyricLine &&
       other.time == time &&
       other.text == text &&
+      other.backgroundText == backgroundText &&
       _sameWords(other.words, words);
 
   @override
-  int get hashCode => Object.hash(time, text, Object.hashAll(words));
+  int get hashCode =>
+      Object.hash(time, text, Object.hashAll(words), backgroundText);
 
   @override
   String toString() => 'LyricLine(${time.inMilliseconds}ms, "$text", '
@@ -222,6 +239,11 @@ class LrcParser {
           text: line.text,
           words: [
             for (final word in line.words)
+              LyricWord(time: _shift(word.time, offset), text: word.text),
+          ],
+          backgroundText: line.backgroundText,
+          backgroundWords: [
+            for (final word in line.backgroundWords)
               LyricWord(time: _shift(word.time, offset), text: word.text),
           ],
         ));

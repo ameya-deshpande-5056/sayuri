@@ -9,9 +9,11 @@ import 'package:go_router/go_router.dart';
 import '../../../core/models/models.dart';
 import '../../../core/settings/settings_controller.dart';
 import '../../../core/widgets/common.dart';
+import '../../../l10n/l10n.dart';
 import '../../cast/presentation/cast_button.dart';
 import '../../library/data/library_providers.dart';
 import '../../player/data/player_controller.dart';
+import '../../../core/layout/breakpoints.dart';
 import '../../player/presentation/player_sheet.dart';
 import '../../player/presentation/sliding_player_overlay.dart';
 import 'selection.dart';
@@ -31,6 +33,21 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
   bool _searching = false;
+
+  /// Nav labels come from the ARB catalogue (G16); the key is the route name.
+  static String _navLabel(BuildContext context, String key) {
+    final l10n = l10nFor(context);
+    return switch (key) {
+      'home' => l10n.navHome,
+      'songs' => l10n.navSongs,
+      'albums' => l10n.navAlbums,
+      'artists' => l10n.navArtists,
+      'genres' => l10n.navGenres,
+      'playlists' => l10n.navPlaylists,
+      'folders' => l10n.navFolders,
+      _ => key,
+    };
+  }
 
   static const _tabs = <String, (String, IconData, IconData)>{
     'home': ('Home', Icons.home_outlined, Icons.home_rounded),
@@ -87,8 +104,11 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
     final activeKey =
         selectedNavIndex >= 0 ? tabs[selectedNavIndex] : currentBranchKey;
 
-    final isTabletOrWide = MediaQuery.sizeOf(context).shortestSide >= 600 ||
-        MediaQuery.sizeOf(context).width >= 720;
+    final size = MediaQuery.sizeOf(context);
+    final isTabletOrWide = isTabletOrWideSize(
+      shortestSide: size.shortestSide,
+      width: size.width,
+    );
 
     return PopScope(
       canPop: false,
@@ -133,7 +153,7 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
                             NavigationRailDestination(
                               icon: Icon(_tabs[key]!.$2),
                               selectedIcon: Icon(_tabs[key]!.$3),
-                              label: Text(_tabs[key]!.$1),
+                              label: Text(_navLabel(context, key)),
                             ),
                         ],
                       ),
@@ -178,7 +198,7 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
                     NavigationDestination(
                       icon: Icon(_tabs[key]!.$2),
                       selectedIcon: Icon(_tabs[key]!.$3),
-                      label: _tabs[key]!.$1,
+                      label: _navLabel(context, key),
                     ),
                 ],
               ),

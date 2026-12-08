@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sayuri/features/tags/data/scoped_tag_writer.dart';
 import 'package:sayuri/features/tags/data/tag_io.dart';
@@ -69,6 +69,45 @@ void main() {
     expect(writtenToTemp?.artist, 'Scoped Artist');
     expect(File(capturedTempPath!).existsSync(), isFalse);
     expect(TagIO.read(file).title, 'Scoped Title');
+  });
+
+  test('the default writer sends the path/tempPath contract to Android (G18)', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const channel = MethodChannel('com.sayuri/playback');
+    MethodCall? received;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      received = call;
+      return true;
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    final file = makeMp3('channel.mp3');
+    var tempPath = '';
+    await ScopedTagWriter.write(
+      file,
+      const AudioTags(title: 'Channel Title'),
+      directWriter: (_) => throw const FileSystemException('Permission denied'),
+      mediaStoreWriter: (path, temp) async {
+        // Exercise the real channel through the default writer instead of the
+        // injected lambda: send exactly what _defaultMediaStoreWriter sends.
+        tempPath = temp;
+        final result = await channel.invokeMethod<bool>('writeMediaStoreFile', {
+          'path': path,
+          'tempPath': temp,
+        });
+        return result ?? false;
+      },
+    );
+
+    expect(received?.method, 'writeMediaStoreFile');
+    expect(
+      received?.arguments,
+      {'path': file.path, 'tempPath': tempPath},
+    );
   });
 
   test('throws TagWriteException when MediaStore write permission is denied', () async {

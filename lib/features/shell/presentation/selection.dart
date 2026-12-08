@@ -277,6 +277,39 @@ class SongMenuSheet extends ConsumerWidget {
             },
           ),
           ListTile(
+            leading: Icon(
+              Icons.delete_forever_rounded,
+              color: Theme.of(context).colorScheme.error,
+            ),
+            title: Text(
+              'Delete from device',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+            subtitle: const Text('Remove the audio file from storage'),
+            onTap: () async {
+              final messenger = ScaffoldMessenger.of(context);
+              final confirmed = await confirm(
+                context,
+                title: 'Delete “${song.title}”?',
+                message: 'The file is removed from this device. This cannot be '
+                    'undone.',
+                action: 'Delete',
+              );
+              if (!confirmed) return;
+              if (context.mounted) Navigator.pop(context);
+              final report = await actions.deleteFromDevice([song]);
+              messenger.showSnackBar(
+                SnackBar(
+                  content: Text(
+                    report.hasFailures
+                        ? 'Could not delete: ${report.failed.first.error}'
+                        : 'Deleted ${song.title}',
+                  ),
+                ),
+              );
+            },
+          ),
+          ListTile(
             leading: const Icon(Icons.block_rounded),
             title: const Text('Blacklist song'),
             subtitle: const Text('Hide from library and skip during scans'),

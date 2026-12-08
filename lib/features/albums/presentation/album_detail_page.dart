@@ -9,7 +9,10 @@ import '../../../core/widgets/delimiter_picker.dart';
 import '../../library/data/library_providers.dart';
 import '../../player/data/player_controller.dart';
 import '../../player/data/queue.dart';
+import '../../library/data/artwork_override_store.dart';
 import '../../shell/presentation/selection.dart';
+import '../../tags/presentation/tag_editor_page.dart'
+    show pickArtworkWithFilePicker;
 
 /// The shared artwork header used by album, artist, genre and playlist detail.
 class DetailHeader extends StatelessWidget {
@@ -522,6 +525,23 @@ class AlbumDetailPage extends ConsumerWidget {
       appBar: AppBar(
         title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
+          IconButton(
+            tooltip: 'Choose album artwork',
+            onPressed: () async {
+              final picked = await pickArtworkWithFilePicker();
+              if (picked == null || !context.mounted) return;
+              final path = await saveArtworkOverrideFile(
+                picked,
+                'album-${name.hashCode}-${artist.hashCode}',
+              );
+              await ref.read(libraryActionsProvider).setArtworkOverride(
+                    'album',
+                    '$name\u0000$artist',
+                    path,
+                  );
+            },
+            icon: const Icon(Icons.image_outlined),
+          ),
           IconButton(
             tooltip: 'Go to artist',
             onPressed: () => openArtistPicker(context, ref, artist),

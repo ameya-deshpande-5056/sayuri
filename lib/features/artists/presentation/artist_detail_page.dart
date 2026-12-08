@@ -6,11 +6,14 @@ import '../../../core/models/models.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/widgets/common.dart';
 import '../../albums/presentation/album_detail_page.dart';
+import '../../library/data/artwork_override_store.dart';
 import '../../library/data/library_providers.dart';
 import '../../player/data/player_controller.dart';
 import '../../player/data/queue.dart';
 import '../../shell/presentation/selection.dart';
 import '../../tags/data/metadata_providers.dart';
+import '../../tags/presentation/tag_editor_page.dart'
+    show pickArtworkWithFilePicker;
 
 /// All songs by an artist, with their albums and a shared header.
 class ArtistDetailPage extends ConsumerWidget {
@@ -30,6 +33,23 @@ class ArtistDetailPage extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+        actions: [
+          IconButton(
+            tooltip: 'Choose artist artwork',
+            onPressed: () async {
+              final picked = await pickArtworkWithFilePicker();
+              if (picked == null || !context.mounted) return;
+              final path = await saveArtworkOverrideFile(
+                picked,
+                'artist-${name.hashCode}',
+              );
+              await ref
+                  .read(libraryActionsProvider)
+                  .setArtworkOverride('artist', name, path);
+            },
+            icon: const Icon(Icons.image_outlined),
+          ),
+        ],
       ),
       body: songs.when(
         loading: () => const Center(child: CircularProgressIndicator()),

@@ -35,6 +35,32 @@ class KaraokeLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final main = _buildMain(context);
+    if (!line.hasBackground) return main;
+    // Background vocals (TTML `x-bg`) sit under the lead line in a smaller,
+    // italic style, so a duet line reads as two voices (G32).
+    final scheme = Theme.of(context).colorScheme;
+    final base = DefaultTextStyle.of(context).style;
+    return Column(
+      crossAxisAlignment: textAlign == TextAlign.center
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.start,
+      children: [
+        main,
+        Text(
+          line.backgroundText!,
+          textAlign: textAlign,
+          style: base.copyWith(
+            fontSize: (base.fontSize ?? 16) * 0.82,
+            fontStyle: FontStyle.italic,
+            color: scheme.onSurfaceVariant.withValues(alpha: 0.65),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMain(BuildContext context) {
     final base = DefaultTextStyle.of(context).style;
     if (line.words.isEmpty) {
       return Text(line.text, style: base, textAlign: textAlign);

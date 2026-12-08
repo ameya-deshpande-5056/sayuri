@@ -46,11 +46,19 @@ class HomeArtist {
 
 /// A generated mix: one anchor artist plus its closest neighbours.
 class SmartMix {
-  const SmartMix({required this.title, required this.songs, required this.artworkPath});
+  const SmartMix({
+    required this.title,
+    required this.songs,
+    required this.artworkPath,
+    this.subtitle,
+  });
 
   final String title;
   final List<Song> songs;
   final String? artworkPath;
+
+  /// The artists or time of day the mix was built from.
+  final String? subtitle;
 }
 
 /// Computes affinity and co-occurrence driven recommendations locally.
@@ -178,8 +186,12 @@ class RecommendationEngine {
   /// \"Hidden gems\" restricted to albums the user has never finished.
   List<Song> get deepCuts => hiddenGems;
 
-  /// Daily mixes: one per top artist with their neighbours mixed in.
-  List<SmartMix> dailyMixes({int count = 4}) {
+  /// Oto's six mix labels (`strings.xml` `w9`–`wd`: "Daily Mix One" …
+  /// "Daily Mix Six").
+  static const dailyMixNames = ['One', 'Two', 'Three', 'Four', 'Five', 'Six'];
+
+  /// Daily mixes 1–6: one per top artist with their neighbours mixed in.
+  List<SmartMix> dailyMixes({int count = 6}) {
     final affinity = artistAffinity.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
     final mixArtists = affinity.take(count).map((e) => e.key).toList();
@@ -213,8 +225,12 @@ class RecommendationEngine {
         }
       }
       if (picked.isNotEmpty) {
+        final index = mixes.length;
         mixes.add(SmartMix(
-          title: mixes.isEmpty ? 'Daily mix — $artist' : '$artist mix',
+          title: 'Daily Mix ${dailyMixNames[index.clamp(0, 5)]}',
+          // Oto's mix cards carry the `we` subtitle "From your routines" on the
+          // daily mixes; the artist is shown separately by the card.
+          subtitle: 'From your routines',
           songs: picked,
           artworkPath: picked.first.artworkPath,
         ));
@@ -222,6 +238,90 @@ class RecommendationEngine {
     }
     return mixes;
   }
+
+  /// The time-of-day mix Oto shows above the daily mixes (G45).
+  ///
+  /// The hour decides the label and the mood: mornings lean on recently
+  /// played tracks, the evening on the whole affinity ranking, and late night
+  /// on quiet, low-play tracks from the library.
+  SmartMix? timeOfDayMix() {
+    if (songs.isEmpty) return null;
+    final hour = now.hour;
+    // Oto's thresholds (`SongsListFragment`: 5 ≤ h < 12, 12 ≤ h < 17,
+    // 17 ≤ h < 22, otherwise late night) and its labels `wj`/`w8`/`wf`/`wi`.
+    final (label, candidates) = switch (hour) {
+      >= 5 && < 12 => ('Morning Mix', recentlyPlayed),
+      >= 12 && < 17 => ('Afternoon Mix', topSongs),
+      >= 17 && < 22 => ('Evening Mix', onRepeat),
+      _ => (
+          'Late Night Mix',
+          [...hiddenGems, ..._sortedByPlayCount(descending: false)],
+        ),
+    };
+    final picked = <Song>[];
+    for (final song in candidates) {
+      if (picked.any((s) => s.id == song.id)) continue;
+      picked.add(song);
+      if (picked.length >= 25) break;
+    }
+    if (picked.isEmpty) return null;
+    return SmartMix(
+      title: label,
+      // Oto's `wm` subtitle for the hourly mixes.
+      subtitle: 'For this hour',
+      songs: picked,
+      artworkPath: picked.first.artworkPath,
+    );
+  }
+
+  /// Oto's "For You Now" (`wg`, subtitle `wh` "Tuned to right now"): what is
+  /// hot for this user right now, from the last two weeks of plays and the
+  /// affinity ranking.
+  SmartMix? forYouNowMix() {
+    if (songs.isEmpty) return null;
+    final candidates = <Song>[];
+    for (final song in [...trending, ...recentlyPlayed, ...topSongs]) {
+      if (candidates.any((s) => s.id == song.id)) continue;
+      candidates.add(song);
+      if (candidates.length >= 25) break;
+    }
+    if (candidates.isEmpty) return null;
+    return SmartMix(
+      title: 'For You Now',
+      subtitle: 'Tuned to right now',
+      songs: candidates,
+      artworkPath: candidates.first.artworkPath,
+    );
+  }
+
+  /// Oto's "Rediscover" (`wk`, subtitle `wl` "From your past"): songs the user
+  /// played before but has not touched recently.
+  SmartMix? rediscoverMix() {
+    if (songs.isEmpty) return null;
+    final candidates = <Song>[];
+    for (final song in [...forgotten, ..._sortedByPlayCount(descending: false)]) {
+      if (song.playCount <= 0) continue;
+      if (candidates.any((s) => s.id == song.id)) continue;
+      candidates.add(song);
+      if (candidates.length >= 25) break;
+    }
+    if (candidates.isEmpty) return null;
+    return SmartMix(
+      title: 'Rediscover',
+      subtitle: 'From your past',
+      songs: candidates,
+      artworkPath: candidates.first.artworkPath,
+    );
+  }
+
+  /// Every mix the home feed shows: Oto's "For You Now", "Rediscover", the
+  /// contextual time-of-day mix and the six daily mixes (G45).
+  List<SmartMix> allMixes() => [
+        if (forYouNowMix() != null) forYouNowMix()!,
+        if (rediscoverMix() != null) rediscoverMix()!,
+        if (timeOfDayMix() != null) timeOfDayMix()!,
+        ...dailyMixes(),
+      ];
 
   /// Every artist in the library, aggregated across the songs crediting them.
   ///
@@ -364,7 +464,7 @@ class RecommendationEngine {
         HomeRowKind.favorites =>
           HomeRow(kind: kind, songs: songs.where((s) => s.isFavorite).toList()),
         HomeRowKind.dailyMixes =>
-          HomeRow(kind: kind, songs: const [], mixes: dailyMixes()),
+          HomeRow(kind: kind, songs: const [], mixes: allMixes()),
         HomeRowKind.shortcuts => const HomeRow(kind: HomeRowKind.shortcuts, songs: []),
         HomeRowKind.pinned => const HomeRow(kind: HomeRowKind.pinned, songs: []),
         HomeRowKind.folders => const HomeRow(kind: HomeRowKind.folders, songs: []),

@@ -13,8 +13,10 @@ import '../../player/data/player_controller.dart';
 import '../../tags/data/scoped_tag_writer.dart';
 import '../../tags/data/tag_io.dart';
 import 'lrc.dart';
+import 'ttml.dart';
 
 export 'lrc.dart';
+export 'ttml.dart';
 
 /// Where a set of lyrics came from.
 class LyricsResult {
@@ -183,11 +185,23 @@ class LyricsFileStore {
     return candidate.existsSync() ? candidate : null;
   }
 
+  /// A TTML lyric file next to the song (G32).
+  static File? ttmlSidecar(Song song) {
+    final candidate = File(p.setExtension(song.path, '.ttml'));
+    return candidate.existsSync() ? candidate : null;
+  }
+
   static Lyrics? readSidecar(Song song) {
-    final file = sidecar(song);
+    final file = ttmlSidecar(song) ?? sidecar(song);
     if (file == null) return null;
     try {
-      return LrcParser.parse(file.readAsStringSync());
+      final raw = file.readAsStringSync();
+      if (file.path.toLowerCase().endsWith('.ttml') ||
+          TtmlParser.looksLikeTtml(raw)) {
+        final parsed = TtmlParser.parse(raw);
+        return parsed.isEmpty ? null : parsed;
+      }
+      return LrcParser.parse(raw);
     } catch (_) {
       return null;
     }
@@ -265,10 +279,11 @@ final songLyricsProvider =
 
   final sidecar = LyricsFileStore.readSidecar(song);
   if (sidecar != null && !sidecar.isEmpty) {
+    final ttml = LyricsFileStore.ttmlSidecar(song);
     return LyricsResult(
       lyrics: sidecar,
       provider: 'local file',
-      sidecarPath: p.setExtension(song.path, '.lrc'),
+      sidecarPath: ttml?.path ?? p.setExtension(song.path, '.lrc'),
     );
   }
   final embedded = LyricsFileStore.readEmbedded(song);

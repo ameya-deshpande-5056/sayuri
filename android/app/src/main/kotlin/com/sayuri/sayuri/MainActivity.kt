@@ -11,6 +11,8 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -39,6 +41,12 @@ class MainActivity : FlutterActivity() {
     private var pendingWriteResult: MethodChannel.Result? = null
     private var pendingWriteUri: Uri? = null
     private var pendingWriteTempPath: String? = null
+    private var pendingDeleteResult: MethodChannel.Result? = null
+    private var pendingDeleteUri: Uri? = null
+
+    // G39: the lock-screen/notification cover can be hidden or blurred.
+    private var showArtwork = true
+    private var blurArtwork = false
 
     // State arrives on every position tick, so the cover is decoded once per
     // track rather than on every update.
@@ -83,6 +91,34 @@ class MainActivity : FlutterActivity() {
                         songPath,
                         artworkDir,
                         result,
+                    )
+                }
+                "displayOptions" -> {
+                    showArtwork = call.argument<Boolean>("showArtwork") ?: true
+                    blurArtwork = call.argument<Boolean>("blurArtwork") ?: false
+                    artwork = null
+                    artworkPath = null
+                    result.success(null)
+                }
+                "deleteMediaFile" -> {
+                    val path = call.argument<String>("path")
+                    if (path.isNullOrEmpty()) {
+                        result.error("invalid_args", "Missing path", null)
+                    } else {
+                        deleteMediaFile(path, result)
+                    }
+                }
+                "queryPlaylists" -> {
+                    result.success(queryPlaylists())
+                }
+                "isWifiConnected" -> {
+                    // Used by the "Only Wi-Fi" metadata-download mode (G44).
+                    val manager = getSystemService(ConnectivityManager::class.java)
+                    val network = manager?.activeNetwork
+                    val caps = network?.let { manager.getNetworkCapabilities(it) }
+                    result.success(
+                        caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true ||
+                            caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true,
                     )
                 }
                 "requestPinWidget" -> {
@@ -142,7 +178,15 @@ class MainActivity : FlutterActivity() {
             .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, duration)
         // The widget and notification show the track's own cover; the launcher
         // icon is only the fallback when a file has no artwork.
-        val cover = artworkFor(call.argument<String>("artworkPath"))
+        val cover = if (showArtwork) {
+            artworkFor(call.argument<String>("artworkPath"))?.let {
+                if (blurArtwork) blurred(it) else it
+            }
+        } else {
+            artworkPath = null
+            artwork = null
+            null
+        }
         cover?.let {
             builder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, it)
         }
@@ -183,6 +227,17 @@ class MainActivity : FlutterActivity() {
             )
         }.getOrNull()
         return artwork
+    }
+
+    /** Cheap box blur: downscale/upscale is enough for a lock-screen backdrop. */
+    private fun blurred(source: Bitmap): Bitmap {
+        val small = Bitmap.createScaledBitmap(
+            source,
+            (source.width / 24).coerceAtLeast(2),
+            (source.height / 24).coerceAtLeast(2),
+            true,
+        )
+        return Bitmap.createScaledBitmap(small, source.width, source.height, true)
     }
 
     private fun extractDominantColor(bitmap: Bitmap?): Int {
@@ -367,6 +422,113 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /**
+     * Deletes the audio file behind [path] (G34). MediaStore owns the file on
+     * scoped storage, so the delete goes through the provider and asks for the
+     * system consent when the app does not own the file.
+     */
+    private fun deleteMediaFile(path: String, result: MethodChannel.Result) {
+        val uri = findAudioMediaUri(path)
+        if (uri == null) {
+            val file = java.io.File(path)
+            val ok = runCatching {
+                !file.exists() || file.delete()
+            }.getOrDefault(false)
+            result.success(ok)
+            return
+        }
+        try {
+            contentResolver.delete(uri, null, null)
+            result.success(true)
+        } catch (security: SecurityException) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                pendingDeleteResult?.success(false)
+                pendingDeleteResult = result
+                pendingDeleteUri = uri
+                startIntentSenderForResult(
+                    MediaStore.createDeleteRequest(contentResolver, listOf(uri)).intentSender,
+                    REQUEST_DELETE_MEDIA,
+                    null,
+                    0,
+                    0,
+                    0,
+                )
+            } else if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q &&
+                security is RecoverableSecurityException
+            ) {
+                pendingDeleteResult?.success(false)
+                pendingDeleteResult = result
+                pendingDeleteUri = uri
+                startIntentSenderForResult(
+                    security.userAction.actionIntent.intentSender,
+                    REQUEST_DELETE_MEDIA,
+                    null,
+                    0,
+                    0,
+                    0,
+                )
+            } else {
+                result.error("permission_denied", security.message, null)
+            }
+        } catch (error: Exception) {
+            result.error("delete_failed", error.message, null)
+        }
+    }
+
+    /** The device's MediaStore playlists, with their member file paths (G46). */
+    private fun queryPlaylists(): List<Map<String, Any?>> {
+        val out = mutableListOf<Map<String, Any?>>()
+        val playlists = MediaStore.Audio.Playlists.EXTERNAL_CONTENT_URI
+        runCatching {
+            contentResolver.query(
+                playlists,
+                arrayOf(MediaStore.Audio.Playlists._ID, MediaStore.Audio.Playlists.NAME),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(0)
+                    val name = cursor.getString(1) ?: continue
+                    val members = mutableListOf<String>()
+                    val memberUri = MediaStore.Audio.Playlists.Members.getContentUri(
+                        "external",
+                        id,
+                    )
+                    contentResolver.query(
+                        memberUri,
+                        arrayOf(MediaStore.Audio.Playlists.Members.AUDIO_ID),
+                        null,
+                        null,
+                        null,
+                    )?.use { memberCursor ->
+                        while (memberCursor.moveToNext()) {
+                            val audioId = memberCursor.getLong(0)
+                            val trackUri = ContentUris.withAppendedId(
+                                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                                audioId,
+                            )
+                            contentResolver.query(
+                                trackUri,
+                                arrayOf(MediaStore.Audio.Media.DATA),
+                                null,
+                                null,
+                                null,
+                            )?.use { trackCursor ->
+                                if (trackCursor.moveToFirst()) {
+                                    val data = trackCursor.getString(0)
+                                    if (!data.isNullOrEmpty()) members.add(data)
+                                }
+                            }
+                        }
+                    }
+                    out.add(mapOf("name" to name, "members" to members))
+                }
+            }
+        }
+        return out
+    }
+
     private fun copyTempToUri(uri: Uri, tempPath: String) {
         val tempFile = java.io.File(tempPath)
         contentResolver.openOutputStream(uri, "wt")?.use { output ->
@@ -376,6 +538,22 @@ class MainActivity : FlutterActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_DELETE_MEDIA) {
+            val res = pendingDeleteResult
+            val uri = pendingDeleteUri
+            pendingDeleteResult = null
+            pendingDeleteUri = null
+            if (resultCode == Activity.RESULT_OK) {
+                res?.success(
+                    runCatching {
+                        uri != null && contentResolver.delete(uri, null, null) > 0
+                    }.getOrDefault(false),
+                )
+            } else {
+                res?.success(false)
+            }
+            return
+        }
         if (requestCode == REQUEST_WRITE_MEDIA) {
             val res = pendingWriteResult
             val uri = pendingWriteUri
@@ -440,6 +618,7 @@ class MainActivity : FlutterActivity() {
         const val ACTION_MOST_PLAYED = "com.sayuri.MOST_PLAYED"
         const val REQUEST_AUDIO_PERMISSION = 4201
         const val REQUEST_WRITE_MEDIA = 4202
+        const val REQUEST_DELETE_MEDIA = 4203
 
         const val ACTIONS = PlaybackStateCompat.ACTION_PLAY or
             PlaybackStateCompat.ACTION_PAUSE or

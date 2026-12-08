@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/layout/breakpoints.dart';
 import '../../../core/models/models.dart';
 import '../../../core/settings/settings_controller.dart';
 import '../../../core/utils/format.dart';
@@ -30,11 +31,12 @@ class _AlbumsPageState extends ConsumerState<AlbumsPage> {
   Widget build(BuildContext context) {
     final albums = ref.watch(allAlbumsProvider);
     final settings = ref.watch(settingsProvider);
-    final baseColumns = settings.gridCount.clamp(1, 5);
-    final isWide = MediaQuery.sizeOf(context).shortestSide >= 600 ||
-        MediaQuery.sizeOf(context).width >= 720;
-    final columns =
-        baseColumns == 1 ? 1 : (isWide ? baseColumns.clamp(3, 5) : baseColumns);
+    final size = MediaQuery.sizeOf(context);
+    final columns = gridColumnsFor(
+      baseColumns: settings.gridCount,
+      shortestSide: size.shortestSide,
+      width: size.width,
+    );
 
     return ScrollAware(
       child: albums.when(

@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/layout/breakpoints.dart';
 import '../../../core/models/models.dart';
 import '../../../core/settings/settings_controller.dart';
 import '../../../core/widgets/common.dart';
 import '../../../core/widgets/fast_scroller.dart';
 import '../../library/data/library_providers.dart';
+import 'album_artists_page.dart';
 
 /// A grid of artists with circular artwork.
 class ArtistsPage extends ConsumerStatefulWidget {
@@ -29,11 +31,12 @@ class _ArtistsPageState extends ConsumerState<ArtistsPage> {
   Widget build(BuildContext context) {
     final artists = ref.watch(allArtistsProvider);
     final settings = ref.watch(settingsProvider);
-    final baseColumns = settings.gridCount.clamp(1, 5);
-    final isWide = MediaQuery.sizeOf(context).shortestSide >= 600 ||
-        MediaQuery.sizeOf(context).width >= 720;
-    final columns =
-        baseColumns == 1 ? 1 : (isWide ? baseColumns.clamp(3, 5) : baseColumns);
+    final size = MediaQuery.sizeOf(context);
+    final columns = gridColumnsFor(
+      baseColumns: settings.gridCount,
+      shortestSide: size.shortestSide,
+      width: size.width,
+    );
 
     return ScrollAware(
       child: artists.when(
@@ -76,6 +79,11 @@ class _ArtistsPageState extends ConsumerState<ArtistsPage> {
                             ),
                           ],
                         ),
+                      ),
+                      IconButton(
+                        tooltip: 'Album artists',
+                        onPressed: () => context.push(AlbumArtistsPage.routeName),
+                        icon: const Icon(Icons.library_music_outlined),
                       ),
                       PopupMenuButton<CollectionSort>(
                         tooltip: 'Sort',

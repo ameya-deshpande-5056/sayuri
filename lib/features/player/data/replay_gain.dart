@@ -10,17 +10,22 @@ class ReplayGain {
   /// The gain applied to a track, in dB.
   ///
   /// Returns `null` when ReplayGain is disabled or the required tag is missing,
-  /// so the caller leaves the volume untouched.
+  /// so the caller leaves the volume untouched. A track with no tag at all is
+  /// the exception: [preampWhenMissingDb] lets the library's un-analysed files
+  /// be matched to the analysed ones instead of always playing louder (G41).
   static double? gainDb(
     Song song, {
     required ReplayGainMode mode,
     required double preampDb,
+    double preampWhenMissingDb = 0,
   }) {
     if (mode == ReplayGainMode.off) return null;
     final tag = mode == ReplayGainMode.album
         ? (song.replayGainAlbum ?? song.replayGainTrack)
         : song.replayGainTrack;
-    if (tag == null) return null;
+    if (tag == null) {
+      return preampWhenMissingDb.abs() >= 0.05 ? preampWhenMissingDb : null;
+    }
     return tag + preampDb;
   }
 
@@ -33,9 +38,15 @@ class ReplayGain {
     Song song, {
     required ReplayGainMode mode,
     required double preampDb,
+    double preampWhenMissingDb = 0,
     required double volume,
   }) {
-    final gain = gainDb(song, mode: mode, preampDb: preampDb);
+    final gain = gainDb(
+      song,
+      mode: mode,
+      preampDb: preampDb,
+      preampWhenMissingDb: preampWhenMissingDb,
+    );
     if (gain == null) return volume.clamp(0.0, 1.0);
     final linear = dbToLinear(gain);
     return (volume * linear).clamp(0.0, 1.0);

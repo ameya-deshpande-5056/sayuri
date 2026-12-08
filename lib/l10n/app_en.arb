@@ -1,0 +1,54 @@
+{
+  "@@locale": "en",
+  "appTitle": "Sayuri",
+  "navHome": "Home",
+  "navSongs": "Songs",
+  "navAlbums": "Albums",
+  "navArtists": "Artists",
+  "navGenres": "Genres",
+  "navPlaylists": "Playlists",
+  "navFolders": "Folders",
+  "drawerSettings": "Settings",
+  "drawerEqualizer": "Equalizer",
+  "drawerSleepTimer": "Sleep timer",
+  "drawerStats": "Listening stats",
+  "drawerBackup": "Backup & restore",
+  "drawerWidgets": "Home screen widgets",
+  "drawerAbout": "About",
+  "drawerChangelog": "What's new",
+  "search": "Search",
+  "searchHint": "Search your music",
+  "settings": "Settings",
+  "sectionAppearance": "Appearance",
+  "sectionPlayback": "Playback",
+  "sectionLibrary": "Library",
+  "sectionLyrics": "Lyrics",
+  "sectionTags": "Tags",
+  "sectionBackup": "Backup",
+  "sectionAbout": "About",
+  "language": "Language",
+  "languageSystem": "System",
+  "cancel": "Cancel",
+  "save": "Save",
+  "delete": "Delete",
+  "done": "Done",
+  "queue": "Up next",
+  "nowPlaying": "Now playing",
+  "share": "Share",
+  "editTags": "Edit tags",
+  "mergeTitle": "Merge from {source}",
+  "@mergeTitle": {
+    "placeholders": {
+      "source": {"type": "String"}
+    }
+  },
+  "mergeSubtitle": "Tick the values to keep from the online source",
+  "yours": "Yours",
+  "source": "Source",
+  "songCount": "{count} songs",
+  "@songCount": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  }
+}

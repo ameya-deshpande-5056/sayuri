@@ -1,6 +1,12 @@
 package com.sayuri.sayuri
 
 import android.app.NotificationChannel
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ComponentName
@@ -40,6 +46,27 @@ class PlaybackService : MediaBrowserServiceCompat() {
     private var widgetSignature: Triple<String?, String?, Boolean>? = null
     private val main = Handler(Looper.getMainLooper())
 
+    /**
+     * Auto-play on connect (G40): a headset plug or a Bluetooth audio device
+     * becoming available is forwarded to the Flutter player, which decides
+     * whether the setting is on and whether to resume.
+     */
+    private val audioDevices = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+            if (addedDevices.any { it.isSink }) {
+                PlaybackBridge.send("headsetConnected")
+            }
+        }
+    }
+
+    private val headsetReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.getIntExtra("state", 0) == 1) {
+                PlaybackBridge.send("headsetConnected")
+            }
+        }
+    }
+
     private val callback = object : MediaSessionCompat.Callback() {
         override fun onPlay() = PlaybackBridge.send("play")
         override fun onPause() = PlaybackBridge.send("pause")
@@ -74,6 +101,14 @@ class PlaybackService : MediaBrowserServiceCompat() {
         }
         sessionToken = session.sessionToken
         createChannel()
+        runCatching {
+            getSystemService(AudioManager::class.java)
+                ?.registerAudioDeviceCallback(audioDevices, main)
+            registerReceiver(
+                headsetReceiver,
+                IntentFilter(Intent.ACTION_HEADSET_PLUG),
+            )
+        }
     }
 
     override fun onGetRoot(
@@ -229,6 +264,11 @@ class PlaybackService : MediaBrowserServiceCompat() {
     }
 
     override fun onDestroy() {
+        runCatching {
+            getSystemService(AudioManager::class.java)
+                ?.unregisterAudioDeviceCallback(audioDevices)
+            unregisterReceiver(headsetReceiver)
+        }
         session.release()
         instance = null
         super.onDestroy()

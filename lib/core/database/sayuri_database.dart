@@ -30,7 +30,7 @@ class SayuriDatabase extends GeneratedDatabase {
   Iterable<TableInfo<Table, dynamic>> get allTables => const [];
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   /// The v1 → v2 step: per-song lookups (statistics, play counts, removing a
   /// song from a playlist) filtered on `song_id`, which had no index and
@@ -44,7 +44,27 @@ class SayuriDatabase extends GeneratedDatabase {
   /// Schema upgrades by target version (G23). Each step runs once, when the
   /// stored `user_version` is older than its key, so an installed library is
   /// upgraded in place instead of being recreated.
-  static const Map<int, List<String>> _migrations = {2: _migrationV2};
+  /// The v2 → v3 step: the extra tag fields the Oto tag editor edits
+  /// ([G43] composer/release type) and the per-album/artist/playlist artwork
+  /// overrides ([G37]).
+  static const List<String> _migrationV3 = [
+    'ALTER TABLE songs ADD COLUMN composer TEXT',
+    'ALTER TABLE songs ADD COLUMN release_type TEXT',
+    '''
+    CREATE TABLE IF NOT EXISTS artwork_overrides (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      kind TEXT NOT NULL,
+      item_key TEXT NOT NULL,
+      path TEXT NOT NULL,
+      UNIQUE(kind, item_key)
+    )
+    ''',
+  ];
+
+  static const Map<int, List<String>> _migrations = {
+    2: _migrationV2,
+    3: _migrationV3,
+  };
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -180,7 +200,7 @@ class SayuriDatabase extends GeneratedDatabase {
 
   /// What a fresh install creates: every later migration step is folded in, so
   /// a new library and an upgraded one always end up identical.
-  static const List<String> _schema = [...schemaV1, ..._migrationV2];
+  static const List<String> _schema = [...schemaV1, ..._migrationV2, ..._migrationV3];
 
   // ---------------------------------------------------------------- songs --
 
@@ -193,10 +213,10 @@ class SayuriDatabase extends GeneratedDatabase {
       return customInsert(
         '''
         INSERT INTO songs (file_path, title, artist, album_artist, album, genre,
-          year, track_number, disc_number, duration_ms, size_bytes, bitrate,
-          sample_rate, channels, format, artwork_path, replay_gain_track,
-          replay_gain_album, date_added, date_modified)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+          year, track_number, disc_number, composer, release_type, duration_ms,
+          size_bytes, bitrate, sample_rate, channels, format, artwork_path,
+          replay_gain_track, replay_gain_album, date_added, date_modified)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         ''',
         variables: [
           Variable.withString(draft.path),
@@ -208,6 +228,8 @@ class SayuriDatabase extends GeneratedDatabase {
           Variable.withInt(draft.year ?? 0),
           Variable.withInt(draft.trackNumber ?? 0),
           Variable.withInt(draft.discNumber ?? 0),
+          Variable.withString(draft.composer ?? ''),
+          Variable.withString(draft.releaseType ?? ''),
           Variable.withInt(draft.duration?.inMilliseconds ?? 0),
           Variable.withInt(draft.sizeBytes ?? 0),
           Variable.withInt(draft.bitrate ?? 0),
@@ -225,10 +247,10 @@ class SayuriDatabase extends GeneratedDatabase {
     await customUpdate(
       '''
       UPDATE songs SET title = ?, artist = ?, album_artist = ?, album = ?,
-        genre = ?, year = ?, track_number = ?, disc_number = ?, duration_ms = ?,
-        size_bytes = ?, bitrate = ?, sample_rate = ?, channels = ?, format = ?,
-        artwork_path = ?, replay_gain_track = ?, replay_gain_album = ?,
-        date_modified = ?
+        genre = ?, year = ?, track_number = ?, disc_number = ?, composer = ?,
+        release_type = ?, duration_ms = ?, size_bytes = ?, bitrate = ?,
+        sample_rate = ?, channels = ?, format = ?, artwork_path = ?,
+        replay_gain_track = ?, replay_gain_album = ?, date_modified = ?
       WHERE file_path = ?
       ''',
       variables: [
@@ -240,6 +262,8 @@ class SayuriDatabase extends GeneratedDatabase {
         Variable.withInt(draft.year ?? 0),
         Variable.withInt(draft.trackNumber ?? 0),
         Variable.withInt(draft.discNumber ?? 0),
+        Variable.withString(draft.composer ?? ''),
+        Variable.withString(draft.releaseType ?? ''),
         Variable.withInt(draft.duration?.inMilliseconds ?? 0),
         Variable.withInt(draft.sizeBytes ?? 0),
         Variable.withInt(draft.bitrate ?? 0),
@@ -273,10 +297,11 @@ class SayuriDatabase extends GeneratedDatabase {
           await customInsert(
             '''
             INSERT INTO songs (file_path, title, artist, album_artist, album,
-              genre, year, track_number, disc_number, duration_ms, size_bytes,
-              bitrate, sample_rate, channels, format, artwork_path,
-              replay_gain_track, replay_gain_album, date_added, date_modified)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+              genre, year, track_number, disc_number, composer, release_type,
+              duration_ms, size_bytes, bitrate, sample_rate, channels, format,
+              artwork_path, replay_gain_track, replay_gain_album, date_added,
+              date_modified)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ''',
             variables: [
               Variable.withString(draft.path),
@@ -288,6 +313,8 @@ class SayuriDatabase extends GeneratedDatabase {
               Variable.withInt(draft.year ?? 0),
               Variable.withInt(draft.trackNumber ?? 0),
               Variable.withInt(draft.discNumber ?? 0),
+              Variable.withString(draft.composer ?? ''),
+              Variable.withString(draft.releaseType ?? ''),
               Variable.withInt(draft.duration?.inMilliseconds ?? 0),
               Variable.withInt(draft.sizeBytes ?? 0),
               Variable.withInt(draft.bitrate ?? 0),
@@ -306,9 +333,10 @@ class SayuriDatabase extends GeneratedDatabase {
             '''
             UPDATE songs SET title = ?, artist = ?, album_artist = ?,
               album = ?, genre = ?, year = ?, track_number = ?,
-              disc_number = ?, duration_ms = ?, size_bytes = ?, bitrate = ?,
-              sample_rate = ?, channels = ?, format = ?, artwork_path = ?,
-              replay_gain_track = ?, replay_gain_album = ?, date_modified = ?
+              disc_number = ?, composer = ?, release_type = ?, duration_ms = ?,
+              size_bytes = ?, bitrate = ?, sample_rate = ?, channels = ?,
+              format = ?, artwork_path = ?, replay_gain_track = ?,
+              replay_gain_album = ?, date_modified = ?
             WHERE file_path = ?
             ''',
             variables: [
@@ -320,6 +348,8 @@ class SayuriDatabase extends GeneratedDatabase {
               Variable.withInt(draft.year ?? 0),
               Variable.withInt(draft.trackNumber ?? 0),
               Variable.withInt(draft.discNumber ?? 0),
+              Variable.withString(draft.composer ?? ''),
+              Variable.withString(draft.releaseType ?? ''),
               Variable.withInt(draft.duration?.inMilliseconds ?? 0),
               Variable.withInt(draft.sizeBytes ?? 0),
               Variable.withInt(draft.bitrate ?? 0),
@@ -454,6 +484,8 @@ class SayuriDatabase extends GeneratedDatabase {
     int? year,
     int? trackNumber,
     int? discNumber,
+    String? composer,
+    String? releaseType,
     String? artworkPath,
     double? replayGainTrack,
     double? replayGainAlbum,
@@ -461,8 +493,9 @@ class SayuriDatabase extends GeneratedDatabase {
       customUpdate(
         '''
         UPDATE songs SET title = ?, artist = ?, album = ?, album_artist = ?,
-          genre = ?, year = ?, track_number = ?, disc_number = ?,
-          artwork_path = ?, replay_gain_track = ?, replay_gain_album = ?
+          genre = ?, year = ?, track_number = ?, disc_number = ?, composer = ?,
+          release_type = ?, artwork_path = ?, replay_gain_track = ?,
+          replay_gain_album = ?
         WHERE id = ?
         ''',
         variables: [
@@ -474,6 +507,8 @@ class SayuriDatabase extends GeneratedDatabase {
           Variable.withInt(year ?? 0),
           Variable.withInt(trackNumber ?? 0),
           Variable.withInt(discNumber ?? 0),
+          Variable.withString(composer ?? ''),
+          Variable.withString(releaseType ?? ''),
           Variable.withString(artworkPath ?? ''),
           Variable.withReal(replayGainTrack ?? 0),
           Variable.withReal(replayGainAlbum ?? 0),
@@ -508,6 +543,74 @@ class SayuriDatabase extends GeneratedDatabase {
         'UPDATE songs SET skip_count = skip_count + 1 WHERE id = ?',
         variables: [Variable.withInt(id)],
       );
+
+  /// Album artists, grouped on the album-artist tag (falling back to the
+  /// track artist) rather than on each credited artist (G36).
+  Future<List<AlbumArtist>> albumArtists({bool includeSingles = true}) async {
+    final rows = await customSelect(
+      '''
+      SELECT COALESCE(NULLIF(album_artist, ''), NULLIF(artist, ''), 'Unknown artist') AS name,
+             COALESCE(NULLIF(album, ''), 'Unknown album') AS album_name,
+             COUNT(*) AS songs,
+             MAX(artwork_path) AS artwork_path
+      FROM songs
+      GROUP BY name, album_name
+      ORDER BY name COLLATE NOCASE ASC
+      ''',
+    ).get();
+    final byArtist = <String, ({int albums, int songs, String? artwork})>{};
+    for (final row in rows) {
+      final name = row.read<String>('name');
+      final songs = row.read<int>('songs');
+      if (!includeSingles && songs <= 1) continue;
+      final previous = byArtist[name];
+      byArtist[name] = (
+        albums: (previous?.albums ?? 0) + 1,
+        songs: (previous?.songs ?? 0) + songs,
+        artwork: previous?.artwork ?? _blankToNull(row.read<String>('artwork_path')),
+      );
+    }
+    return [
+      for (final entry in byArtist.entries)
+        AlbumArtist(
+          name: entry.key,
+          albumCount: entry.value.albums,
+          songCount: entry.value.songs,
+          artworkPath: entry.value.artwork,
+        ),
+    ];
+  }
+
+  // ---------------------------------------------------- artwork overrides --
+
+  /// Custom artwork chosen for an album, artist or playlist (G37).
+  Future<Map<String, String>> artworkOverrides() async {
+    final rows = await customSelect('SELECT kind, item_key, path FROM artwork_overrides').get();
+    return {
+      for (final row in rows)
+        '${row.read<String>('kind')}:${row.read<String>('item_key')}':
+            row.read<String>('path'),
+    };
+  }
+
+  Future<void> setArtworkOverride(String kind, String key, String? path) async {
+    if (path == null || path.isEmpty) {
+      await customUpdate(
+        'DELETE FROM artwork_overrides WHERE kind = ? AND item_key = ?',
+        variables: [Variable.withString(kind), Variable.withString(key)],
+      );
+      return;
+    }
+    await customInsert(
+      'INSERT INTO artwork_overrides (kind, item_key, path) VALUES (?,?,?) '
+      'ON CONFLICT(kind, item_key) DO UPDATE SET path = excluded.path',
+      variables: [
+        Variable.withString(kind),
+        Variable.withString(key),
+        Variable.withString(path),
+      ],
+    );
+  }
 
   // ------------------------------------------------------------- aggregates --
 
@@ -791,6 +894,38 @@ class SayuriDatabase extends GeneratedDatabase {
         variables: [Variable.withInt(playlistId), Variable.withInt(songId)],
       );
 
+  /// Removes duplicate songs from [playlistId], keeping the first occurrence.
+  /// Returns how many rows were dropped (G33).
+  Future<int> removeDuplicatePlaylistSongs(int playlistId) async {
+    final rows = await customSelect(
+      'SELECT id, song_id FROM playlist_songs WHERE playlist_id = ? ORDER BY position',
+      variables: [Variable.withInt(playlistId)],
+    ).get();
+    final seen = <int>{};
+    var removed = 0;
+    await transaction(() async {
+      for (final row in rows) {
+        final songId = row.read<int>('song_id');
+        if (seen.add(songId)) continue;
+        await customUpdate(
+          'DELETE FROM playlist_songs WHERE id = ?',
+          variables: [Variable.withInt(row.read<int>('id'))],
+        );
+        removed++;
+      }
+    });
+    if (removed > 0) {
+      await customUpdate(
+        'UPDATE playlists SET updated_at = ? WHERE id = ?',
+        variables: [
+          Variable.withInt(DateTime.now().millisecondsSinceEpoch),
+          Variable.withInt(playlistId),
+        ],
+      );
+    }
+    return removed;
+  }
+
   Future<void> reorderPlaylist(int playlistId, List<int> songIds) async {
     await transaction(() async {
       for (var i = 0; i < songIds.length; i++) {
@@ -927,6 +1062,8 @@ class SongDraft {
     this.year,
     this.trackNumber,
     this.discNumber,
+    this.composer,
+    this.releaseType,
     this.duration,
     this.sizeBytes,
     this.bitrate,
@@ -947,6 +1084,8 @@ class SongDraft {
   final int? year;
   final int? trackNumber;
   final int? discNumber;
+  final String? composer;
+  final String? releaseType;
   final Duration? duration;
   final int? sizeBytes;
   final int? bitrate;
@@ -956,6 +1095,21 @@ class SongDraft {
   final String? artworkPath;
   final double? replayGainTrack;
   final double? replayGainAlbum;
+}
+
+/// An artist grouped by the album-artist tag (G36).
+class AlbumArtist {
+  const AlbumArtist({
+    required this.name,
+    required this.albumCount,
+    required this.songCount,
+    this.artworkPath,
+  });
+
+  final String name;
+  final int albumCount;
+  final int songCount;
+  final String? artworkPath;
 }
 
 class PinnedItem {
@@ -989,6 +1143,8 @@ Song songFromRow(QueryRow row) {
     albumArtist: _blankToNull(row.read<String?>('album_artist')),
     album: _blankToNull(row.read<String?>('album')),
     genre: _blankToNull(row.read<String?>('genre')),
+    composer: _blankToNull(row.read<String?>('composer')),
+    releaseType: _blankToNull(row.read<String?>('release_type')),
     year: _zeroToNull(row.read<int?>('year')),
     trackNumber: _zeroToNull(row.read<int?>('track_number')),
     discNumber: _zeroToNull(row.read<int?>('disc_number')),

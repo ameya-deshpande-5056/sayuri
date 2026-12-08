@@ -12,8 +12,10 @@ import '../../../core/settings/settings_controller.dart';
 import '../../../core/theme/color_presets.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/widgets/common.dart';
+import '../../../l10n/l10n.dart';
 import '../../library/data/library_providers.dart';
 import '../../player/presentation/player_sheet.dart';
+import '../../tags/data/artwork_backfill_job.dart';
 import 'widgets_preview_page.dart';
 
 /// The top-level settings list with a live in-settings search.
@@ -37,6 +39,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     ('Dynamic colour', 'Match the wallpaper palette', 'Appearance', _Section.appearance),
     ('AMOLED black', 'Pure black surfaces', 'Appearance', _Section.appearance),
     ('Now playing theme', 'Default, blur, glow, editorial and more', 'Appearance', _Section.appearance),
+    ('Language', 'Follow the system or pick a language', 'Appearance', _Section.appearance),
+    ('Mini player controls', 'Show previous and next on the collapsed player', 'Appearance', _Section.appearance),
+    ('Lock screen artwork', 'Show or hide the cover on the lock screen', 'Appearance', _Section.appearance),
+    ('Lock screen blur', 'Blur the lock-screen cover', 'Appearance', _Section.appearance),
     ('Grid size', 'Columns for albums and artists', 'Appearance', _Section.appearance),
     ('Home rows', 'Choose and reorder the home feed', 'Appearance', _Section.appearance),
     ('Shortcut categories', 'Group and order the home shortcuts', 'Appearance', _Section.appearance),
@@ -46,17 +52,30 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     ('Crossfade', 'Overlap the end of each track', 'Playback', _Section.playback),
     ('ReplayGain', 'Track or album normalisation', 'Playback', _Section.playback),
     ('Preamp', 'Adjust the ReplayGain target', 'Playback', _Section.playback),
+    ('Preamp for untagged tracks', 'Match files without ReplayGain tags', 'Playback', _Section.playback),
+    ('Lock pitch to speed', 'Turntable-style pitch with the speed slider', 'Playback', _Section.playback),
+    ('Volume boost', 'Look-ahead limited output gain', 'Playback', _Section.playback),
+    ('Reverb', 'Room, hall and plate reverb presets', 'Playback', _Section.playback),
+    ('Keep shuffle', 'Keep the shuffle mode when a new queue starts', 'Playback', _Section.playback),
+    ('Auto-play on headset', 'Resume when headphones or Bluetooth connect', 'Playback', _Section.playback),
     ('Pause on duck', 'Pause for notifications', 'Playback', _Section.playback),
     ('Speed and pitch', 'Change tempo without editing files', 'Playback', _Section.playback),
+    ('Download metadata and artwork', 'Always, only on Wi-Fi or never', 'Tags', _Section.tags),
+    ('Use MediaStore provided artworks', 'Faster covers, possibly the wrong one', 'Tags', _Section.tags),
+    ('Crash reports', 'Store a diagnostic report for the next launch', 'About', _Section.about),
     ('Scan folders', 'Where Sayuri looks for music', 'Library', _Section.library),
     ('Excluded folders', 'Skip folders during scans', 'Library', _Section.library),
     ('Blacklisted songs', 'Songs hidden from the library', 'Library', _Section.library),
     ('Artist delimiters', 'Split “A, B” and “A & B”', 'Library', _Section.library),
     ('Genre delimiters', 'Split combined genre tags', 'Library', _Section.library),
+    ('Duration filter', 'Hide very short or very long tracks', 'Library', _Section.library),
+    ('Include singles', 'Show one-track albums in the album lists', 'Library', _Section.library),
+    ('Smart playlist windows', 'How many days recently added and played cover', 'Library', _Section.library),
     ('Rescan library', 'Re-read tags and artwork', 'Library', _Section.library),
     ('Online lyrics', 'Look up lyrics on LRCLIB, NetEase and Kugou', 'Lyrics', _Section.lyrics),
     ('Lyrics size', 'Font scale for the lyrics view', 'Lyrics', _Section.lyrics),
-    ('Metadata providers', 'iTunes, Deezer, MusicBrainz, Cover Art', 'Tags', _Section.tags),
+    ('Metadata providers', 'iTunes, Deezer, MusicBrainz, Cover Art, Wikidata', 'Tags', _Section.tags),
+    ('Download missing artwork', 'Fill album covers in the background', 'Tags', _Section.tags),
     ('Last.fm key', 'Optional key for Last.fm lookups', 'Tags', _Section.tags),
     ('Backup and restore', 'Versioned JSON backup of your library', 'Backup', _Section.backup),
     ('What\'s new', 'Release notes for this build', 'About', _Section.about),
@@ -93,7 +112,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 ),
                 onChanged: (_) => setState(() {}),
               )
-            : const Text('Settings'),
+            : Text(l10nFor(context).settings),
         actions: [
           IconButton(
             tooltip: _searching ? 'Close search' : 'Search settings',
@@ -164,11 +183,24 @@ class _SectionTile extends StatelessWidget {
 
   final _Section section;
 
+  String _label(BuildContext context) {
+    final l10n = l10nFor(context);
+    return switch (section) {
+      _Section.appearance => l10n.sectionAppearance,
+      _Section.playback => l10n.sectionPlayback,
+      _Section.library => l10n.sectionLibrary,
+      _Section.lyrics => l10n.sectionLyrics,
+      _Section.tags => l10n.sectionTags,
+      _Section.backup => l10n.sectionBackup,
+      _Section.about => l10n.sectionAbout,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListTile(
       leading: Icon(section.icon),
-      title: Text(section.label),
+      title: Text(_label(context)),
       subtitle: Text(section.subtitle),
       trailing: const Icon(Icons.chevron_right_rounded),
       onTap: () => context.push('/settings/${section.slug}'),
@@ -280,6 +312,51 @@ class SettingsSectionPage extends ConsumerWidget {
             ),
           ),
           const _GroupHeader('Layout'),
+          ListTile(
+            leading: const Icon(Icons.language_rounded),
+            title: const Text('Language'),
+            subtitle: Text(
+              settings.localeCode.isEmpty
+                  ? 'Follow the system'
+                  : settings.localeCode,
+            ),
+            trailing: DropdownButton<String>(
+              value: settings.localeCode,
+              underline: const SizedBox.shrink(),
+              items: const [
+                DropdownMenuItem(value: '', child: Text('System')),
+                DropdownMenuItem(value: 'en', child: Text('English')),
+                DropdownMenuItem(value: 'hi', child: Text('हिन्दी')),
+                DropdownMenuItem(value: 'es', child: Text('Español')),
+              ],
+              onChanged: (value) =>
+                  update((s) => s.copyWith(localeCode: value ?? '')),
+            ),
+          ),
+          SwitchListTile(
+            title: const Text('Mini player controls'),
+            subtitle: const Text(
+              'Show previous and next buttons on the collapsed player',
+            ),
+            value: settings.miniPlayerExtraControls,
+            onChanged: (value) =>
+                update((s) => s.copyWith(miniPlayerExtraControls: value)),
+          ),
+          SwitchListTile(
+            title: const Text('Lock screen artwork'),
+            subtitle: const Text('Show the cover on the lock screen and notification'),
+            value: settings.lockscreenArtwork,
+            onChanged: (value) =>
+                update((s) => s.copyWith(lockscreenArtwork: value)),
+          ),
+          SwitchListTile(
+            title: const Text('Blur lock-screen artwork'),
+            subtitle: const Text('Blur the cover behind your controls'),
+            value: settings.lockscreenBlur,
+            onChanged: settings.lockscreenArtwork
+                ? (value) => update((s) => s.copyWith(lockscreenBlur: value))
+                : null,
+          ),
           ListTile(
             title: const Text('Grid size'),
             subtitle: Text('${settings.gridCount} columns'),
@@ -433,6 +510,91 @@ class SettingsSectionPage extends ConsumerWidget {
                     update((s) => s.copyWith(preampDb: value)),
               ),
             ),
+          ),
+          ListTile(
+            title: const Text('Preamp for untagged tracks'),
+            subtitle: Text(
+              '${settings.replayGainPreampMissingDb >= 0 ? '+' : ''}'
+              '${settings.replayGainPreampMissingDb.toStringAsFixed(1)} dB',
+            ),
+            trailing: SizedBox(
+              width: 170,
+              child: Slider(
+                value: settings.replayGainPreampMissingDb.clamp(-12, 12),
+                min: -12,
+                max: 12,
+                divisions: 48,
+                onChanged: (value) => update(
+                  (s) => s.copyWith(replayGainPreampMissingDb: value),
+                ),
+              ),
+            ),
+          ),
+          const _GroupHeader('Speed, pitch and DSP'),
+          SwitchListTile(
+            title: const Text('Lock pitch to speed'),
+            subtitle: const Text(
+              'Slowing a track lowers its pitch like a turntable',
+            ),
+            value: settings.lockPitchToSpeed,
+            onChanged: (value) =>
+                update((s) => s.copyWith(lockPitchToSpeed: value)),
+          ),
+          ListTile(
+            title: const Text('Volume boost'),
+            subtitle: Text(
+              settings.volumeBoostDb < 0.05
+                  ? 'Off. A look-ahead limiter prevents hard clipping; very '
+                      'high values may still distort.'
+                  : '+${settings.volumeBoostDb.toStringAsFixed(0)} dB. A '
+                      'look-ahead limiter prevents hard clipping; very high '
+                      'values may still distort.',
+            ),
+            trailing: SizedBox(
+              width: 170,
+              // Oto's slider range is 0–12 dB in 1 dB steps
+              // (`audiofx.volume_boost.row` in EqualizerFragment).
+              child: Slider(
+                value: settings.volumeBoostDb.clamp(0, 12),
+                min: 0,
+                max: 12,
+                divisions: 12,
+                onChanged: (value) =>
+                    update((s) => s.copyWith(volumeBoostDb: value)),
+              ),
+            ),
+          ),
+          ListTile(
+            title: const Text('Reverb'),
+            subtitle: Text(settings.reverbPreset.label),
+            trailing: DropdownButton<ReverbPreset>(
+              value: settings.reverbPreset,
+              underline: const SizedBox.shrink(),
+              items: [
+                for (final preset in ReverbPreset.values)
+                  DropdownMenuItem(value: preset, child: Text(preset.label)),
+              ],
+              onChanged: (value) => update(
+                (s) => s.copyWith(reverbPreset: value ?? ReverbPreset.off),
+              ),
+            ),
+          ),
+          SwitchListTile(
+            title: const Text('Keep shuffle'),
+            subtitle: const Text(
+              'Starting a new queue keeps the shuffle mode',
+            ),
+            value: settings.keepShuffle,
+            onChanged: (value) => update((s) => s.copyWith(keepShuffle: value)),
+          ),
+          SwitchListTile(
+            title: const Text('Auto-play on headset connect'),
+            subtitle: const Text(
+              'Resume when wired headphones or Bluetooth connect',
+            ),
+            value: settings.autoPlayOnHeadset,
+            onChanged: (value) =>
+                update((s) => s.copyWith(autoPlayOnHeadset: value)),
           ),
           SwitchListTile(
             title: const Text('Pause on duck'),
@@ -646,6 +808,86 @@ class SettingsSectionPage extends ConsumerWidget {
                     .setSongBlacklisted(songPath, false),
               ),
             ),
+          const _GroupHeader('Filters'),
+          ListTile(
+            title: const Text('Minimum duration'),
+            subtitle: Text(
+              settings.minDurationMs == 0
+                  ? 'No minimum'
+                  : '${(settings.minDurationMs / 1000).round()} s',
+            ),
+            trailing: SizedBox(
+              width: 170,
+              child: Slider(
+                value: (settings.minDurationMs / 1000).clamp(0, 120),
+                min: 0,
+                max: 120,
+                divisions: 60,
+                onChanged: (value) => update(
+                  (s) => s.copyWith(minDurationMs: (value * 1000).round()),
+                ),
+              ),
+            ),
+          ),
+          ListTile(
+            title: const Text('Maximum duration'),
+            subtitle: Text(
+              settings.maxDurationMs == 0
+                  ? 'No maximum'
+                  : '${(settings.maxDurationMs / 60000).toStringAsFixed(0)} min',
+            ),
+            trailing: SizedBox(
+              width: 170,
+              child: Slider(
+                value: (settings.maxDurationMs / 60000).clamp(0, 120),
+                min: 0,
+                max: 120,
+                divisions: 60,
+                onChanged: (value) => update(
+                  (s) => s.copyWith(maxDurationMs: (value * 60000).round()),
+                ),
+              ),
+            ),
+          ),
+          SwitchListTile(
+            title: const Text('Include singles'),
+            subtitle: const Text(
+              'Show one-track albums in the Albums and Album artists lists',
+            ),
+            value: settings.includeSingles,
+            onChanged: (value) =>
+                update((s) => s.copyWith(includeSingles: value)),
+          ),
+          ListTile(
+            title: const Text('Recently added window'),
+            subtitle: Text(settings.recentlyAddedCutoff.label),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () async {
+              final picked = await _pickCutoff(
+                context,
+                title: 'Recently added window',
+                current: settings.recentlyAddedCutoff,
+              );
+              if (picked != null) {
+                update((s) => s.copyWith(recentlyAddedCutoff: picked));
+              }
+            },
+          ),
+          ListTile(
+            title: const Text('Recently played window'),
+            subtitle: Text(settings.recentlyPlayedCutoff.label),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () async {
+              final picked = await _pickCutoff(
+                context,
+                title: 'Recently played window',
+                current: settings.recentlyPlayedCutoff,
+              );
+              if (picked != null) {
+                update((s) => s.copyWith(recentlyPlayedCutoff: picked));
+              }
+            },
+          ),
           ListTile(
             leading: const Icon(Icons.search_rounded),
             title: const Text('Rescan everything'),
@@ -705,6 +947,7 @@ class SettingsSectionPage extends ConsumerWidget {
           ('deezer', 'Deezer', 'Cover art and album data'),
           ('musicbrainz', 'MusicBrainz', 'Open release and recording database'),
           ('coverart', 'Cover Art Archive', 'Front covers from MusicBrainz IDs'),
+          ('wikidata', 'Wikidata', 'Artist descriptions via SPARQL'),
           ('lastfm', 'Last.fm', 'Needs a personal API key'),
         ];
         children.addAll([
@@ -724,6 +967,65 @@ class SettingsSectionPage extends ConsumerWidget {
                 return s.copyWith(metadataProviders: list);
               }),
             ),
+          ListTile(
+            leading: const Icon(Icons.download_rounded),
+            title: const Text('Download metadata and artwork'),
+            subtitle: Text(settings.metadataDownloadMode.label),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () async {
+              // Oto's MetadataDownloadOptions: Always / Only Wi-Fi / Never.
+              final picked = await showDialog<MetadataDownloadMode>(
+                context: context,
+                builder: (dialogContext) => SimpleDialog(
+                  title: const Text('Download metadata and artwork'),
+                  children: [
+                    for (final mode in MetadataDownloadMode.values)
+                      ListTile(
+                        title: Text(mode.label),
+                        trailing: mode == settings.metadataDownloadMode
+                            ? const Icon(Icons.check_rounded)
+                            : null,
+                        onTap: () => Navigator.pop(dialogContext, mode),
+                      ),
+                  ],
+                ),
+              );
+              if (picked != null) {
+                update((s) => s.copyWith(metadataDownloadMode: picked));
+              }
+            },
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.photo_library_outlined),
+            title: const Text('Use MediaStore provided artworks'),
+            subtitle: const Text(
+              'Faster artwork loading, but it can show the wrong cover',
+            ),
+            value: settings.useMediaStoreArtwork,
+            onChanged: (value) =>
+                update((s) => s.copyWith(useMediaStoreArtwork: value)),
+          ),
+          ListTile(
+            leading: const Icon(Icons.cloud_download_outlined),
+            title: const Text('Download missing artwork now'),
+            subtitle: const Text('Look up covers for albums that have none'),
+            onTap: () async {
+              final messenger = ScaffoldMessenger.of(context);
+              final filled =
+                  await ref.read(artworkBackfillProvider).fillMissingArtwork();
+              ref.read(libraryRevisionProvider.notifier).state++;
+              messenger.showSnackBar(
+                SnackBar(
+                  content: Text(
+                    filled == 0
+                        ? 'No missing artwork could be filled'
+                        : 'Filled $filled album cover'
+                            '${filled == 1 ? '' : 's'}',
+                  ),
+                ),
+              );
+            },
+          ),
           ListTile(
             title: const Text('Last.fm API key'),
             subtitle: Text(
@@ -806,6 +1108,18 @@ class SettingsSectionPage extends ConsumerWidget {
             subtitle: const Text('Third-party package licences'),
             onTap: () => showLicensePage(context: context),
           ),
+          const _GroupHeader('Diagnostics'),
+          SwitchListTile(
+            secondary: const Icon(Icons.bug_report_outlined),
+            title: const Text('Crash reports'),
+            subtitle: const Text(
+              'Keep a diagnostic report when the app crashes and show it on '
+              'the next launch',
+            ),
+            value: settings.crashReporting,
+            onChanged: (value) =>
+                update((s) => s.copyWith(crashReporting: value)),
+          ),
         ]);
     }
 
@@ -865,6 +1179,29 @@ class _GroupHeader extends StatelessWidget {
     );
   }
 }
+
+/// Picks one of Oto's five `CutOff` values.
+Future<LibraryCutOff?> _pickCutoff(
+  BuildContext context, {
+  required String title,
+  required LibraryCutOff current,
+}) =>
+    showDialog<LibraryCutOff>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: Text(title),
+        children: [
+          for (final cutoff in LibraryCutOff.values)
+            ListTile(
+              title: Text(cutoff.label),
+              trailing: cutoff == current
+                  ? const Icon(Icons.check_rounded)
+                  : null,
+              onTap: () => Navigator.pop(dialogContext, cutoff),
+            ),
+        ],
+      ),
+    );
 
 Future<String?> _promptText(
   BuildContext context, {

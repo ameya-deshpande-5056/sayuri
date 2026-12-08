@@ -117,6 +117,15 @@ class PlayerState {
 }
 
 /// Coordinates the engine, the queue, ReplayGain, crossfade and the sleep timer.
+/// Pitch to send to the engine: with Oto's `lockPitchToSpeed` the pitch tracks
+/// the speed control, otherwise the two sliders are independent (G41).
+double effectivePitch({
+  required bool lockPitchToSpeed,
+  required double speed,
+  required double pitch,
+}) =>
+    lockPitchToSpeed ? speed : pitch;
+
 class PlayerController extends StateNotifier<PlayerState> {
   PlayerController(this._ref)
       : _db = _ref.read(databaseProvider),
@@ -202,9 +211,21 @@ class PlayerController extends StateNotifier<PlayerState> {
     }
     if (engine == null) return;
     engine.setSpeed(settings.speed);
-    engine.setPitch(settings.pitch);
+    engine.setPitch(_effectivePitch);
     _pushEqualizer();
   }
+
+  /// The pitch the engine should apply.
+  ///
+  /// With "lock pitch to speed" on (G41) the pitch tracks the speed slider, so
+  /// slowing a track down lowers it like a turntable instead of preserving the
+  /// key; otherwise the two controls stay independent.
+  double get _effectivePitch =>
+      effectivePitch(
+        lockPitchToSpeed: _settings.lockPitchToSpeed,
+        speed: _settings.speed,
+        pitch: _settings.pitch,
+      );
 
   void _replaceEngine(AudioEngine next) {
     unawaited(_cancelCrossfade());
@@ -245,6 +266,8 @@ class PlayerController extends StateNotifier<PlayerState> {
       bassBoostDb: boost.bassShelfDb,
       virtualizerStrength: boost.virtualizerStrength,
       preampDb: preamp,
+      volumeBoostDb: _settings.volumeBoostDb,
+      reverb: _settings.reverbPreset,
     );
   }
 
@@ -260,11 +283,18 @@ class PlayerController extends StateNotifier<PlayerState> {
     if (songs.isEmpty) return;
     await _cancelCrossfade();
     _history.clear();
+    // "Keep shuffle" (G40): starting a new queue keeps the mode the listener
+    // already chose instead of silently snapping back to sequential play.
+    final effectiveShuffle = shuffle == ShuffleMode.off &&
+            _settings.keepShuffle &&
+            state.shuffle != ShuffleMode.off
+        ? state.shuffle
+        : shuffle;
     final queue = PlayQueue.start(
       songs,
       index: index,
       repeat: repeat,
-      shuffle: shuffle,
+      shuffle: effectiveShuffle,
     );
     state = state.copyWith(
       queue: queue,
@@ -492,7 +522,7 @@ class PlayerController extends StateNotifier<PlayerState> {
       }
     }
     await _engine.setSpeed(_settings.speed);
-    await _engine.setPitch(_settings.pitch);
+    await _engine.setPitch(_effectivePitch);
     await _pushEqualizer();
     await _applyVolume();
     state = state.copyWith(
@@ -517,6 +547,7 @@ class PlayerController extends StateNotifier<PlayerState> {
       current,
       mode: _settings.replayGainMode,
       preampDb: _settings.preampDb,
+      preampWhenMissingDb: _settings.replayGainPreampMissingDb,
       volume: _userVolume,
     );
     await engine.setVolume(volume);
@@ -626,7 +657,7 @@ class PlayerController extends StateNotifier<PlayerState> {
     try {
       await incoming.load(song.path);
       await incoming.setSpeed(_settings.speed);
-      await incoming.setPitch(_settings.pitch);
+      await incoming.setPitch(_effectivePitch);
       await incoming.setEqualizer(_equalizerConfig());
       await incoming.setVolume(0);
       await incoming.play();
@@ -655,12 +686,14 @@ class PlayerController extends StateNotifier<PlayerState> {
       current,
       mode: _settings.replayGainMode,
       preampDb: _settings.preampDb,
+      preampWhenMissingDb: _settings.replayGainPreampMissingDb,
       volume: _userVolume,
     );
     final incomingVolume = ReplayGain.volumeFor(
       _incomingSong!,
       mode: _settings.replayGainMode,
       preampDb: _settings.preampDb,
+      preampWhenMissingDb: _settings.replayGainPreampMissingDb,
       volume: _userVolume,
     );
     await _engine.setVolume(
@@ -695,7 +728,7 @@ class PlayerController extends StateNotifier<PlayerState> {
     _engineSubscription = incoming.stateChanges.listen((_) => _syncFromEngine());
     _errorSubscription = incoming.errors.listen(_reportError);
     await _engine.setSpeed(_settings.speed);
-    await _engine.setPitch(_settings.pitch);
+    await _engine.setPitch(_effectivePitch);
     await _pushEqualizer();
     await _applyVolume();
     if (!mounted) return;
@@ -749,6 +782,7 @@ class PlayerController extends StateNotifier<PlayerState> {
       current,
       mode: _settings.replayGainMode,
       preampDb: _settings.preampDb,
+      preampWhenMissingDb: _settings.replayGainPreampMissingDb,
       volume: _userVolume,
     );
   }

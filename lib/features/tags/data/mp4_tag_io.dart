@@ -166,6 +166,8 @@ class Mp4TagIO {
       artwork: artwork,
       artworkMime: artworkMime,
       lyrics: _nullIfEmpty(lyrics),
+      composer: _nullIfEmpty(extraTags['Composer']),
+      releaseType: _nullIfEmpty(extraTags['ReleaseType']),
       container: 'MP4',
       extraTags: Map.unmodifiable(extraTags),
     );
@@ -423,6 +425,14 @@ class Mp4TagIO {
       ));
     }
     addText('\u00a9lyr', tags.lyrics);
+    addText('\u00a9wrt', tags.composer);
+    if (tags.releaseType != null && tags.releaseType!.trim().isNotEmpty) {
+      out.add(_freeformAtom(
+        'com.apple.iTunes',
+        'RELEASETYPE',
+        tags.releaseType!.trim(),
+      ));
+    }
     if (tags.replayGainTrack != null) {
       out.add(_freeformAtom(
         'com.apple.iTunes',

@@ -39,7 +39,7 @@ void main() {
     addTearDown(db.close);
     // Opening runs the pending migration before answering the first query.
     final version = await db.customSelect('PRAGMA user_version').getSingle();
-    expect(version.data['user_version'], 2);
+    expect(version.data['user_version'], 3);
 
     final songs = await db
         .customSelect(
@@ -66,13 +66,13 @@ void main() {
     expect(names, contains('idx_playlist_songs_song'));
   });
 
-  test('a fresh library starts at version 2 with the indexes', () async {
+  test('a fresh library starts at version 3 with the indexes', () async {
     final db = SayuriDatabase.memory();
     addTearDown(db.close);
     await db.customSelect('SELECT 1').get();
 
     final version = await db.customSelect('PRAGMA user_version').getSingle();
-    expect(version.data['user_version'], 2);
+    expect(version.data['user_version'], 3);
 
     final indexes = await db
         .customSelect("SELECT name FROM sqlite_master WHERE type = 'index'")

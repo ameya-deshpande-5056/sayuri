@@ -39,6 +39,9 @@ const List<(String, String)> nowPlayingThemes = [
   ('shimmer', 'Shimmer'),
   ('editorial', 'Editorial'),
   ('editorialBlur', 'Editorial blur'),
+  ('expressive', 'Expressive'),
+  ('liquid', 'Liquid'),
+  ('mist', 'Mist'),
 ];
 
 String themeLabel(String id) {

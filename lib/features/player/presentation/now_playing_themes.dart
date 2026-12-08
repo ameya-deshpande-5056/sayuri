@@ -69,6 +69,9 @@ class NowPlayingBackground extends ConsumerWidget {
         theme == 'glow' ||
         theme == 'shimmer' ||
         theme == 'editorialBlur' ||
+        theme == 'expressive' ||
+        theme == 'liquid' ||
+        theme == 'mist' ||
         (theme == 'colored' && !isLightColored);
 
     Widget blurredArt(double sigma) {
@@ -167,6 +170,49 @@ class NowPlayingBackground extends ConsumerWidget {
           secondary: secondary,
           animate: playing,
         );
+      case 'expressive':
+        // Material 3 "expressive": a bold tonal field with a large offset
+        // highlight, so the controls sit on colour rather than on the cover.
+        backdrop = Stack(
+          fit: StackFit.expand,
+          children: [
+            ColoredBox(color: _shiftLightness(dominant, -0.12)),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    secondary.withValues(alpha: 0.55),
+                    Colors.transparent,
+                    Colors.black.withValues(alpha: 0.45),
+                  ],
+                  stops: const [0.0, 0.55, 1.0],
+                ),
+              ),
+            ),
+          ],
+        );
+      case 'liquid':
+        backdrop = _LiquidBackdrop(
+          primary: dominant,
+          secondary: secondary,
+          animate: playing,
+        );
+      case 'mist':
+        backdrop = Stack(
+          fit: StackFit.expand,
+          children: [
+            const ColoredBox(color: Color(0xFF14161A)),
+            blurredArt(46),
+            MistBackdrop(
+              primary: dominant,
+              secondary: secondary,
+              baseColor: Colors.transparent,
+              animate: playing,
+            ),
+          ],
+        );
       case 'materialYou':
       case 'materialYou2':
         final amount = isSystemDark
@@ -225,6 +271,119 @@ class NowPlayingBackground extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Slow, overlapping colour waves for the Liquid theme (G38).
+class _LiquidBackdrop extends StatefulWidget {
+  const _LiquidBackdrop({
+    required this.primary,
+    required this.secondary,
+    required this.animate,
+  });
+
+  final Color primary;
+  final Color secondary;
+  final bool animate;
+
+  @override
+  State<_LiquidBackdrop> createState() => _LiquidBackdropState();
+}
+
+class _LiquidBackdropState extends State<_LiquidBackdrop>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 14),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.animate) _controller.repeat();
+  }
+
+  @override
+  void didUpdateWidget(covariant _LiquidBackdrop oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.animate && !_controller.isAnimating) {
+      _controller.repeat();
+    } else if (!widget.animate && _controller.isAnimating) {
+      _controller.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) => DecoratedBox(
+          decoration: BoxDecoration(
+            color: Color.lerp(Colors.black, widget.primary, 0.22),
+          ),
+          child: CustomPaint(
+            painter: _LiquidPainter(
+              t: _controller.value,
+              primary: widget.primary,
+              secondary: widget.secondary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LiquidPainter extends CustomPainter {
+  _LiquidPainter({
+    required this.t,
+    required this.primary,
+    required this.secondary,
+  });
+
+  final double t;
+  final Color primary;
+  final Color secondary;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..style = PaintingStyle.fill;
+    for (var wave = 0; wave < 3; wave++) {
+      final path = Path();
+      final phase = t * math.pi * 2 + wave * 1.7;
+      final baseline = size.height * (0.42 + wave * 0.18);
+      path.moveTo(0, baseline);
+      for (var x = 0.0; x <= size.width; x += 12) {
+        final y = baseline +
+            math.sin((x / size.width) * math.pi * 2.4 + phase) *
+                (18 + wave * 12);
+        path.lineTo(x, y);
+      }
+      path
+        ..lineTo(size.width, size.height)
+        ..lineTo(0, size.height)
+        ..close();
+      paint.color = Color.lerp(
+        primary,
+        secondary,
+        wave / 3,
+      )!
+          .withValues(alpha: 0.32 - wave * 0.06);
+      canvas.drawPath(path, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _LiquidPainter oldDelegate) =>
+      oldDelegate.t != t ||
+      oldDelegate.primary != primary ||
+      oldDelegate.secondary != secondary;
 }
 
 class _GlowBackdrop extends StatefulWidget {

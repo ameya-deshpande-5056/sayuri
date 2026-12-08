@@ -5,6 +5,7 @@ import '../../features/about/presentation/about_page.dart';
 import '../../features/about/presentation/changelog_page.dart';
 import '../../features/albums/presentation/album_detail_page.dart';
 import '../../features/albums/presentation/albums_page.dart';
+import '../../features/artists/presentation/album_artists_page.dart';
 import '../../features/artists/presentation/artist_detail_page.dart';
 import '../../features/artists/presentation/artists_page.dart';
 import '../../features/backup/presentation/backup_page.dart';
@@ -74,6 +75,10 @@ final GoRouter appRouter = GoRouter(
         name: state.uri.queryParameters['name'] ?? 'Unknown album',
         artist: state.uri.queryParameters['artist'] ?? 'Unknown artist',
       ),
+    ),
+    GoRoute(
+      path: AlbumArtistsPage.routeName,
+      builder: (context, state) => const AlbumArtistsPage(),
     ),
     GoRoute(
       path: '/artist',

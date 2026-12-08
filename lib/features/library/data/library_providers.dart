@@ -12,7 +12,9 @@ import '../../../core/settings/app_settings.dart';
 import '../../../core/settings/settings_controller.dart';
 import '../../../core/settings/sort_options.dart';
 import '../../player/data/player_controller.dart';
+import 'library_filters.dart';
 import 'media_scanner.dart';
+import 'song_deletion.dart';
 import 'startup_scan.dart';
 
 // The sort enums live in core settings because the chosen order is persisted
@@ -106,20 +108,54 @@ List<Playlist> sortPlaylists(List<Playlist> playlists, PlaylistSort sort) {
   return sorted;
 }
 
+/// The duration filter chosen in Settings → Library (G35).
+final durationFilterProvider = Provider<DurationFilter>(
+  (ref) => DurationFilter.fromSettings(ref.watch(settingsProvider)),
+);
+
+/// Custom album/artist/playlist covers (G37).
+final artworkOverridesProvider = FutureProvider<Map<String, String>>((ref) {
+  ref.watch(libraryRevisionProvider);
+  return ref.watch(databaseProvider).artworkOverrides();
+});
+
 final allSongsProvider = FutureProvider<List<Song>>((ref) async {
   ref.watch(libraryRevisionProvider);
   final sort = ref.watch(songsSortProvider);
-  return ref.watch(databaseProvider).songs(orderBy: sort.orderBy);
+  final songs = await ref.watch(databaseProvider).songs(orderBy: sort.orderBy);
+  return ref.watch(durationFilterProvider).apply(songs);
 });
 
 final allAlbumsProvider = FutureProvider<List<Album>>((ref) async {
   ref.watch(libraryRevisionProvider);
   final sort = ref.watch(albumSortProvider);
-  final albums = await ref.watch(databaseProvider).albums();
+  final settings = ref.watch(settingsProvider);
+  var albums = await ref.watch(databaseProvider).albums();
+  albums = filterSingles(albums, includeSingles: settings.includeSingles);
+  albums = applyAlbumArtwork(
+    albums,
+    ref.watch(artworkOverridesProvider).valueOrNull ?? const {},
+  );
   return switch (sort) {
     CollectionSort.name => albums
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())),
     CollectionSort.songCount => albums
+      ..sort((a, b) => b.songCount.compareTo(a.songCount)),
+  };
+});
+
+/// Album artists, grouped on the album-artist tag (G36).
+final albumArtistsProvider = FutureProvider<List<AlbumArtist>>((ref) async {
+  ref.watch(libraryRevisionProvider);
+  final settings = ref.watch(settingsProvider);
+  final sort = ref.watch(artistSortProvider);
+  final artists = await ref.watch(databaseProvider).albumArtists(
+        includeSingles: settings.includeSingles,
+      );
+  return switch (sort) {
+    CollectionSort.name => artists
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())),
+    CollectionSort.songCount => artists
       ..sort((a, b) => b.songCount.compareTo(a.songCount)),
   };
 });
@@ -136,9 +172,13 @@ final allArtistsProvider = FutureProvider<List<Artist>>((ref) async {
   ref.watch(libraryRevisionProvider);
   final delimiters = ref.watch(tagDelimitersProvider);
   final sort = ref.watch(artistSortProvider);
-  final artists = await ref
+  var artists = await ref
       .watch(databaseProvider)
       .artists(delimiters: delimiters);
+  artists = applyArtistArtwork(
+    artists,
+    ref.watch(artworkOverridesProvider).valueOrNull ?? const {},
+  );
   return switch (sort) {
     CollectionSort.name => artists
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())),
@@ -224,7 +264,11 @@ final allGenresProvider = FutureProvider<List<Genre>>((ref) async {
 final regularPlaylistsProvider = FutureProvider<List<Playlist>>((ref) async {
   ref.watch(libraryRevisionProvider);
   final sort = ref.watch(playlistSortProvider);
-  final playlists = await ref.watch(databaseProvider).playlists();
+  var playlists = await ref.watch(databaseProvider).playlists();
+  playlists = applyPlaylistArtwork(
+    playlists,
+    ref.watch(artworkOverridesProvider).valueOrNull ?? const {},
+  );
   return sortPlaylists(playlists, sort);
 });
 
@@ -245,21 +289,17 @@ final smartPlaylistSongsProvider =
     FutureProvider.family<List<Song>, SmartPlaylist>((ref, playlist) async {
   ref.watch(libraryRevisionProvider);
   final database = ref.watch(databaseProvider);
+  final settings = ref.watch(settingsProvider);
   final songs = await database.songs();
   return switch (playlist) {
     SmartPlaylist.favorites =>
       songs.where((s) => s.isFavorite).toList(),
-    SmartPlaylist.recentlyAdded => (songs
-          ..sort((a, b) => (b.dateAdded ?? DateTime(0))
-              .compareTo(a.dateAdded ?? DateTime(0))))
-        .take(100)
-        .toList(),
-    SmartPlaylist.recentlyPlayed => (songs
-          ..sort((a, b) => (b.lastPlayed ?? DateTime(0))
-              .compareTo(a.lastPlayed ?? DateTime(0))))
-        .where((s) => s.lastPlayed != null)
-        .take(100)
-        .toList(),
+    // The window is configurable (G46), so "Recently added" can mean the last
+    // week or the last year instead of a fixed slice.
+    SmartPlaylist.recentlyAdded =>
+      recentlyAddedWithin(songs, settings.recentlyAddedCutoff.days),
+    SmartPlaylist.recentlyPlayed =>
+      recentlyPlayedWithin(songs, settings.recentlyPlayedCutoff.days),
     SmartPlaylist.mostPlayed => (songs..sort((a, b) => b.playCount.compareTo(a.playCount)))
         .where((s) => s.playCount > 0)
         .take(100)
@@ -462,7 +502,12 @@ class ScanController extends StateNotifier<ScanState> {
       ..._ref.read(settingsProvider).excludedFolders,
     };
     final excludedSongs = await database.blacklistedSongs();
-    final runner = _scanRunner ?? _defaultScanRunner(database);
+    final runner = _scanRunner ??
+        _defaultScanRunner(
+          database,
+          useMediaStoreArtwork:
+              _ref.read(settingsProvider).useMediaStoreArtwork,
+        );
     try {
       final result = await runner(
         roots: roots,
@@ -496,14 +541,20 @@ class ScanController extends StateNotifier<ScanState> {
   }
 
   /// The production runner: real walk, real tags, real duration probes.
-  static ScanRunner _defaultScanRunner(SayuriDatabase database) {
+  static ScanRunner _defaultScanRunner(
+    SayuriDatabase database, {
+    required bool useMediaStoreArtwork,
+  }) {
     return ({
       required List<String> roots,
       required Set<String> excluded,
       required Set<String> excludedSongs,
       void Function(ScanProgress)? onProgress,
     }) async {
-      if (Platform.isAndroid) {
+      // Oto's "Use MediaStore provided artworks": the MediaStore ingest is the
+      // fast path, but its album art can be the wrong cover. Turning it off
+      // walks the folders instead and reads each file's embedded/folder art.
+      if (Platform.isAndroid && useMediaStoreArtwork) {
         try {
           final support = await getApplicationSupportDirectory();
           final artworkDir = p.join(support.path, 'artwork');
@@ -818,6 +869,30 @@ class LibraryActions {
   Future<void> reorderPlaylist(int playlistId, List<int> songIds) async {
     await _db.reorderPlaylist(playlistId, songIds);
     _bump();
+  }
+
+  /// Removes duplicate songs from a playlist (G33).
+  Future<int> removeDuplicateSongs(int playlistId) async {
+    final removed = await _db.removeDuplicatePlaylistSongs(playlistId);
+    if (removed > 0) _bump();
+    return removed;
+  }
+
+  /// Stores a custom cover for an album, artist or playlist (G37).
+  Future<void> setArtworkOverride(
+    String kind,
+    String key,
+    String? path,
+  ) async {
+    await _db.setArtworkOverride(kind, key, path);
+    _bump();
+  }
+
+  /// Deletes the selected files from the device and the library (G34).
+  Future<DeletionReport> deleteFromDevice(List<Song> songs) async {
+    final report = await SongDeletionService(_db).deleteSongs(songs);
+    _bump();
+    return report;
   }
 
   Future<void> toggleFavorite(Song song) async {

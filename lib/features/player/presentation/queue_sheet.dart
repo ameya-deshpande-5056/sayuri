@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/models/models.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/widgets/common.dart';
+import '../../library/data/library_providers.dart';
 import '../data/player_controller.dart';
 import '../data/queue.dart';
 
@@ -67,6 +68,53 @@ class QueueSheet extends ConsumerWidget {
                         ],
                       ),
                     ),
+                    if (songs.isNotEmpty)
+                      IconButton(
+                        tooltip: 'Save queue as playlist',
+                        onPressed: () async {
+                          final controller = TextEditingController(
+                            text: 'Queue ${DateTime.now().month}/'
+                                '${DateTime.now().day}',
+                          );
+                          final name = await showDialog<String>(
+                            context: context,
+                            builder: (context) => AlertDialog(
+                              title: const Text('Save queue as playlist'),
+                              content: TextField(
+                                controller: controller,
+                                autofocus: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'Playlist name',
+                                ),
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(context),
+                                  child: const Text('Cancel'),
+                                ),
+                                FilledButton(
+                                  onPressed: () => Navigator.pop(
+                                    context,
+                                    controller.text.trim(),
+                                  ),
+                                  child: const Text('Save'),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (name == null || name.isEmpty) return;
+                          final actions = ref.read(libraryActionsProvider);
+                          final id = await actions.createPlaylist(name);
+                          await actions.addToPlaylist(
+                            id,
+                            songs.map((song) => song.id).toList(),
+                          );
+                          if (context.mounted) {
+                            Navigator.pop(context);
+                          }
+                        },
+                        icon: const Icon(Icons.playlist_add_check_rounded),
+                      ),
                     if (songs.isNotEmpty)
                       IconButton(
                         tooltip: 'Clear queue',

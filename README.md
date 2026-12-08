@@ -143,8 +143,9 @@ packaging/         deb/rpm, Arch, AppImage, Flatpak, Inno Setup recipes
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the data flow,
 [docs/STATUS.md](docs/STATUS.md) for the implementation matrix,
-[docs/OTO_GAP_LIST.md](docs/OTO_GAP_LIST.md) for the remaining gaps against the
-decompiled Oto Music 5.1.8, and [docs/GOALS.md](docs/GOALS.md) for the
+[docs/OTO_GAP_LIST.md](docs/OTO_GAP_LIST.md) for the gap register and its
+APK-referenced audit against the decompiled Oto Music 5.1.8 (49/49 closed; the
+remaining device-only steps are listed there), and [docs/GOALS.md](docs/GOALS.md) for the
 product goals and acceptance criteria.
 
 ## Verification status
@@ -152,15 +153,20 @@ product goals and acceptance criteria.
 Proven on this host:
 
 - `flutter analyze`: no issues.
-- `flutter test`: the full suite passes (277 tests), including the palette
+- `flutter test`: the full suite passes (349 tests), including the palette
   generator and theme editor, PLS import/export with sparse indices, the
   startup-scan decision, fast launch delta sync & unmounted-root listening-stats
   preservation, artist & genre delimiter splitting, the exit engine registry,
   the scanner's cover extraction, changelog asset
   loading, local artwork persistence,
   settings search, the home shortcut categories editor and feed row, the
-  v1 → v2 database upgrade, sharing, and the artist portrait/biography lookup
-  with its keyless iTunes and Wikipedia fallbacks.
+  v1 → v2 → v3 database upgrade (composer/release type, artwork overrides),
+  sharing, and the artist portrait/biography lookup with its keyless iTunes and
+  Wikipedia fallbacks. The Oto-parity batch adds duration filters, singles,
+  artwork overrides, TTML lyrics (word spans, background vocals), the six daily
+  mixes and time-of-day mix, delete-from-device, MediaStore playlist import,
+  missing-artwork backfill, the crash reporter and the English/Hindi/Spanish
+  ARB catalogue.
 - `tool/validate_release_surface.py`: 324 checks pass (the release workflow,
   nfpm, Flatpak — including the manifest↔workflow runtime pin — Inno Setup,
   packaging scripts, pubspec pins; the iOS appiconset against `Contents.json`

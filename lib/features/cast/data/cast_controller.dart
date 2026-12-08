@@ -15,6 +15,16 @@ import '../../player/data/player_controller.dart';
 import 'cast_media_server.dart';
 
 /// The Chromecast state exposed to the UI.
+/// Oto delegates reconnection to Cast's `ReconnectionService`; Sayuri makes
+/// the same three attempts itself before handing playback back to the phone
+/// (G28). The policy is pure so it can be asserted without a receiver.
+const int castReconnectAttempts = 3;
+
+Duration castReconnectDelay(int attempt) =>
+    Duration(seconds: attempt * 2);
+
+bool shouldReconnectCast(int attempts) => attempts < castReconnectAttempts;
+
 class CastState {
   const CastState({
     this.devices = const [],
@@ -63,6 +73,12 @@ class CastController extends StateNotifier<CastState> {
   final List<StreamSubscription<Object?>> _subscriptions = [];
   CastMediaServer? _server;
 
+  /// Reconnection state (G28): keep the last device so a dropped session can
+  /// resume instead of dropping the user back to the phone.
+  GoogleCastDevice? _lastDevice;
+  int _reconnectAttempts = 0;
+  bool _reconnecting = false;
+
   bool get isSupported => Platform.isAndroid || Platform.isIOS;
 
   Future<void> _initialize() async {
@@ -86,9 +102,7 @@ class CastController extends StateNotifier<CastState> {
       _subscriptions.add(
         GoogleCastSessionManager.instance.currentSessionStream.listen((session) {
           if (session == null) {
-            _server?.stop();
-            _server = null;
-            state = state.copyWith(clearConnected: true, casting: false);
+            _onSessionEnded();
           }
         }),
       );
@@ -112,6 +126,47 @@ class CastController extends StateNotifier<CastState> {
       state = state.copyWith(error: 'Could not connect to ${device.friendlyName}');
       return;
     }
+    _lastDevice = device;
+    _reconnectAttempts = 0;
+    state = state.copyWith(connected: device, clearError: true);
+    await castCurrent();
+  }
+
+  /// A dropped session first tries to rejoin the same receiver, then releases
+  /// the cast state and hands playback back to the phone (G28).
+  Future<void> _onSessionEnded() async {
+    _server?.stop();
+    _server = null;
+    final device = _lastDevice;
+    if (_reconnecting || device == null ||
+        !shouldReconnectCast(_reconnectAttempts)) {
+      _reconnecting = false;
+      _lastDevice = null;
+      state = state.copyWith(clearConnected: true, casting: false);
+      return;
+    }
+    _reconnecting = true;
+    _reconnectAttempts++;
+    state = state.copyWith(
+      error: 'Reconnecting to ${device.friendlyName}…',
+      casting: false,
+    );
+    await Future<void>.delayed(castReconnectDelay(_reconnectAttempts));
+    if (!mounted) return;
+    var reconnected = false;
+    try {
+      reconnected = await GoogleCastSessionManager.instance
+          .startSessionWithDevice(device);
+    } catch (_) {
+      reconnected = false;
+    }
+    _reconnecting = false;
+    if (!mounted) return;
+    if (!reconnected) {
+      await _onSessionEnded();
+      return;
+    }
+    _reconnectAttempts = 0;
     state = state.copyWith(connected: device, clearError: true);
     await castCurrent();
   }
@@ -174,6 +229,8 @@ class CastController extends StateNotifier<CastState> {
   Future<void> disconnect() async {
     await _server?.stop();
     _server = null;
+    _lastDevice = null;
+    _reconnectAttempts = 0;
     await GoogleCastSessionManager.instance.endSessionAndStopCasting();
     state = state.copyWith(clearConnected: true, casting: false);
     // Hand playback back to the phone after the receiver is released.

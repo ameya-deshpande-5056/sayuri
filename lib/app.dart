@@ -4,17 +4,21 @@ import 'dart:ui' show PointerDeviceKind;
 
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'core/diagnostics/crash_reporter.dart';
 import 'core/router/app_router.dart';
 import 'core/settings/settings_controller.dart';
 import 'core/theme/app_theme.dart';
+import 'l10n/generated/app_localizations.dart';
 import 'features/backup/data/scheduled_backup.dart';
 import 'features/home/data/recommendation_jobs.dart';
 import 'features/library/data/startup_scan.dart';
 import 'features/player/data/engine_registry.dart';
 import 'features/player/data/native_media_session.dart';
 import 'features/player/data/player_controller.dart';
+import 'features/tags/data/artwork_backfill_job.dart';
 import 'features/player/presentation/sliding_player_overlay.dart';
 
 /// Enables 1:1 finger-flow gestures across touch, mouse, stylus, and trackpad.
@@ -49,12 +53,58 @@ class _SayuriAppState extends ConsumerState<SayuriApp>
     WidgetsBinding.instance.addObserver(this);
     // Last chance to close the decoders before the Dart isolate dies.
     _lifecycle = AppLifecycleListener(
-      onDetach: () => unawaited(EngineRegistry.disposeAll()),
+      onDetach: () {
+        unawaited(ref.read(crashReporterProvider).markCleanExit());
+        unawaited(EngineRegistry.disposeAll());
+      },
       onExitRequested: () async {
+        await ref.read(crashReporterProvider).markCleanExit();
         await EngineRegistry.disposeAll();
         return AppExitResponse.exit;
       },
     );
+    // Offer the previous run's diagnostic report once the first frame is up
+    // (G48), so a crash is visible instead of silent.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_maybeShowCrashReport());
+    });
+  }
+
+  Future<void> _maybeShowCrashReport() async {
+    final cached = ref.read(pendingCrashDiagnosticProvider);
+    final reporter = ref.read(crashReporterProvider);
+    final report = cached ?? await reporter.previousCrashReport();
+    if (report == null) return;
+    final context = _playerNavigatorKey.currentContext;
+    if (context == null || !context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Sayuri closed unexpectedly'),
+        content: SingleChildScrollView(
+          child: SelectableText(
+            report.length > 4000
+                ? '${report.substring(0, 4000)}\n…'
+                : report,
+            style: const TextStyle(fontSize: 12),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: report));
+              if (dialogContext.mounted) Navigator.pop(dialogContext);
+            },
+            child: const Text('Copy report'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Dismiss'),
+          ),
+        ],
+      ),
+    );
+    await reporter.clearReport();
   }
 
   @override
@@ -93,6 +143,8 @@ class _SayuriAppState extends ConsumerState<SayuriApp>
       ref.watch(recommendationSchedulerProvider);
       // Populate the library on launch when it is empty or stale (G5).
       ref.watch(startupScanProvider);
+      // Fill missing album art after a scan when the setting is on (G44).
+      ref.watch(artworkBackfillSchedulerProvider);
       // Mirror the player into Android's MediaSession, Android Auto, Wear OS
       // and the home-screen widget.
       ref.watch(nativeMediaSessionProvider);
@@ -115,6 +167,12 @@ class _SayuriAppState extends ConsumerState<SayuriApp>
         return MaterialApp.router(
           title: 'Sayuri',
           debugShowCheckedModeBanner: false,
+          // G16: ARB-backed localisation, with a per-app language override.
+          locale: settings.localeCode.isEmpty
+              ? null
+              : Locale(settings.localeCode),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
           color: isExternalRoute ? Colors.transparent : null,
           scrollBehavior: _SayuriScrollBehavior(),
           themeMode: settings.themeMode,

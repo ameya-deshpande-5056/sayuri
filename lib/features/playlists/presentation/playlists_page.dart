@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -8,10 +9,15 @@ import 'package:go_router/go_router.dart';
 import '../../../core/models/models.dart';
 import '../../../core/widgets/common.dart';
 import '../../../core/widgets/fast_scroller.dart';
+import '../../library/data/artwork_override_store.dart';
 import '../../library/data/library_providers.dart';
 import '../../player/data/player_controller.dart';
 import '../../share/data/share_service.dart';
+import '../../tags/presentation/tag_editor_page.dart'
+    show pickArtworkWithFilePicker;
 
+import '../../player/data/playback_channel.dart';
+import '../data/mediastore_playlist_import.dart';
 import '../data/playlist_import_export.dart';
 
 /// User playlists plus the built-in smart playlists and Favourites.
@@ -159,6 +165,33 @@ class _PlaylistsPageState extends ConsumerState<PlaylistsPage> {
                     },
                     icon: const Icon(Icons.file_download_outlined),
                   ),
+                  if (Platform.isAndroid)
+                    IconButton(
+                      tooltip: 'Import device playlists (MediaStore)',
+                      onPressed: () async {
+                        final messenger = ScaffoldMessenger.of(context);
+                        final entries =
+                            await PlaybackChannel.instance.queryPlaylists();
+                        if (entries == null || entries.isEmpty) return;
+                        final created =
+                            await MediaStorePlaylistImport.importAll(
+                          ref.read(databaseProvider),
+                          entries,
+                        );
+                        ref.invalidate(regularPlaylistsProvider);
+                        messenger.showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              created.isEmpty
+                                  ? 'No new device playlists to import'
+                                  : 'Imported ${created.length} playlist'
+                                      '${created.length == 1 ? '' : 's'}',
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.phone_android_rounded),
+                    ),
                   IconButton.filledTonal(
                     tooltip: 'New playlist',
                     onPressed: create,
@@ -385,6 +418,45 @@ class PlaylistMenu extends ConsumerWidget {
               if (!confirmed) return;
               await actions.deletePlaylist(playlist.id);
               onDeleted?.call();
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.cleaning_services_rounded),
+            title: const Text('Remove duplicate songs'),
+            subtitle: const Text('Keep the first copy of each track'),
+            onTap: () async {
+              final messenger = ScaffoldMessenger.of(context);
+              final removed = await actions.removeDuplicateSongs(playlist.id);
+              if (context.mounted) Navigator.pop(context);
+              messenger.showSnackBar(
+                SnackBar(
+                  content: Text(
+                    removed == 0
+                        ? 'No duplicates in ${playlist.name}'
+                        : 'Removed $removed duplicate'
+                            '${removed == 1 ? '' : 's'}',
+                  ),
+                ),
+              );
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.image_outlined),
+            title: const Text('Choose artwork'),
+            subtitle: const Text('Use a custom cover for this playlist'),
+            onTap: () async {
+              final picked = await pickArtworkWithFilePicker();
+              if (picked == null || !context.mounted) return;
+              final path = await saveArtworkOverrideFile(
+                picked,
+                'playlist-${playlist.id}',
+              );
+              await actions.setArtworkOverride(
+                'playlist',
+                '${playlist.id}',
+                path,
+              );
+              if (context.mounted) Navigator.pop(context);
             },
           ),
           ListTile(

@@ -5,10 +5,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/models/models.dart';
+import '../../../core/settings/settings_controller.dart';
 import '../../library/data/library_providers.dart';
 import '../../tags/data/tag_io.dart';
 import '../presentation/sliding_player_overlay.dart';
 import 'now_playing_widget.dart';
+import 'playback_channel.dart';
 import 'player_controller.dart';
 
 /// Bridges the single Flutter player to the OS media surfaces.
@@ -42,12 +44,12 @@ Future<void> handleNativePlaybackCommand(
   Object? argument,
 ) async {
   final controller = ref.read(playerControllerProvider.notifier);
-  switch (action) {
+  final canonical = canonicalTransportAction(action);
+  if (canonical == null) return;
+  switch (canonical) {
     case 'play':
-    case 'resume':
       await controller.resume();
     case 'pause':
-    case 'stop':
       await controller.pause();
     case 'toggle':
       await controller.toggle();
@@ -63,6 +65,17 @@ Future<void> handleNativePlaybackCommand(
     case 'seek':
       final ms = argument is num ? argument.toInt() : 0;
       await controller.seek(Duration(milliseconds: ms));
+    case 'headsetConnected':
+      // Auto-play on headset/Bluetooth connect (G40) resumes an already-loaded
+      // track; it never starts a new queue by itself.
+      final state = ref.read(playerControllerProvider);
+      if (shouldAutoPlayOnHeadset(
+        enabled: ref.read(settingsProvider).autoPlayOnHeadset,
+        hasSong: state.hasSong,
+        playing: state.playing,
+      )) {
+        await controller.resume();
+      }
     case 'playId':
       final id = '$argument';
       final songs = await ref.read(allSongsProvider.future);
@@ -158,6 +171,22 @@ void _bind(Ref ref, MethodChannel channel, {required bool withLibrary}) {
   ref.listen(playerControllerProvider, (previous, next) {
     channel.invokeMethod<void>('state', mediaStatePayload(next));
   }, fireImmediately: true);
+
+  if (withLibrary) {
+    // Lock-screen cover visibility and blur (G39).
+    ref.listen(
+      settingsProvider.select(
+        (s) => (s.lockscreenArtwork, s.lockscreenBlur),
+      ),
+      (previous, next) {
+        PlaybackChannel.instance.pushDisplayOptions(
+          showArtwork: next.$1,
+          blurArtwork: next.$2,
+        );
+      },
+      fireImmediately: true,
+    );
+  }
 }
 
 /// The state payload the OS media surfaces receive.

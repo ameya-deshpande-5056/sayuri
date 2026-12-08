@@ -19,6 +19,8 @@ class AudioTags {
     this.year,
     this.trackNumber,
     this.discNumber,
+    this.composer,
+    this.releaseType,
     this.replayGainTrack,
     this.replayGainAlbum,
     this.duration,
@@ -40,6 +42,12 @@ class AudioTags {
   final int? year;
   final int? trackNumber;
   final int? discNumber;
+
+  /// Writer credit (ID3 TCOM, Vorbis COMPOSER, MP4 ©wrt) and the release kind
+  /// (Album/EP/Single/Live/Remix) the tag editor exposes (G43).
+  final String? composer;
+  final String? releaseType;
+
   final double? replayGainTrack;
   final double? replayGainAlbum;
   final Duration? duration;
@@ -63,6 +71,8 @@ class AudioTags {
     int? year,
     int? trackNumber,
     int? discNumber,
+    String? composer,
+    String? releaseType,
     double? replayGainTrack,
     double? replayGainAlbum,
     String? lyrics,
@@ -76,6 +86,8 @@ class AudioTags {
         year: year ?? this.year,
         trackNumber: trackNumber ?? this.trackNumber,
         discNumber: discNumber ?? this.discNumber,
+        composer: composer ?? this.composer,
+        releaseType: releaseType ?? this.releaseType,
         replayGainTrack: replayGainTrack ?? this.replayGainTrack,
         replayGainAlbum: replayGainAlbum ?? this.replayGainAlbum,
         duration: duration,
@@ -511,6 +523,10 @@ class TagIO {
       year: int.tryParse(comments['date'] ?? comments['year'] ?? ''),
       trackNumber: _trackFrom(comments['tracknumber']),
       discNumber: _trackFrom(comments['discnumber']),
+      composer: _nullIfEmpty(comments['composer']),
+      releaseType: _nullIfEmpty(
+        comments['releasetype'] ?? comments['musicbrainz_albumtype'],
+      ),
       replayGainTrack: _gainFromText(comments['replaygain_track_gain']),
       replayGainAlbum: _gainFromText(comments['replaygain_album_gain']),
       duration: duration,
@@ -640,6 +656,10 @@ class TagIO {
       year: int.tryParse(comments['date'] ?? ''),
       trackNumber: _trackFrom(comments['tracknumber']),
       discNumber: _trackFrom(comments['discnumber']),
+      composer: _nullIfEmpty(comments['composer']),
+      releaseType: _nullIfEmpty(
+        comments['releasetype'] ?? comments['musicbrainz_albumtype'],
+      ),
       replayGainTrack: _gainFromText(comments['replaygain_track_gain']),
       replayGainAlbum: _gainFromText(comments['replaygain_album_gain']),
       duration: duration,
@@ -777,6 +797,10 @@ class TagIO {
       text('TRCK', tags.trackNumber.toString());
     }
     if (tags.discNumber != null) text('TPOS', tags.discNumber.toString());
+    text('TCOM', tags.composer);
+    if (tags.releaseType != null && tags.releaseType!.trim().isNotEmpty) {
+      frames.add(_userTextFrame('RELEASETYPE', tags.releaseType!.trim()));
+    }
     if (tags.replayGainTrack != null) {
       frames.add(_userTextFrame('REPLAYGAIN_TRACK_GAIN', '${tags.replayGainTrack} dB'));
     }
@@ -1456,6 +1480,10 @@ class _Id3Frames {
         year: TagIO._yearFrom(yearText),
         trackNumber: TagIO._trackFrom(trackText),
         discNumber: TagIO._trackFrom(discText),
+        composer: TagIO._nullIfEmpty(extraTags['Composer']),
+        releaseType: TagIO._nullIfEmpty(
+          extraTags['RELEASETYPE'] ?? extraTags['RELEASETYPE '],
+        ),
         replayGainTrack: rgTrack,
         replayGainAlbum: rgAlbum,
         artwork: artwork,

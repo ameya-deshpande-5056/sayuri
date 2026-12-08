@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Per-app language entry point. Sayuri's UI ships in English today (G16 is
-  still open), so that is the only locale Android should offer; adding a locale
-  here without strings would advertise a translation that does not exist.
+  Per-app language entry point (G16). The Flutter UI ships English, Hindi and
+  Spanish strings (lib/l10n/app_*.arb); only locales that have strings are
+  advertised here, so Android never offers a language the app cannot render.
 -->
 <locale-config xmlns:android="http://schemas.android.com/apk/res/android">
     <locale android:name="en" />
+    <locale android:name="hi" />
+    <locale android:name="es" />
 </locale-config>

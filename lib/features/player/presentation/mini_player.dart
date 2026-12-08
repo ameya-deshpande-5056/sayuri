@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/settings/settings_controller.dart';
 import '../../../core/widgets/common.dart';
 import '../data/player_controller.dart';
 import 'player_sheet.dart';
@@ -15,6 +16,9 @@ class MiniPlayer extends ConsumerWidget {
     final controller = ref.read(playerControllerProvider.notifier);
     final song = state.current;
     final scheme = Theme.of(context).colorScheme;
+    // Optional transport buttons in the collapsed player (G39).
+    final extraControls =
+        ref.watch(settingsProvider.select((s) => s.miniPlayerExtraControls));
     final visible = song != null;
 
     return AnimatedSize(
@@ -75,6 +79,15 @@ class MiniPlayer extends ConsumerWidget {
                                 ],
                               ),
                             ),
+                            // Oto's `showExtraControls` adds previous *and*
+                            // forward; without it the mini player only has the
+                            // play/pause button.
+                            if (extraControls)
+                              IconButton(
+                                tooltip: 'Previous',
+                                onPressed: controller.skipToPrevious,
+                                icon: const Icon(Icons.skip_previous_rounded),
+                              ),
                             IconButton(
                               tooltip: state.playing ? 'Pause' : 'Play',
                               onPressed: controller.toggle,
@@ -90,11 +103,12 @@ class MiniPlayer extends ConsumerWidget {
                                           : Icons.play_arrow_rounded,
                                     ),
                             ),
-                            IconButton(
-                              tooltip: 'Next',
-                              onPressed: controller.skipToNext,
-                              icon: const Icon(Icons.skip_next_rounded),
-                            ),
+                            if (extraControls)
+                              IconButton(
+                                tooltip: 'Next',
+                                onPressed: controller.skipToNext,
+                                icon: const Icon(Icons.skip_next_rounded),
+                              ),
                           ],
                         ),
                       ),

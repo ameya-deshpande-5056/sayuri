@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import '../../../core/settings/app_settings.dart';
+
 /// A live description of the tone controls the player should apply.
 ///
 /// Bands are normalised so the engine layer does not need to know about the
@@ -12,6 +14,8 @@ class EqualizerConfig {
     this.bassBoostDb = 0,
     this.virtualizerStrength = 0,
     this.preampDb = 0,
+    this.volumeBoostDb = 0,
+    this.reverb = ReverbPreset.off,
   });
 
   static const none = EqualizerConfig();
@@ -29,11 +33,19 @@ class EqualizerConfig {
   /// Headroom in dB so boosted bands cannot clip; applied as a linear gain.
   final double preampDb;
 
+  /// Output gain applied before the safety limiter, in dB (G47).
+  final double volumeBoostDb;
+
+  /// Echo/reverb character applied after the widener (G47).
+  final ReverbPreset reverb;
+
   bool get isActive =>
       (enabled && gains.any((gain) => gain.abs() >= 0.05)) ||
       bassBoostDb.abs() >= 0.05 ||
       virtualizerStrength >= 0.01 ||
-      preampDb.abs() >= 0.05;
+      preampDb.abs() >= 0.05 ||
+      volumeBoostDb >= 0.05 ||
+      reverb != ReverbPreset.off;
 
   /// The mpv/FFmpeg filter graph for the tone controls, or null when flat.
   ///
@@ -78,9 +90,28 @@ class EqualizerConfig {
         ':drymix=0.85',
       );
     }
+    final reverbChain = _reverbChain(reverb);
+    if (reverbChain != null) filters.add(reverbChain);
+    if (volumeBoostDb >= 0.05) {
+      final linear = math.pow(10, volumeBoostDb.clamp(0.0, 24.0) / 20).toDouble();
+      filters.add('volume=volume=${linear.toStringAsFixed(4)}');
+      // Look-ahead limiter after the boost: the gain can exceed 0 dBFS, so the
+      // chain must not clip. The limiter is always last in the graph.
+      filters.add('alimiter=limit=0.95:attack=5:release=60');
+    }
     if (filters.isEmpty) return null;
     return 'lavfi=[${filters.join(',')}]';
   }
+
+  static String? _reverbChain(ReverbPreset preset) => switch (preset) {
+        ReverbPreset.off => null,
+        ReverbPreset.room =>
+          'aecho=in_gain=0.75:out_gain=0.85:delays=40|80:decays=0.35|0.22',
+        ReverbPreset.hall =>
+          'aecho=in_gain=0.70:out_gain=0.90:delays=90|180:decays=0.42|0.28',
+        ReverbPreset.plate =>
+          'aecho=in_gain=0.80:out_gain=0.88:delays=25|55:decays=0.30|0.18',
+      };
 
   /// The complete `af` chain, adding a `scaletempo` stage when pitch shifting.
   ///

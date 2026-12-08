@@ -19,6 +19,8 @@ class Song {
     this.year,
     this.trackNumber,
     this.discNumber,
+    this.composer,
+    this.releaseType,
     this.sizeBytes,
     this.bitrate,
     this.sampleRate,
@@ -44,6 +46,12 @@ class Song {
   final int? year;
   final int? trackNumber;
   final int? discNumber;
+
+  /// Writer credit and release kind (Album/EP/Single/Live/Remix), both edited
+  /// by the tag editor (G43).
+  final String? composer;
+  final String? releaseType;
+
   final Duration duration;
   final int? sizeBytes;
   final int? bitrate;
@@ -90,6 +98,8 @@ class Song {
     int? year,
     int? trackNumber,
     int? discNumber,
+    String? composer,
+    String? releaseType,
     Duration? duration,
     String? artworkPath,
     double? replayGainTrack,
@@ -110,6 +120,8 @@ class Song {
       year: year ?? this.year,
       trackNumber: trackNumber ?? this.trackNumber,
       discNumber: discNumber ?? this.discNumber,
+      composer: composer ?? this.composer,
+      releaseType: releaseType ?? this.releaseType,
       duration: duration ?? this.duration,
       sizeBytes: sizeBytes,
       bitrate: bitrate,
@@ -147,6 +159,16 @@ class Album {
   final int? year;
   final String? artworkPath;
   final List<int> songIds;
+
+  Album copyWith({String? artworkPath}) => Album(
+        name: name,
+        artist: artist,
+        songCount: songCount,
+        duration: duration,
+        year: year,
+        artworkPath: artworkPath ?? this.artworkPath,
+        songIds: songIds,
+      );
 }
 
 /// An artist with at least one track in the library.
@@ -164,6 +186,14 @@ class Artist {
   final int albumCount;
   final String? artworkPath;
   final List<int> songIds;
+
+  Artist copyWith({String? artworkPath}) => Artist(
+        name: name,
+        songCount: songCount,
+        albumCount: albumCount,
+        artworkPath: artworkPath ?? this.artworkPath,
+        songIds: songIds,
+      );
 }
 
 /// A genre, grouped on the configured genre delimiters.
@@ -201,6 +231,7 @@ class Playlist {
     this.isFavorite = false,
     this.songCount = 0,
     this.updatedAt,
+    this.artworkPath,
     this.songIds = const [],
   });
 
@@ -211,7 +242,23 @@ class Playlist {
   final bool isFavorite;
   final int songCount;
   final DateTime? updatedAt;
+
+  /// Custom cover chosen for this playlist (G37); null uses the first song's
+  /// artwork.
+  final String? artworkPath;
   final List<int> songIds;
+
+  Playlist copyWith({String? artworkPath}) => Playlist(
+        id: id,
+        name: name,
+        description: description,
+        isSmart: isSmart,
+        isFavorite: isFavorite,
+        songCount: songCount,
+        updatedAt: updatedAt,
+        artworkPath: artworkPath ?? this.artworkPath,
+        songIds: songIds,
+      );
 
   bool get isFavorites => id == favoritesPlaylistId;
 

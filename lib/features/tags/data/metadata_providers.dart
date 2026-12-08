@@ -265,6 +265,80 @@ class WikipediaArtistProvider implements ArtistMetadataProvider {
   }
 }
 
+/// Wikidata: the artist portrait through SPARQL (G44).
+///
+/// Oto's `C1731` queries Wikidata as
+/// `SELECT ?image WHERE { ?item wdt:P434 "<mbid>". ?item wdt:P18 ?image. }`
+/// (`rest/wikidata/models/SparqlResponse`), then rewrites an `http://` result to
+/// `https://`. Sayuri does not always have the MusicBrainz id, so the query
+/// matches by the artist's English label (`rdfs:label`), still asks for the P18
+/// image and still rewrites the scheme. The result is an **image**, not a
+/// biography: Wikipedia remains the prose provider.
+class WikidataArtistProvider implements ArtistMetadataProvider {
+  WikidataArtistProvider(this._client);
+
+  final http.Client _client;
+
+  @override
+  String get id => 'wikidata_artist';
+
+  @override
+  String get label => 'Wikidata';
+
+  static const _artistClasses = [
+    'wd:Q5', // human
+    'wd:Q215380', // musical group
+    'wd:Q5741069', // musical duo
+    'wd:Q2088357', // musical ensemble
+  ];
+
+  @override
+  Future<List<ArtistMetadataCandidate>> searchByName(String name) async {
+    if (name.trim().isEmpty) return const [];
+    final escaped = name.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
+    final query = '''
+SELECT ?image WHERE {
+  ?item rdfs:label "$escaped"@en .
+  ?item wdt:P31 ?type .
+  VALUES ?type { ${_artistClasses.join(' ')} }
+  ?item wdt:P18 ?image .
+}
+LIMIT 1
+''';
+    final uri = Uri.https('query.wikidata.org', '/sparql', {
+      'query': query,
+      'format': 'json',
+    });
+    final response = await _client.get(
+      uri,
+      headers: const {
+        'User-Agent': 'Sayuri/1.0 (music player)',
+        'Accept': 'application/sparql-results+json',
+      },
+    ).timeout(const Duration(seconds: 15));
+    if (response.statusCode != 200) return const [];
+    final json = jsonDecode(response.body) as Map<String, dynamic>;
+    final bindings =
+        ((json['results'] as Map?)?['bindings'] as List?) ?? const [];
+    if (bindings.isEmpty) return const [];
+    final first = bindings.first as Map;
+    final rawImage = ((first['image'] as Map?)?['value'] as String?)?.trim();
+    if (rawImage == null || rawImage.isEmpty) return const [];
+    // Commons returns `http://`; Oto upgrades it so Android's cleartext policy
+    // does not drop the portrait.
+    final image = rawImage.startsWith('http://')
+        ? rawImage.replaceFirst('http://', 'https://')
+        : rawImage;
+    return [
+      ArtistMetadataCandidate(
+        source: label,
+        name: name,
+        imageUrl: image,
+      ),
+    ];
+  }
+}
+
 /// Merges candidate results from every provider that answered.
 ///
 /// The first portrait and the first biography each win, so a Last.fm answer
@@ -316,6 +390,7 @@ final artistMetadataProvidersProvider =
     // personal key; it answers without a request when the key is empty.
     LastFmArtistProvider(client, key),
     ItunesArtistProvider(client),
+    WikidataArtistProvider(client),
     WikipediaArtistProvider(client),
   ];
 });
