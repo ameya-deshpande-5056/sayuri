@@ -1,13 +1,15 @@
 name: sayuri
 description: "Sayuri — a clean-room, open-source music player for your own library."
 publish_to: 'none'
-version: 0.0.4+4
+version: 0.0.5+5
 
 environment:
   sdk: ^3.5.0
 
 dependencies:
   flutter:
+    sdk: flutter
+  flutter_localizations:
     sdk: flutter
   collection: ^1.18.0
   drift: ^2.20.0
@@ -58,6 +60,7 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  generate: true
   assets:
     # One changelog: the in-app "What's new" page and the release workflow both
     # read this file, so they cannot drift apart.

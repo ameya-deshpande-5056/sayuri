@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.0.5 — 2026-12-08
+
+Every row of the Oto Music 5.1.8 gap register is now closed, and each one was
+re-audited against the APK's own classes and string ids (the audit table,
+citations and the device-only steps live in `docs/OTO_GAP_LIST.md`).
+
+- Localisation: `flutter_localizations` + ARB catalogues for **English, Hindi and
+  Spanish**, a per-app language override (System default), and localised shell
+  navigation and Settings section titles.
+- Library: duration range filter, Album artists page with an **Include singles**
+  toggle, custom artwork for albums/artists/playlists, **Delete from device**
+  with a scoped-storage consent request, playlist **Remove duplicate songs**,
+  **Save queue as playlist**, and Android MediaStore playlist import.
+- Schema v3 (composer, release type, artwork overrides) with a migration test
+  that upgrades a real v1 database file through v2 and v3.
+- Lyrics: TTML parsing (word spans, frame timestamps, `ttm:role="x-bg"`
+  background vocals) and `.ttml` sidecars rendered under the main line.
+- Now Playing: **14 themes**, including the new Expressive, Liquid, Mist and
+  Material You 2 backdrops.
+- Home: Daily Mix One–Six plus a Morning/Afternoon/Evening/Late-night mix, with
+  Oto's own labels, and configurable Last-added / Recently-played windows.
+- Tags: Composer and Release type everywhere (ID3, Vorbis, MP4), and a
+  side-by-side "Yours vs Source" merge sheet for online lookups.
+- Metadata: Wikidata artist images (`wdt:P18`, https rewrite), an Oto-style
+  Always / Wi-Fi only / Never download mode, and automatic missing-artwork
+  backfill after a scan.
+- Playback: 0–12 dB volume boost with a look-ahead limiter, 0–1000 bass and
+  virtualizer scales, lock pitch to speed, a separate preamp for tracks without
+  ReplayGain, auto-play on headset connect, keep-shuffle across queues,
+  optional mini-player previous/next buttons, lock-screen artwork and blur
+  toggles, and Cast sessions that rejoin a dropped receiver (3 attempts, 2 s
+  backoff) instead of falling back to the phone immediately.
+- Diagnostics: opt-in crash reports (Oto's `acra.enable` default of off) written
+  under `crash_logs/` with ten-file retention, surfaced on the next launch.
+- Responsive layouts: shared 600/720 dp breakpoints, a navigation rail and wider
+  grids, and two-pane landscape Now Playing and detail screens.
+- iOS: the widget extension's embed phase is ordered ahead of Flutter's "Thin
+  Binary" phase so Xcode no longer reports "Cycle inside Runner"; the IPA job
+  now builds and uploads `Sayuri-<version>-ios-unsigned.ipa`.
+
 ## 0.0.4 — 2026-12-08
 
 - Floating popup external audio player (`ExternalPlayerActivity` +
