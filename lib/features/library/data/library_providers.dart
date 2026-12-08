@@ -628,32 +628,46 @@ class ScanController extends StateNotifier<ScanState> {
       }
     }
 
-    for (final entry in ungrouped) {
-      final path = entry['path'] as String?;
-      if (path == null || path.isEmpty) continue;
-      final songId = (entry['songId'] as num?)?.toInt() ?? -1;
-      final albumId = (entry['albumId'] as num?)?.toInt() ?? -1;
-      try {
-        final resolved = await channel.invokeMethod<String>(
-          'resolveSongArtwork',
-          {
-            'songId': songId,
-            'albumId': albumId,
-            'songPath': path,
-            'artworkDir': artworkDir,
-          },
-        );
-        if (resolved != null && resolved.isNotEmpty) {
-          final paths = albumId > 0 ? (byAlbum[albumId] ?? [path]) : [path];
-          for (final p in paths) {
-            await database.updateSongArtwork(p, resolved);
+    // Resolve in small concurrent chunks so MediaStoreScanner's worker pool
+    // runs in parallel and SQLite commits one transaction per batch instead of
+    // one fsync + stream rebuild per song.
+    const batchSize = 8;
+    for (var i = 0; i < ungrouped.length; i += batchSize) {
+      final end = (i + batchSize).clamp(0, ungrouped.length);
+      final chunk = ungrouped.sublist(i, end);
+      final batchUpdates = <String, String>{};
+      var missingPlugin = false;
+
+      await Future.wait(chunk.map((entry) async {
+        final path = entry['path'] as String?;
+        if (path == null || path.isEmpty) return;
+        final songId = (entry['songId'] as num?)?.toInt() ?? -1;
+        final albumId = (entry['albumId'] as num?)?.toInt() ?? -1;
+        try {
+          final resolved = await channel.invokeMethod<String>(
+            'resolveSongArtwork',
+            {
+              'songId': songId,
+              'albumId': albumId,
+              'songPath': path,
+              'artworkDir': artworkDir,
+            },
+          );
+          if (resolved != null && resolved.isNotEmpty) {
+            final paths = albumId > 0 ? (byAlbum[albumId] ?? [path]) : [path];
+            for (final p in paths) {
+              batchUpdates[p] = resolved;
+            }
           }
+        } on MissingPluginException {
+          missingPlugin = true;
+        } on PlatformException {
+          // Ignore single-track artwork errors.
         }
-      } on MissingPluginException {
-        return;
-      } on PlatformException {
-        // Ignore single-track artwork errors.
-      }
+      }));
+
+      if (missingPlugin) return;
+      await database.updateSongsArtworkBatch(batchUpdates);
     }
   }
 }

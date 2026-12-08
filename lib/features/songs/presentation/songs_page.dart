@@ -64,7 +64,7 @@ class _SongsPageState extends ConsumerState<SongsPage> {
             labels: list.map((s) => s.title).toList(),
             child: CustomScrollView(
               controller: _scrollController,
-              cacheExtent: 600,
+              cacheExtent: 250,
               slivers: [
               SliverToBoxAdapter(
                 child: Padding(
@@ -117,7 +117,10 @@ class _SongsPageState extends ConsumerState<SongsPage> {
                   ),
                 ),
               ),
-              SliverList.builder(
+              // Fixed item extent makes OtoFastScroller jumpTo O(1) across
+              // thousands of songs instead of estimating variable heights.
+              SliverFixedExtentList.builder(
+                itemExtent: 72.0,
                 itemCount: list.length,
                 itemBuilder: (context, index) {
                   final song = list[index];

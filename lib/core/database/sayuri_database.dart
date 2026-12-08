@@ -469,6 +469,23 @@ class SayuriDatabase extends GeneratedDatabase {
         ],
       );
 
+  /// Updates artwork paths for many songs in a single SQLite transaction so
+  /// background artwork warming does not pay one fsync and stream tick per song.
+  Future<void> updateSongsArtworkBatch(Map<String, String> pathToArtwork) async {
+    if (pathToArtwork.isEmpty) return;
+    await transaction(() async {
+      for (final entry in pathToArtwork.entries) {
+        await customUpdate(
+          'UPDATE songs SET artwork_path = ? WHERE file_path = ?',
+          variables: [
+            Variable.withString(entry.value),
+            Variable.withString(entry.key),
+          ],
+        );
+      }
+    });
+  }
+
   Future<void> setFavorite(int id, bool favorite) => customUpdate(
         'UPDATE songs SET is_favorite = ? WHERE id = ?',
         variables: [Variable.withBool(favorite), Variable.withInt(id)],

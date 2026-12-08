@@ -59,6 +59,7 @@ class _ArtistsPageState extends ConsumerState<ArtistsPage> {
             labels: list.map((a) => a.name).toList(),
             child: CustomScrollView(
               controller: _scrollController,
+              cacheExtent: 250,
               slivers: [
               SliverToBoxAdapter(
                 child: Padding(
@@ -103,7 +104,8 @@ class _ArtistsPageState extends ConsumerState<ArtistsPage> {
               if (columns == 1)
                 SliverPadding(
                   padding: const EdgeInsets.only(bottom: 96),
-                  sliver: SliverList.builder(
+                  sliver: SliverFixedExtentList.builder(
+                    itemExtent: 72.0,
                     itemCount: list.length,
                     itemBuilder: (context, index) {
                       final artist = list[index];

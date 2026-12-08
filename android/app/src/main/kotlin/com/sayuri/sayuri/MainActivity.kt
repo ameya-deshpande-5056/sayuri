@@ -54,8 +54,15 @@ class MainActivity : FlutterActivity() {
     private var artwork: Bitmap? = null
     private var pendingHandoff: Map<String, Any?>? = null
 
+    override fun finish() {
+        // Move to background instead of destroying the FlutterEngine on back-swipe;
+        // keeps playback alive and avoids media-kit#1477 FFI callback-after-delete.
+        moveTaskToBack(true)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        startService(Intent(this, PlaybackService::class.java))
         val channel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "com.sayuri/playback",
@@ -179,7 +186,10 @@ class MainActivity : FlutterActivity() {
         // The widget and notification show the track's own cover; the launcher
         // icon is only the fallback when a file has no artwork.
         val cover = if (showArtwork) {
-            artworkFor(call.argument<String>("artworkPath"))?.let {
+            artworkFor(
+                call.argument<String>("artworkPath"),
+                call.argument<String>("songPath"),
+            )?.let {
                 if (blurArtwork) blurred(it) else it
             }
         } else {
@@ -205,29 +215,66 @@ class MainActivity : FlutterActivity() {
         PlaybackService.instance?.update(state, metadata)
     }
 
-    /** Decodes [path] once, capped so a RemoteViews update stays small. */
-    private fun artworkFor(path: String?): Bitmap? {
-        if (path.isNullOrEmpty()) {
+    /** Decodes [path] (or embedded art from [songPath]) once, capped at 256 px. */
+    private fun artworkFor(path: String?, songPath: String? = null): Bitmap? {
+        val cacheKey = path?.takeIf { it.isNotEmpty() } ?: songPath?.takeIf { it.isNotEmpty() }
+        if (cacheKey == null) {
             artworkPath = null
             artwork = null
             return null
         }
-        if (path == artworkPath) return artwork
-        artworkPath = path
-        artwork = runCatching {
+        if (cacheKey == artworkPath && artwork != null) return artwork
+        artworkPath = cacheKey
+        artwork = if (!path.isNullOrEmpty()) {
+            decodeSampledFile(path)
+        } else {
+            null
+        } ?: if (!songPath.isNullOrEmpty()) {
+            decodeEmbeddedArtwork(songPath)
+        } else {
+            null
+        }
+        return artwork
+    }
+
+    private fun decodeSampledFile(path: String): Bitmap? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        var sample = 1
+        while (bounds.outWidth / sample > 256 || bounds.outHeight / sample > 256) {
+            sample *= 2
+        }
+        BitmapFactory.decodeFile(
+            path,
+            BitmapFactory.Options().apply { inSampleSize = sample },
+        )
+    }.getOrNull()
+
+    private fun decodeEmbeddedArtwork(songPath: String): Bitmap? = runCatching {
+        val retriever = android.media.MediaMetadataRetriever()
+        try {
+            if (songPath.startsWith("content://")) {
+                retriever.setDataSource(applicationContext, Uri.parse(songPath))
+            } else {
+                retriever.setDataSource(songPath.removePrefix("file://"))
+            }
+            val bytes = retriever.embeddedPicture ?: return@runCatching null
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(path, bounds)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             var sample = 1
             while (bounds.outWidth / sample > 256 || bounds.outHeight / sample > 256) {
                 sample *= 2
             }
-            BitmapFactory.decodeFile(
-                path,
+            BitmapFactory.decodeByteArray(
+                bytes,
+                0,
+                bytes.size,
                 BitmapFactory.Options().apply { inSampleSize = sample },
             )
-        }.getOrNull()
-        return artwork
-    }
+        } finally {
+            retriever.release()
+        }
+    }.getOrNull()
 
     /** Cheap box blur: downscale/upscale is enough for a lock-screen backdrop. */
     private fun blurred(source: Bitmap): Bitmap {

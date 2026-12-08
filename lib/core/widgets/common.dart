@@ -306,6 +306,7 @@ class MarqueeText extends StatefulWidget {
     this.velocity = 32.0,
     this.gap = 48.0,
     this.pauseDuration = const Duration(milliseconds: 1200),
+    this.fadeColor,
   });
 
   final String text;
@@ -321,6 +322,10 @@ class MarqueeText extends StatefulWidget {
 
   /// Pause at the start before each scroll cycle begins.
   final Duration pauseDuration;
+
+  /// When provided, fades overflowing edges with a gradient overlay instead of
+  /// `ShaderMask` (`saveLayer`), avoiding Impeller subpixel top clipping.
+  final Color? fadeColor;
 
   @override
   State<MarqueeText> createState() => _MarqueeTextState();
@@ -375,6 +380,8 @@ class _MarqueeTextState extends State<MarqueeText>
     _pauseTimer?.cancel();
     _controller?.stop();
     _controller?.value = 0;
+    _loopDistance = 0;
+    _isOverflowing = false;
     if (_scrollController.hasClients) {
       _scrollController.jumpTo(0);
     }
@@ -453,6 +460,8 @@ class _MarqueeTextState extends State<MarqueeText>
         controller: _scrollController,
         scrollDirection: Axis.horizontal,
         physics: const NeverScrollableScrollPhysics(),
+        // Vertical pad prevents Clip.hardEdge / ShaderMask from shaving tall ascenders.
+        padding: const EdgeInsets.symmetric(vertical: 3.0),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -480,6 +489,46 @@ class _MarqueeTextState extends State<MarqueeText>
       return scroller;
     }
 
+    final fadeColor = widget.fadeColor;
+    if (fadeColor != null) {
+      return Stack(
+        alignment: Alignment.centerLeft,
+        children: [
+          scroller,
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: 8,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [fadeColor, fadeColor.withValues(alpha: 0)],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            right: 0,
+            top: 0,
+            bottom: 0,
+            width: 16,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [fadeColor.withValues(alpha: 0), fadeColor],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
     return ShaderMask(
       blendMode: BlendMode.dstIn,
       shaderCallback: (bounds) => const LinearGradient(
@@ -491,7 +540,11 @@ class _MarqueeTextState extends State<MarqueeText>
         ],
         stops: [0.0, 0.03, 0.94, 1.0],
       ).createShader(bounds),
-      child: scroller,
+      // Extra vertical margin ensures ShaderMask's saveLayer never clips ascenders.
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: scroller,
+      ),
     );
   }
 }

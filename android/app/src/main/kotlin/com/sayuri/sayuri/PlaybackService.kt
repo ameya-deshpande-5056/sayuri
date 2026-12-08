@@ -3,6 +3,7 @@ package com.sayuri.sayuri
 import android.app.NotificationChannel
 import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
@@ -10,7 +11,7 @@ import android.media.AudioManager
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ComponentName
-import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -43,7 +44,14 @@ class PlaybackService : MediaBrowserServiceCompat() {
 
     private lateinit var session: MediaSessionCompat
     private var library: List<MediaDescriptionCompat> = emptyList()
-    private var widgetSignature: Triple<String?, String?, Boolean>? = null
+    private data class WidgetSignature(
+        val title: String?,
+        val artist: String?,
+        val playing: Boolean,
+        val artworkId: Int,
+    )
+
+    private var widgetSignature: WidgetSignature? = null
     private val main = Handler(Looper.getMainLooper())
 
     /**
@@ -143,7 +151,11 @@ class PlaybackService : MediaBrowserServiceCompat() {
             ACTION_PAUSE -> PlaybackBridge.send("pause")
             ACTION_NEXT -> PlaybackBridge.send("next")
             ACTION_PREVIOUS -> PlaybackBridge.send("previous")
-            ACTION_STOP -> PlaybackBridge.send("pause")
+            ACTION_STOP -> {
+                PlaybackBridge.send("pause")
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
+            }
         }
         return START_STICKY
     }
@@ -160,10 +172,27 @@ class PlaybackService : MediaBrowserServiceCompat() {
         }
         latestState = state
         updateWidgets(metadata ?: latestMetadata, state)
-        if (state.state == PlaybackStateCompat.STATE_PLAYING ||
+        val notification = if (state.state == PlaybackStateCompat.STATE_PLAYING ||
             state.state == PlaybackStateCompat.STATE_PAUSED
         ) {
-            startForeground(NOTIFICATION_ID, buildNotification(state, metadata))
+            buildNotification(state, metadata)
+        } else {
+            null
+        }
+        if (state.state == PlaybackStateCompat.STATE_PLAYING && notification != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } else if (state.state == PlaybackStateCompat.STATE_PAUSED && notification != null) {
+            // Demote keeping notification so it remains visible and swipeable when paused.
+            stopForeground(STOP_FOREGROUND_DETACH)
+            getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification)
         } else if (state.state == PlaybackStateCompat.STATE_STOPPED) {
             latestMetadata = null
             session.setMetadata(null)
@@ -189,10 +218,13 @@ class PlaybackService : MediaBrowserServiceCompat() {
      * the play state changes — not on every position tick.
      */
     private fun updateWidgets(metadata: MediaMetadataCompat?, state: PlaybackStateCompat) {
-        val signature = Triple(
-            metadata?.getString(MediaMetadataCompat.METADATA_KEY_TITLE),
-            metadata?.getString(MediaMetadataCompat.METADATA_KEY_ARTIST),
-            state.state == PlaybackStateCompat.STATE_PLAYING,
+        val signature = WidgetSignature(
+            title = metadata?.getString(MediaMetadataCompat.METADATA_KEY_TITLE),
+            artist = metadata?.getString(MediaMetadataCompat.METADATA_KEY_ARTIST),
+            playing = state.state == PlaybackStateCompat.STATE_PLAYING,
+            artworkId = System.identityHashCode(
+                metadata?.getBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART),
+            ),
         )
         if (signature == widgetSignature) return
         widgetSignature = signature
@@ -216,7 +248,11 @@ class PlaybackService : MediaBrowserServiceCompat() {
                 CHANNEL_ID,
                 "Playback",
                 NotificationManager.IMPORTANCE_LOW,
-            ).apply { description = "Sayuri playback controls" }
+            ).apply {
+                description = "Sayuri playback controls"
+                enableLights(false)
+                enableVibration(false)
+            }
             getSystemService(NotificationManager::class.java)
                 .createNotificationChannel(channel)
         }
@@ -232,12 +268,14 @@ class PlaybackService : MediaBrowserServiceCompat() {
         val toggle: PendingIntent =
             if (playing) PlaybackBridge.pendingIntent(this, "pause", 1)
             else PlaybackBridge.pendingIntent(this, "play", 2)
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_sayuri)
             .setContentTitle(title)
             .setContentText(artist)
             .setLargeIcon(metadata?.getBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART))
             .setContentIntent(PlaybackBridge.openAppIntent(this))
+            .setDeleteIntent(PlaybackBridge.pendingIntent(this, "stop", 5))
+            .setShowWhen(false)
             .setOnlyAlertOnce(true)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setStyle(
@@ -260,7 +298,14 @@ class PlaybackService : MediaBrowserServiceCompat() {
                 "Next",
                 PlaybackBridge.pendingIntent(this, "next", 4),
             )
-            .build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            builder.addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                getString(android.R.string.cancel),
+                PlaybackBridge.pendingIntent(this, "stop", 5),
+            )
+        }
+        return builder.build()
     }
 
     override fun onDestroy() {

@@ -114,6 +114,10 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
+        if (sayuriOverlayKey.currentState?.isExpanded == true) {
+          sayuriOverlayKey.currentState?.collapse();
+          return;
+        }
         if (_searching) {
           _stopSearch();
           return;

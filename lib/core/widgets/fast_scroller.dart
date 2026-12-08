@@ -8,11 +8,14 @@ class OtoFastScroller extends StatefulWidget {
     required this.controller,
     required this.labels,
     required this.child,
+    // Start below the page header row so the thumb never covers Sort/Shuffle/Grid buttons.
+    this.topPadding = 72.0,
   });
 
   final ScrollController controller;
   final List<String> labels;
   final Widget child;
+  final double topPadding;
 
   @override
   State<OtoFastScroller> createState() => _OtoFastScrollerState();
@@ -119,8 +122,10 @@ class _OtoFastScrollerState extends State<OtoFastScroller> {
     final scheme = Theme.of(context).colorScheme;
     return LayoutBuilder(
       builder: (context, constraints) {
+        final topInset = widget.topPadding;
         final trackHeight =
-            (constraints.maxHeight - _thumbHeight - 24).clamp(40.0, 2000.0);
+            (constraints.maxHeight - _thumbHeight - topInset - 16.0)
+                .clamp(40.0, 2000.0);
 
         return Stack(
           children: [
@@ -129,7 +134,7 @@ class _OtoFastScrollerState extends State<OtoFastScroller> {
               valueListenable: _state,
               builder: (context, s, _) {
                 if (!s.scrollable) return const SizedBox.shrink();
-                final topOffset = 12.0 + (s.ratio * trackHeight);
+                final topOffset = topInset + (s.ratio * trackHeight);
                 return Stack(
                   children: [
                     Positioned(

@@ -469,7 +469,7 @@ class MediaScanner {
       }
       if (existing != null &&
           existing.sizeBytes == sizeBytes &&
-          existing.dateModifiedMs - dateModifiedMs > 2000 &&
+          dateModifiedMs <= existing.dateModifiedMs + 2000 &&
           (existing.artworkPath ?? '') == (artworkPath ?? '')) {
         updated++;
         continue;

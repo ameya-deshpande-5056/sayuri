@@ -282,7 +282,8 @@ class _PlaylistsPageState extends ConsumerState<PlaylistsPage> {
                       message: 'Create one and start adding songs.',
                     ),
                   )
-                : SliverList.builder(
+                : SliverFixedExtentList.builder(
+                    itemExtent: 72.0,
                     itemCount: list.length,
                     itemBuilder: (context, index) {
                       final playlist = list[index];

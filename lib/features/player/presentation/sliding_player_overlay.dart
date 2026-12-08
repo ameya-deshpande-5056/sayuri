@@ -431,7 +431,7 @@ class _CollapsedMiniPlayer extends ConsumerWidget {
             children: [
               Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 6, 8, 6),
+                  padding: const EdgeInsets.fromLTRB(10, 4, 8, 4),
                   child: Row(
                     children: [
                       Expanded(
@@ -456,22 +456,20 @@ class _CollapsedMiniPlayer extends ConsumerWidget {
                                     children: [
                                       MarqueeText(
                                         song.title,
+                                        fadeColor: scheme.surfaceContainerHigh,
                                         style: const TextStyle(
                                           fontSize: 15,
                                           fontWeight: FontWeight.w600,
                                         ),
                                       ),
-                                      const SizedBox(height: 1),
                                       MarqueeText(
                                         song.displayArtist,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall
-                                            ?.copyWith(
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w500,
-                                              color: scheme.onSurfaceVariant,
-                                            ),
+                                        fadeColor: scheme.surfaceContainerHigh,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w500,
+                                          color: scheme.onSurfaceVariant,
+                                        ),
                                       ),
                                     ],
                                   ),

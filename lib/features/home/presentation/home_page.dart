@@ -707,10 +707,31 @@ class _DailyMixes extends ConsumerWidget {
 
   final List<SmartMix> mixes;
 
+  static const _lightPalettes = <(Color bg, Color fg)>[
+    (Color(0xFFD3E3FD), Color(0xFF041E49)), // Cobalt
+    (Color(0xFFC4EED0), Color(0xFF072711)), // Mint
+    (Color(0xFFFFD8E4), Color(0xFF31111D)), // Rose
+    (Color(0xFFFFE0B2), Color(0xFF331B00)), // Amber
+    (Color(0xFFE8DEF8), Color(0xFF21005D)), // Violet
+    (Color(0xFFB2EBF2), Color(0xFF002022)), // Teal
+    (Color(0xFFF9DEDC), Color(0xFF410E0B)), // Coral
+  ];
+
+  static const _darkPalettes = <(Color bg, Color fg)>[
+    (Color(0xFF1F3A60), Color(0xFFD3E3FD)), // Cobalt
+    (Color(0xFF1B4332), Color(0xFFC4EED0)), // Mint
+    (Color(0xFF5C263B), Color(0xFFFFD8E4)), // Rose
+    (Color(0xFF533513), Color(0xFFFFE0B2)), // Amber
+    (Color(0xFF3E2D5F), Color(0xFFE8DEF8)), // Violet
+    (Color(0xFF16434A), Color(0xFFB2EBF2)), // Teal
+    (Color(0xFF5C2320), Color(0xFFF9DEDC)), // Coral
+  ];
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (mixes.isEmpty) return const SizedBox.shrink();
-    final scheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final palettes = isDark ? _darkPalettes : _lightPalettes;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -726,12 +747,13 @@ class _DailyMixes extends ConsumerWidget {
             itemCount: mixes.length,
             itemBuilder: (context, index) {
               final mix = mixes[index];
+              final (cardBg, cardFg) = palettes[index % palettes.length];
               return Padding(
                 padding: const EdgeInsets.only(right: 12),
                 child: SizedBox(
                   width: 240,
                   child: Material(
-                    color: scheme.secondaryContainer,
+                    color: cardBg,
                     borderRadius: BorderRadius.circular(22),
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
@@ -751,11 +773,10 @@ class _DailyMixes extends ConsumerWidget {
                           children: [
                             Row(
                               children: [
-                                Icon(Icons.auto_awesome_rounded,
-                                    color: scheme.onSecondaryContainer),
+                                Icon(Icons.auto_awesome_rounded, color: cardFg),
                                 const Spacer(),
                                 Icon(Icons.play_circle_fill_rounded,
-                                    color: scheme.onSecondaryContainer),
+                                    color: cardFg),
                               ],
                             ),
                             const Spacer(),
@@ -767,7 +788,7 @@ class _DailyMixes extends ConsumerWidget {
                                   .textTheme
                                   .titleMedium
                                   ?.copyWith(
-                                    color: scheme.onSecondaryContainer,
+                                    color: cardFg,
                                     fontWeight: FontWeight.w700,
                                   ),
                             ),
@@ -778,8 +799,7 @@ class _DailyMixes extends ConsumerWidget {
                                   .textTheme
                                   .bodySmall
                                   ?.copyWith(
-                                    color: scheme.onSecondaryContainer
-                                        .withValues(alpha: 0.8),
+                                    color: cardFg.withValues(alpha: 0.8),
                                   ),
                             ),
                           ],

@@ -53,4 +53,40 @@ void main() {
 
     expect(scroller.controller?.offset, greaterThan(0.0));
   });
+
+  testWidgets('MarqueeText stops scrolling when updated to short text',
+      (tester) async {
+    Widget buildFor(String title) => MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 200,
+              child: MarqueeText(
+                title,
+                pauseDuration: const Duration(milliseconds: 100),
+                velocity: 60,
+              ),
+            ),
+          ),
+        );
+
+    await tester.pumpWidget(
+      buildFor('A Very Long Song Title That Overflows The Container Width'),
+    );
+    await tester.pump();
+    expect(find.byType(ShaderMask), findsOneWidget);
+
+    await tester.pumpWidget(buildFor('Short'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Short'), findsOneWidget);
+    expect(find.byType(ShaderMask), findsNothing);
+    final scroller = tester.widget<SingleChildScrollView>(
+      find.descendant(
+        of: find.byType(MarqueeText),
+        matching: find.byType(SingleChildScrollView),
+      ),
+    );
+    expect(scroller.controller?.offset, 0.0);
+  });
 }

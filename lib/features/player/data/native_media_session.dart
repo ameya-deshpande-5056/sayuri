@@ -202,6 +202,7 @@ Map<String, Object?> mediaStatePayload(PlayerState state) {
     'artist': song?.displayArtist ?? '',
     'album': song?.album ?? '',
     'artworkPath': song?.artworkPath ?? '',
+    'songPath': song?.path ?? '',
     'durationMs': (song?.duration ?? Duration.zero).inMilliseconds,
     'positionMs': state.position.inMilliseconds,
     'playing': state.playing,
