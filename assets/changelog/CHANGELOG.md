@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.6 — 2026-12-08
+
+- Enhanced playback and artwork handling with batch updates and UI improvements
+- Android: updated MainActivity and PlaybackService for new playback flow
+- Database: schema enhancements and batch operations
+- Library: improved artwork handling, folder scan, and batch updates
+- Widgets: fast scroller and home page improvements
+- Home page: enhanced album/artist browsing
+- Library providers: updated for new playback architecture
+- Player: improved native media session handling
+- Sliding player overlay: UI refinements
+- Playlists: minor updates
+- Tests: marquee text test coverage added
+
 ## 0.0.5 — 2026-12-08
 
 Every row of the Oto Music 5.1.8 gap register is now closed, and each one was
