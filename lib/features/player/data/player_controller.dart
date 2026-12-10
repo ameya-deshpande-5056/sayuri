@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/sayuri_database.dart';
@@ -173,6 +175,9 @@ class PlayerController extends StateNotifier<PlayerState> {
   final List<Song> _history = [];
   Song? _loaded;
   bool _completionHandled = false;
+  bool _wantPlaying = false;
+  bool _advancing = false;
+  bool _crossfadeStarting = false;
   double _userVolume = 1.0;
 
   /// The second decoder used for a true overlap crossfade. Both decks play at
@@ -189,6 +194,7 @@ class PlayerController extends StateNotifier<PlayerState> {
   /// Pause/resume fade (G9): ramping volume on pause and resume so a track
   /// doesn't hard-cut. Configurable in settings via [AppSettings.fadeDurationMs].
   Timer? _fadeTimer;
+  Completer<void>? _fadeCompleter;
   double _targetVolume = 1.0;
 
   AudioEngine get engine => _engine;
@@ -298,6 +304,7 @@ class PlayerController extends StateNotifier<PlayerState> {
   }) async {
     if (songs.isEmpty) return;
     await _cancelCrossfade();
+    _cancelFade();
     _history.clear();
     // "Keep shuffle" (G40): starting a new queue keeps the mode the listener
     // already chose instead of silently snapping back to sequential play.
@@ -312,16 +319,19 @@ class PlayerController extends StateNotifier<PlayerState> {
       repeat: repeat,
       shuffle: effectiveShuffle,
     );
+    _wantPlaying = true;
     state = state.copyWith(
       queue: queue,
       source: source,
       position: Duration.zero,
       duration: queue.current?.duration ?? Duration.zero,
+      playing: true,
       clearError: true,
     );
     await _load(queue.current!);
+    if (!_wantPlaying || _disposed) return;
     await _engine.play();
-    state = state.copyWith(playing: true);
+    if (mounted) state = state.copyWith(playing: _wantPlaying);
   }
 
   Future<void> playSong(
@@ -351,31 +361,40 @@ class PlayerController extends StateNotifier<PlayerState> {
 
   Future<void> resume() async {
     if (!state.hasSong) return;
+    _cancelFade();
+    _wantPlaying = true;
     if (_engine.isCompleted) {
       await _engine.seek(Duration.zero);
     }
+    state = state.copyWith(playing: true);
     // Pause/resume fade (G9): ramp volume up from a low value so a track
     // doesn't hard-cut when resuming.
     if (_settings.fadeDurationMs > 0) {
       await _engine.setVolume(0.0);
+      await _engine.play();
       _targetVolume = _computeVolumeForCurrent();
       await _fadeTimerRamp(_settings.fadeDurationMs, _targetVolume);
+    } else {
+      await _applyVolume();
+      await _engine.play();
     }
-    await _engine.play();
-    state = state.copyWith(playing: true);
   }
 
   Future<void> pause() async {
-    if (_crossfading) await _cancelCrossfade();
+    if (_crossfading || _crossfadeStarting) await _cancelCrossfade();
+    _wantPlaying = false;
+    state = state.copyWith(playing: false);
     // Pause/resume fade (G9): ramp volume down so a track doesn't hard-cut.
     if (_settings.fadeDurationMs > 0) {
       _targetVolume = _computeVolumeForCurrent();
       await _fadeTimerRamp(_settings.fadeDurationMs, 0.0);
     } else {
-      await _engine.setVolume(0.0);
+      _cancelFade();
+      await _engineInstance?.setVolume(0.0);
     }
-    await _engine.pause();
-    state = state.copyWith(playing: false);
+    if (!_wantPlaying && _engineInstance != null) {
+      await _engineInstance!.pause();
+    }
     _recordListen(completed: false);
   }
 
@@ -386,6 +405,7 @@ class PlayerController extends StateNotifier<PlayerState> {
 
   Future<void> skipToNext({bool automatic = false}) async {
     await _cancelCrossfade();
+    _cancelFade();
     final current = state.queue.current;
     if (current != null && automatic && state.repeat == RepeatMode.one) {
       await _engine.seek(Duration.zero);
@@ -395,20 +415,24 @@ class PlayerController extends StateNotifier<PlayerState> {
     _recordListen(completed: automatic);
     final next = state.queue.advance(automatic: automatic);
     if (next == null || !next.hasCurrent) {
-      _history.add(current!);
-      await _engine.pause();
+      if (current != null) _history.add(current);
+      _wantPlaying = false;
+      await _engineInstance?.pause();
       state = state.copyWith(playing: false, position: Duration.zero);
       return;
     }
     if (current != null) _history.add(current);
-    state = state.copyWith(queue: next, position: Duration.zero);
+    _wantPlaying = true;
+    state = state.copyWith(queue: next, position: Duration.zero, playing: true);
     await _load(next.current!);
+    if (!_wantPlaying || _disposed) return;
     await _engine.play();
-    state = state.copyWith(playing: true);
+    if (mounted) state = state.copyWith(playing: _wantPlaying);
   }
 
   Future<void> skipToPrevious({bool restartIfNearStart = true}) async {
     await _cancelCrossfade();
+    _cancelFade();
     if (state.position > const Duration(seconds: 3) || !state.queue.hasPrevious) {
       if (restartIfNearStart || !state.queue.hasPrevious) {
         await seek(Duration.zero);
@@ -422,10 +446,12 @@ class PlayerController extends StateNotifier<PlayerState> {
     }
     final current = state.queue.current;
     if (current != null) await _db.recordSkip(current.id);
-    state = state.copyWith(queue: previous, position: Duration.zero);
+    _wantPlaying = true;
+    state = state.copyWith(queue: previous, position: Duration.zero, playing: true);
     await _load(previous.current!);
+    if (!_wantPlaying || _disposed) return;
     await _engine.play();
-    state = state.copyWith(playing: true);
+    if (mounted) state = state.copyWith(playing: _wantPlaying);
   }
 
   void setRepeat(RepeatMode mode) {
@@ -437,12 +463,16 @@ class PlayerController extends StateNotifier<PlayerState> {
   }
 
   Future<void> jumpToIndex(int index) async {
+    await _cancelCrossfade();
+    _cancelFade();
     final queue = state.queue.jumpTo(index);
     if (!queue.hasCurrent) return;
-    state = state.copyWith(queue: queue, position: Duration.zero);
+    _wantPlaying = true;
+    state = state.copyWith(queue: queue, position: Duration.zero, playing: true);
     await _load(queue.current!);
+    if (!_wantPlaying || _disposed) return;
     await _engine.play();
-    state = state.copyWith(playing: true);
+    if (mounted) state = state.copyWith(playing: _wantPlaying);
   }
 
   void reorderUpcoming(int oldIndex, int newIndex) {
@@ -450,15 +480,19 @@ class PlayerController extends StateNotifier<PlayerState> {
   }
 
   Future<void> removeFromQueue(int index) async {
+    await _cancelCrossfade();
     final wasCurrent = index == state.queue.index;
     final next = state.queue.removeAt(index);
     state = state.copyWith(queue: next);
     if (wasCurrent) {
       if (next.hasCurrent) {
         await _load(next.current!);
-        await _engine.play();
+        if (_wantPlaying && !_disposed) {
+          await _engine.play();
+        }
       } else {
-        await _engine.pause();
+        _wantPlaying = false;
+        await _engineInstance?.pause();
         state = state.copyWith(playing: false);
         await _releaseEngine();
       }
@@ -479,6 +513,9 @@ class PlayerController extends StateNotifier<PlayerState> {
   }
 
   Future<void> clearQueue() async {
+    await _cancelCrossfade();
+    _cancelFade();
+    _wantPlaying = false;
     await _engineInstance?.stop();
     state = PlayerState.empty.copyWith(source: state.source);
     // Nothing is loaded now, so no decoder needs to stay alive. Leaving one
@@ -486,10 +523,57 @@ class PlayerController extends StateNotifier<PlayerState> {
     await _releaseEngine();
   }
 
+  /// Refreshes queued [Song] metadata (such as [Song.isFavorite] or edited tags)
+  /// from the database and drops songs that were deleted or blacklisted.
+  Future<void> refreshQueueFromDatabase() async {
+    if (_disposed || !mounted || state.queue.isEmpty) return;
+    final ids = state.queue.songs.map((s) => s.id).toSet().toList();
+    final fresh = await _db.songsByIds(ids);
+    if (_disposed || !mounted) return;
+    final byId = {for (final s in fresh) s.id: s};
+    final previousCurrentId = state.current?.id;
+    final updatedQueue = state.queue.refreshSongs(byId);
+    if (updatedQueue.isEmpty) {
+      await clearQueue();
+      return;
+    }
+    state = state.copyWith(queue: updatedQueue);
+    final nextCurrent = updatedQueue.current;
+    if (previousCurrentId != null &&
+        nextCurrent != null &&
+        nextCurrent.id != previousCurrentId) {
+      await _load(nextCurrent);
+      if (_wantPlaying && !_disposed) {
+        await _engine.play();
+      }
+    }
+  }
+
   Future<void> setVolume(double volume) async {
-    _userVolume = volume.clamp(0.0, 1.0);
-    state = state.copyWith(volume: _userVolume);
+    final clamped = volume.clamp(0.0, 1.0);
+    if (Platform.isAndroid) {
+      state = state.copyWith(volume: clamped);
+      try {
+        await const MethodChannel('com.sayuri/playback')
+            .invokeMethod<void>('setSystemVolume', {'volume': clamped});
+        if (_userVolume != 1.0) {
+          _userVolume = 1.0;
+          await _applyVolume();
+        }
+        return;
+      } on MissingPluginException {
+        // Fall back to engine volume if the native channel is unavailable.
+      }
+    }
+    _userVolume = clamped;
+    state = state.copyWith(volume: clamped);
     await _applyVolume();
+  }
+
+  /// Updates the displayed slider value to match Android's hardware media
+  /// volume without altering the decoder's internal gain.
+  void syncSystemVolume(double volume) {
+    state = state.copyWith(volume: volume.clamp(0.0, 1.0));
   }
 
   // ------------------------------------------------------- sleep timer --
@@ -571,21 +655,24 @@ class PlayerController extends StateNotifier<PlayerState> {
 
   void _syncFromEngine() {
     if (!mounted) return;
+    final engine = _engineInstance;
+    if (engine == null) return;
     state = state.copyWith(
-      buffering: _engine.isBuffering,
-      playing: _engine.isPlaying && state.playing,
+      buffering: engine.isBuffering,
+      playing: _wantPlaying && !engine.isCompleted,
     );
   }
 
   void _reportError(String message) {
     if (!mounted) return;
+    _wantPlaying = false;
     state = state.copyWith(error: message, playing: false);
   }
 
   // ----------------------------------------------------------------- tick --
 
   void _onTick() {
-    if (!mounted) return;
+    if (!mounted || _advancing) return;
     final current = state.current;
     if (current == null) return;
 
@@ -610,13 +697,14 @@ class PlayerController extends StateNotifier<PlayerState> {
       _completionHandled = true;
       if (_pauseAfterTrack) {
         _pauseAfterTrack = false;
+        _wantPlaying = false;
         _recordListen(completed: true);
         _engine.pause();
         state = next.copyWith(playing: false, position: Duration.zero);
         cancelSleepTimer();
         return;
       }
-      _advanceAfterCompletion();
+      unawaited(_advanceAfterCompletion());
       return;
     }
 
@@ -631,24 +719,35 @@ class PlayerController extends StateNotifier<PlayerState> {
       _pauseAfterTrack = true;
       return;
     }
-    _engine.pause();
+    _wantPlaying = false;
+    _engineInstance?.pause();
     state = state.copyWith(playing: false);
   }
 
   Future<void> _advanceAfterCompletion() async {
-    _recordListen(completed: true);
-    final advanced = state.queue.advance(automatic: true);
-    if (advanced == null || !advanced.hasCurrent) {
-      await _engine.pause();
-      state = state.copyWith(playing: false, position: Duration.zero);
-      if (_settings.gapless) {
-        state = state.copyWith(queue: state.queue);
+    if (_advancing) return;
+    _advancing = true;
+    try {
+      _recordListen(completed: true);
+      final advanced = state.queue.advance(automatic: true);
+      if (advanced == null || !advanced.hasCurrent) {
+        _wantPlaying = false;
+        await _engineInstance?.pause();
+        state = state.copyWith(playing: false, position: Duration.zero);
+        if (_settings.gapless) {
+          state = state.copyWith(queue: state.queue);
+        }
+        return;
       }
-      return;
+      _wantPlaying = true;
+      state = state.copyWith(queue: advanced, position: Duration.zero, playing: true);
+      await _load(advanced.current!);
+      if (!_wantPlaying || _disposed) return;
+      await _engine.play();
+      if (mounted) state = state.copyWith(playing: _wantPlaying);
+    } finally {
+      _advancing = false;
     }
-    state = state.copyWith(queue: advanced, position: Duration.zero, playing: true);
-    await _load(advanced.current!);
-    await _engine.play();
   }
 
   /// Starts or advances a true dual-deck crossfade near the end of the track.
@@ -657,6 +756,7 @@ class PlayerController extends StateNotifier<PlayerState> {
       unawaited(_updateCrossfade(position, duration));
       return;
     }
+    if (_crossfadeStarting || !_wantPlaying) return;
     if (_settings.crossfadeMs <= 0 || duration <= Duration.zero) return;
     if (state.repeat == RepeatMode.one) return;
     final fade = Duration(milliseconds: _settings.crossfadeMs);
@@ -668,28 +768,34 @@ class PlayerController extends StateNotifier<PlayerState> {
   }
 
   Future<void> _beginCrossfade(Song song, Duration fade) async {
-    if (_crossfading) return;
+    if (_crossfading || _crossfadeStarting) return;
+    _crossfadeStarting = true;
     final incoming = _createEngine(_settings);
     try {
       await incoming.load(song.path);
+      if (_disposed || !_crossfadeStarting || !_wantPlaying) {
+        await incoming.dispose();
+        return;
+      }
       await incoming.setSpeed(_settings.speed);
       await incoming.setPitch(_effectivePitch);
       await incoming.setEqualizer(_equalizerConfig());
       await incoming.setVolume(0);
       await incoming.play();
+      if (_disposed || !mounted || !_crossfadeStarting || !_wantPlaying) {
+        await incoming.dispose();
+        return;
+      }
+      _incoming = incoming;
+      _incomingSong = song;
+      _crossfadeWindow = fade;
+      _crossfading = true;
+      state = state.copyWith(crossfading: true);
     } catch (_) {
       await incoming.dispose();
-      return;
+    } finally {
+      _crossfadeStarting = false;
     }
-    if (!mounted) {
-      await incoming.dispose();
-      return;
-    }
-    _incoming = incoming;
-    _incomingSong = song;
-    _crossfadeWindow = fade;
-    _crossfading = true;
-    state = state.copyWith(crossfading: true);
   }
 
   Future<void> _updateCrossfade(Duration position, Duration duration) async {
@@ -759,6 +865,7 @@ class PlayerController extends StateNotifier<PlayerState> {
 
   /// Drops the incoming deck (user skipped, paused or changed the queue).
   Future<void> _cancelCrossfade() async {
+    _crossfadeStarting = false;
     final incoming = _incoming;
     _incoming = null;
     _incomingSong = null;
@@ -803,27 +910,45 @@ class PlayerController extends StateNotifier<PlayerState> {
     );
   }
 
-  /// Ramps the engine volume over [duration] to [target] using a simple
-  /// linear ramp. Cancels any in-flight fade.
-  Future<void> _fadeTimerRamp(int durationMs, double target) async {
+  void _cancelFade() {
     _fadeTimer?.cancel();
+    _fadeTimer = null;
+    final pending = _fadeCompleter;
+    _fadeCompleter = null;
+    if (pending != null && !pending.isCompleted) {
+      pending.complete();
+    }
+  }
+
+  /// Ramps the engine volume over [durationMs] to [target]. Cancels any
+  /// in-flight fade and completes when the ramp finishes or is cancelled.
+  Future<void> _fadeTimerRamp(int durationMs, double target) {
+    _cancelFade();
+    if (durationMs <= 0) {
+      _engineInstance?.setVolume(target);
+      _targetVolume = target;
+      return Future.value();
+    }
+    final completer = Completer<void>();
+    _fadeCompleter = completer;
     final start = DateTime.now();
     final startVol =
         _engineInstance?.volume ?? (target > 0 ? 1.0 : 0.0);
-    // Start from a known point: if we're ramping up, begin near zero; if down,
-    // begin at current volume.
-    double currentVol = (target > 0) ? 0.0 : startVol;
-    if (target <= 0) currentVol = startVol;
+    final currentVol = (target > 0) ? 0.0 : startVol;
 
     _fadeTimer = Timer.periodic(const Duration(milliseconds: 16), (timer) {
-      final elapsed = DateTime.now().difference(start).inMilliseconds;
-      if (elapsed >= durationMs) {
-        timer.cancel();
-        _engine.setVolume(target);
-        _targetVolume = target;
+      if (_disposed) {
+        _cancelFade();
         return;
       }
-      _engine.setVolume(
+      final elapsed = DateTime.now().difference(start).inMilliseconds;
+      if (elapsed >= durationMs) {
+        _engineInstance?.setVolume(target);
+        _targetVolume = target;
+        _cancelFade();
+        return;
+      }
+      _engineInstance?.setVolume(
         fadeVolumeAt(
           elapsedMs: elapsed,
           durationMs: durationMs,
@@ -832,6 +957,7 @@ class PlayerController extends StateNotifier<PlayerState> {
         ),
       );
     });
+    return completer.future;
   }
 
   bool _disposed = false;
@@ -840,6 +966,7 @@ class PlayerController extends StateNotifier<PlayerState> {
   /// one. Callers that empty the queue use this to keep "no current song"
   /// meaning "no native player", which is what the exit path relies on.
   Future<void> _releaseEngine() async {
+    _cancelFade();
     final engine = _engineInstance;
     _engineInstance = null;
     await _engineSubscription?.cancel();
@@ -855,6 +982,8 @@ class PlayerController extends StateNotifier<PlayerState> {
     if (_disposed) return;
     _disposed = true;
     _ticker.cancel();
+    _cancelFade();
+    _crossfadeStarting = false;
     await _incoming?.dispose();
     _incoming = null;
     await _releaseEngine();

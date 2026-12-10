@@ -168,6 +168,8 @@ final GoRouter appRouter = GoRouter(
         return TagEditorPage(
           songId: int.tryParse(state.uri.queryParameters['song'] ?? '') ?? -1,
           songIds: songIds,
+          albumName: state.uri.queryParameters['album'],
+          albumArtist: state.uri.queryParameters['artist'],
         );
       },
     ),

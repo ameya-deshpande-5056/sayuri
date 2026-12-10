@@ -48,7 +48,6 @@ class HomePage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final rows = ref.watch(homeRowsProvider);
     final songs = ref.watch(allSongsProvider);
-    final pinned = ref.watch(pinnedItemsProvider);
 
     return RefreshIndicator(
       onRefresh: () async {
@@ -100,12 +99,6 @@ class HomePage extends ConsumerWidget {
                     ),
                   ),
                 ],
-              ),
-              pinned.maybeWhen(
-                data: (items) => items.isEmpty
-                    ? const SliverToBoxAdapter(child: SizedBox.shrink())
-                    : SliverToBoxAdapter(child: _PinnedRow(items: items)),
-                orElse: () => const SliverToBoxAdapter(child: SizedBox.shrink()),
               ),
               const SliverToBoxAdapter(child: SizedBox(height: 24)),
             ],
@@ -472,6 +465,20 @@ class _HomeRowSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
+    final settings = ref.watch(settingsProvider);
+    if (row.kind == HomeRowKind.shortcuts) {
+      return HomeShortcutSection(
+        categories: settings.shortcutCategories,
+        onSelected: (shortcut) => _ShortcutActions(ref).run(shortcut, context),
+      );
+    }
+    if (row.kind == HomeRowKind.pinned) {
+      return ref.watch(pinnedItemsProvider).maybeWhen(
+            data: (items) =>
+                items.isEmpty ? const SizedBox.shrink() : _PinnedRow(items: items),
+            orElse: () => const SizedBox.shrink(),
+          );
+    }
     if (row.kind == HomeRowKind.listeningStats) {
       return const _StatsCard();
     }
@@ -522,12 +529,14 @@ class _HomeRowSection extends ConsumerWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Icon(
-                    Icons.arrow_forward_rounded,
-                    size: 20,
-                    color: scheme.primary,
-                  ),
+                  if (settings.showSeeAllButton) ...[
+                    const SizedBox(width: 10),
+                    Icon(
+                      Icons.arrow_forward_rounded,
+                      size: 20,
+                      color: scheme.primary,
+                    ),
+                  ],
                 ],
               ),
             ),

@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,7 +17,9 @@ import '../../library/data/library_providers.dart';
 import '../../player/data/player_controller.dart';
 import '../../../core/layout/breakpoints.dart';
 import '../../player/presentation/player_sheet.dart';
+import '../../player/presentation/queue_sheet.dart';
 import '../../player/presentation/sliding_player_overlay.dart';
+import '../../share/data/share_service.dart';
 import 'selection.dart';
 
 /// The root shell: drawer, expandable search, bottom navigation, mini player,
@@ -30,10 +34,6 @@ class LibraryShell extends ConsumerStatefulWidget {
 }
 
 class _LibraryShellState extends ConsumerState<LibraryShell> {
-  final TextEditingController _searchController = TextEditingController();
-  final FocusNode _searchFocus = FocusNode();
-  bool _searching = false;
-
   /// Nav labels come from the ARB catalogue (G16); the key is the route name.
   static String _navLabel(BuildContext context, String key) {
     final l10n = l10nFor(context);
@@ -59,19 +59,6 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
     'folders': ('Folders', Icons.folder_outlined, Icons.folder_rounded),
   };
 
-  @override
-  void dispose() {
-    _searchController.dispose();
-    _searchFocus.dispose();
-    super.dispose();
-  }
-
-  void _stopSearch() {
-    setState(() => _searching = false);
-    _searchController.clear();
-    ref.read(searchQueryProvider.notifier).state = '';
-  }
-
   /// Moves the task to the background on Android instead of finishing the
   /// activity or killing playback when the user presses Back at root.
   Future<void> _moveToBackground() async {
@@ -88,6 +75,8 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
     final selection = ref.watch(selectionProvider);
+    final albumSelection = ref.watch(albumSelectionProvider);
+    final artistSelection = ref.watch(artistSelectionProvider);
     final hasSong =
         ref.watch(playerControllerProvider.select((s) => s.current != null));
     final scheme = Theme.of(context).colorScheme;
@@ -118,12 +107,16 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
           sayuriOverlayKey.currentState?.collapse();
           return;
         }
-        if (_searching) {
-          _stopSearch();
-          return;
-        }
         if (selection.isNotEmpty) {
           ref.read(selectionProvider.notifier).clear();
+          return;
+        }
+        if (albumSelection.isNotEmpty) {
+          ref.read(albumSelectionProvider.notifier).clear();
+          return;
+        }
+        if (artistSelection.isNotEmpty) {
+          ref.read(artistSelectionProvider.notifier).clear();
           return;
         }
         if (widget.shell.currentIndex != 0) {
@@ -135,7 +128,7 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
       child: Scaffold(
         drawer: const SayuriDrawer(),
         onDrawerChanged: (open) => sayuriRouteObserver.isDrawerOpen.value = open,
-        appBar: _searching ? _searchAppBar(context) : _appBar(context, activeKey),
+        appBar: _appBar(context, activeKey),
         body: Row(
           children: [
             if (isTabletOrWide)
@@ -169,17 +162,7 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
             Expanded(
               child: Column(
                 children: [
-                  Expanded(
-                    child: Stack(
-                      children: [
-                        widget.shell,
-                        if (_searching)
-                          Positioned.fill(
-                            child: _SearchOverlay(onClose: _stopSearch),
-                          ),
-                      ],
-                    ),
-                  ),
+                  Expanded(child: widget.shell),
                   if (hasSong)
                     const SizedBox(
                       height: SlidingPlayerOverlayState.miniPlayerHeight,
@@ -216,8 +199,12 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
 
   PreferredSizeWidget _appBar(BuildContext context, String? key) {
     final selection = ref.watch(selectionProvider);
+    final albumSelection = ref.watch(albumSelectionProvider);
+    final artistSelection = ref.watch(artistSelectionProvider);
     final scan = ref.watch(scanControllerProvider);
     if (selection.isNotEmpty) return _selectionAppBar(context);
+    if (albumSelection.isNotEmpty) return _albumSelectionAppBar(context);
+    if (artistSelection.isNotEmpty) return _artistSelectionAppBar(context);
     final scheme = Theme.of(context).colorScheme;
     return AppBar(
       automaticallyImplyLeading: false,
@@ -272,38 +259,6 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
     );
   }
 
-  PreferredSizeWidget _searchAppBar(BuildContext context) {
-    return AppBar(
-      leading: IconButton(
-        onPressed: _stopSearch,
-        icon: const Icon(Icons.arrow_back_rounded),
-      ),
-      titleSpacing: 0,
-      title: TextField(
-        controller: _searchController,
-        focusNode: _searchFocus,
-        autofocus: true,
-        textInputAction: TextInputAction.search,
-        decoration: const InputDecoration(
-          hintText: 'Songs, albums, artists, genres…',
-          border: InputBorder.none,
-        ),
-        onChanged: (value) =>
-            ref.read(searchQueryProvider.notifier).state = value,
-      ),
-      actions: [
-        if (_searchController.text.isNotEmpty)
-          IconButton(
-            onPressed: () {
-              _searchController.clear();
-              ref.read(searchQueryProvider.notifier).state = '';
-            },
-            icon: const Icon(Icons.close_rounded),
-          ),
-      ],
-    );
-  }
-
   PreferredSizeWidget _selectionAppBar(BuildContext context) {
     final selection = ref.watch(selectionProvider);
     final controller = ref.read(selectionProvider.notifier);
@@ -327,27 +282,35 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
         ),
         IconButton(
           tooltip: 'Play next',
-          onPressed: () => ref
-              .read(playerControllerProvider.notifier)
-              .addToQueue(selectedSongs, next: true),
+          onPressed: () {
+            ref
+                .read(playerControllerProvider.notifier)
+                .addToQueue(selectedSongs, next: true);
+            controller.clear();
+          },
           icon: const Icon(Icons.playlist_play_rounded),
         ),
         IconButton(
           tooltip: 'Add to queue',
-          onPressed: () => ref
-              .read(playerControllerProvider.notifier)
-              .addToQueue(selectedSongs),
+          onPressed: () {
+            ref
+                .read(playerControllerProvider.notifier)
+                .addToQueue(selectedSongs);
+            controller.clear();
+          },
           icon: const Icon(Icons.queue_music_rounded),
         ),
         IconButton(
           tooltip: 'Add to playlist',
-          onPressed: () => showModalBottomSheet<void>(
-            context: context,
-            showDragHandle: true,
-            builder: (_) => AddToPlaylistDialog(
-              songIds: selectedSongs.map((s) => s.id).toList(),
-            ),
-          ),
+          onPressed: () {
+            final ids = selectedSongs.map((s) => s.id).toList();
+            controller.clear();
+            showModalBottomSheet<void>(
+              context: context,
+              showDragHandle: true,
+              builder: (_) => AddToPlaylistDialog(songIds: ids),
+            );
+          },
           icon: const Icon(Icons.playlist_add_rounded),
         ),
         IconButton(
@@ -355,44 +318,368 @@ class _LibraryShellState extends ConsumerState<LibraryShell> {
           onPressed: selectedSongs.isEmpty
               ? null
               : () {
-                  final ids = selectedSongs.map((s) => s.id).join(',');
+                  final ids = selectedSongs.map((s) => s.id).toList();
                   controller.clear();
                   context.push(
-                    selectedSongs.length == 1
-                        ? '/tag-editor?song=${selectedSongs.first.id}'
-                        : '/tag-editor?songs=$ids',
+                    ids.length == 1
+                        ? '/tag-editor?song=${ids.first}'
+                        : '/tag-editor?songs=${ids.join(',')}',
                   );
                 },
           icon: const Icon(Icons.edit_note_rounded),
         ),
         IconButton(
           tooltip: 'Favourite',
-          onPressed: () async {
-            final actions = ref.read(libraryActionsProvider);
-            for (final song in selectedSongs) {
-              if (!song.isFavorite) await actions.toggleFavorite(song);
-            }
-            controller.clear();
-          },
+          onPressed: selectedSongs.isEmpty
+              ? null
+              : () async {
+                  final toFavorite =
+                      selectedSongs.where((s) => !s.isFavorite).toList();
+                  if (toFavorite.isNotEmpty) {
+                    await ref
+                        .read(libraryActionsProvider)
+                        .setFavorites(toFavorite, true);
+                  }
+                  controller.clear();
+                },
           icon: const Icon(Icons.favorite_border_rounded),
         ),
         IconButton(
           tooltip: 'Blacklist selected',
-          onPressed: () async {
-            final actions = ref.read(libraryActionsProvider);
-            for (final song in selectedSongs) {
-              await actions.setSongBlacklisted(song.path, true);
-            }
-            controller.clear();
-          },
+          onPressed: selectedSongs.isEmpty
+              ? null
+              : () async {
+                  final paths = [for (final s in selectedSongs) s.path];
+                  final actions = ref.read(libraryActionsProvider);
+                  final messenger = ScaffoldMessenger.of(context);
+                  controller.clear();
+                  await actions.setSongsBlacklisted(paths, true);
+                  messenger.showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        'Blacklisted ${paths.length} song${paths.length == 1 ? '' : 's'}',
+                      ),
+                      action: SnackBarAction(
+                        label: 'Undo',
+                        onPressed: () =>
+                            actions.setSongsBlacklisted(paths, false),
+                      ),
+                    ),
+                  );
+                },
           icon: const Icon(Icons.block_rounded),
+        ),
+        IconButton(
+          tooltip: 'Delete from device',
+          onPressed: selectedSongs.isEmpty
+              ? null
+              : () async {
+                  final targets = List<Song>.of(selectedSongs);
+                  final messenger = ScaffoldMessenger.of(context);
+                  final confirmed = await confirm(
+                    context,
+                    title:
+                        'Delete ${targets.length} song${targets.length == 1 ? '' : 's'}?',
+                    message:
+                        'The selected audio files will be removed from this device. This cannot be undone.',
+                    action: 'Delete',
+                  );
+                  if (!confirmed) return;
+                  controller.clear();
+                  final report = await ref
+                      .read(libraryActionsProvider)
+                      .deleteFromDevice(targets);
+                  messenger.showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        report.hasFailures
+                            ? 'Deleted ${report.deleted}/${targets.length} (${report.failed.first.error})'
+                            : 'Deleted ${report.deleted} song${report.deleted == 1 ? '' : 's'}',
+                      ),
+                    ),
+                  );
+                },
+          icon: const Icon(Icons.delete_forever_rounded),
+        ),
+      ],
+    );
+  }
+
+  PreferredSizeWidget _albumSelectionAppBar(BuildContext context) {
+    final selection = ref.watch(albumSelectionProvider);
+    final controller = ref.read(albumSelectionProvider.notifier);
+    final albums = ref.watch(allAlbumsProvider).valueOrNull ?? const <Album>[];
+    final selectedAlbums = [
+      for (final album in albums)
+        if (selection.contains(albumSelectionKey(album))) album,
+    ];
+
+    Future<List<Song>> resolveSongs() async {
+      final ids = <int>[
+        for (final album in selectedAlbums) ...album.songIds,
+      ];
+      if (ids.isEmpty) return const [];
+      return ref.read(databaseProvider).songsByIds(ids);
+    }
+
+    return AppBar(
+      leading: IconButton(
+        tooltip: 'Clear selection',
+        onPressed: controller.clear,
+        icon: const Icon(Icons.close_rounded),
+      ),
+      title: Text('${selectedAlbums.length} selected'),
+      actions: [
+        IconButton(
+          tooltip: 'Play next',
+          onPressed: selectedAlbums.isEmpty
+              ? null
+              : () async {
+                  final songs = await resolveSongs();
+                  if (songs.isNotEmpty) {
+                    ref
+                        .read(playerControllerProvider.notifier)
+                        .addToQueue(songs, next: true);
+                  }
+                  controller.clear();
+                },
+          icon: const Icon(Icons.playlist_play_rounded),
+        ),
+        IconButton(
+          tooltip: 'Add to queue',
+          onPressed: selectedAlbums.isEmpty
+              ? null
+              : () async {
+                  final songs = await resolveSongs();
+                  if (songs.isNotEmpty) {
+                    ref
+                        .read(playerControllerProvider.notifier)
+                        .addToQueue(songs);
+                  }
+                  controller.clear();
+                },
+          icon: const Icon(Icons.playlist_add_rounded),
+        ),
+        PopupMenuButton<String>(
+          tooltip: 'More actions',
+          onSelected: (value) async {
+            if (value == 'select_all') {
+              controller.selectAll(albums.map(albumSelectionKey));
+              return;
+            }
+            if (selectedAlbums.isEmpty) return;
+            final messenger = ScaffoldMessenger.of(context);
+            final actions = ref.read(libraryActionsProvider);
+            switch (value) {
+              case 'add_playlist':
+                final songs = await resolveSongs();
+                controller.clear();
+                if (!context.mounted || songs.isEmpty) return;
+                await showModalBottomSheet<void>(
+                  context: context,
+                  showDragHandle: true,
+                  builder: (_) => AddToPlaylistDialog(
+                    songIds: [for (final s in songs) s.id],
+                  ),
+                );
+              case 'share':
+                final songs = await resolveSongs();
+                controller.clear();
+                if (songs.isNotEmpty) {
+                  await ref.read(shareServiceProvider).songFiles(songs);
+                }
+              case 'blacklist':
+                final songs = await resolveSongs();
+                final paths = [for (final s in songs) s.path];
+                controller.clear();
+                if (paths.isEmpty) return;
+                await actions.setSongsBlacklisted(paths, true);
+                messenger.showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      'Blacklisted ${selectedAlbums.length} album${selectedAlbums.length == 1 ? '' : 's'}',
+                    ),
+                    action: SnackBarAction(
+                      label: 'Undo',
+                      onPressed: () =>
+                          actions.setSongsBlacklisted(paths, false),
+                    ),
+                  ),
+                );
+              case 'delete':
+                final songs = await resolveSongs();
+                if (!context.mounted || songs.isEmpty) return;
+                final confirmed = await confirm(
+                  context,
+                  title:
+                      'Delete ${selectedAlbums.length} album${selectedAlbums.length == 1 ? '' : 's'}?',
+                  message:
+                      '${songs.length} audio file${songs.length == 1 ? '' : 's'} will be removed from this device. This cannot be undone.',
+                  action: 'Delete',
+                );
+                if (!confirmed) return;
+                controller.clear();
+                final report = await actions.deleteFromDevice(songs);
+                messenger.showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      report.hasFailures
+                          ? 'Deleted ${report.deleted}/${songs.length} (${report.failed.first.error})'
+                          : 'Deleted ${report.deleted} song${report.deleted == 1 ? '' : 's'}',
+                    ),
+                  ),
+                );
+            }
+          },
+          itemBuilder: (_) => const [
+            PopupMenuItem(
+              value: 'add_playlist',
+              child: Text('Add to playlist'),
+            ),
+            PopupMenuItem(value: 'share', child: Text('Share')),
+            PopupMenuItem(value: 'select_all', child: Text('Select all')),
+            PopupMenuItem(value: 'blacklist', child: Text('Blacklist')),
+            PopupMenuItem(
+              value: 'delete',
+              child: Text('Delete from device'),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  PreferredSizeWidget _artistSelectionAppBar(BuildContext context) {
+    final selection = ref.watch(artistSelectionProvider);
+    final controller = ref.read(artistSelectionProvider.notifier);
+    final artists = ref.watch(allArtistsProvider).valueOrNull ?? const <Artist>[];
+    final selectedNames = [
+      for (final artist in artists)
+        if (selection.contains(artist.name)) artist.name,
+    ];
+
+    Future<List<Song>> resolveSongs() async {
+      final seen = <int>{};
+      final out = <Song>[];
+      for (final name in selectedNames) {
+        final songs = await ref.read(artistSongsProvider(name).future);
+        for (final song in songs) {
+          if (seen.add(song.id)) out.add(song);
+        }
+      }
+      return out;
+    }
+
+    return AppBar(
+      leading: IconButton(
+        tooltip: 'Clear selection',
+        onPressed: controller.clear,
+        icon: const Icon(Icons.close_rounded),
+      ),
+      title: Text('${selectedNames.length} selected'),
+      actions: [
+        IconButton(
+          tooltip: 'Play next',
+          onPressed: selectedNames.isEmpty
+              ? null
+              : () async {
+                  final songs = await resolveSongs();
+                  if (songs.isNotEmpty) {
+                    ref
+                        .read(playerControllerProvider.notifier)
+                        .addToQueue(songs, next: true);
+                  }
+                  controller.clear();
+                },
+          icon: const Icon(Icons.playlist_play_rounded),
+        ),
+        IconButton(
+          tooltip: 'Add to queue',
+          onPressed: selectedNames.isEmpty
+              ? null
+              : () async {
+                  final songs = await resolveSongs();
+                  if (songs.isNotEmpty) {
+                    ref
+                        .read(playerControllerProvider.notifier)
+                        .addToQueue(songs);
+                  }
+                  controller.clear();
+                },
+          icon: const Icon(Icons.playlist_add_rounded),
+        ),
+        PopupMenuButton<String>(
+          tooltip: 'More actions',
+          onSelected: (value) async {
+            if (value == 'select_all') {
+              controller.selectAll(artists.map((a) => a.name));
+              return;
+            }
+            if (selectedNames.isEmpty) return;
+            final messenger = ScaffoldMessenger.of(context);
+            final actions = ref.read(libraryActionsProvider);
+            switch (value) {
+              case 'add_playlist':
+                final songs = await resolveSongs();
+                controller.clear();
+                if (!context.mounted || songs.isEmpty) return;
+                await showModalBottomSheet<void>(
+                  context: context,
+                  showDragHandle: true,
+                  builder: (_) => AddToPlaylistDialog(
+                    songIds: [for (final s in songs) s.id],
+                  ),
+                );
+              case 'share':
+                final songs = await resolveSongs();
+                controller.clear();
+                if (songs.isNotEmpty) {
+                  await ref.read(shareServiceProvider).songFiles(songs);
+                }
+              case 'delete':
+                final songs = await resolveSongs();
+                if (!context.mounted || songs.isEmpty) return;
+                final confirmed = await confirm(
+                  context,
+                  title:
+                      'Delete ${selectedNames.length} artist${selectedNames.length == 1 ? '' : 's'}?',
+                  message:
+                      '${songs.length} audio file${songs.length == 1 ? '' : 's'} will be removed from this device. This cannot be undone.',
+                  action: 'Delete',
+                );
+                if (!confirmed) return;
+                controller.clear();
+                final report = await actions.deleteFromDevice(songs);
+                messenger.showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      report.hasFailures
+                          ? 'Deleted ${report.deleted}/${songs.length} (${report.failed.first.error})'
+                          : 'Deleted ${report.deleted} song${report.deleted == 1 ? '' : 's'}',
+                    ),
+                  ),
+                );
+            }
+          },
+          itemBuilder: (_) => const [
+            PopupMenuItem(
+              value: 'add_playlist',
+              child: Text('Add to playlist'),
+            ),
+            PopupMenuItem(value: 'share', child: Text('Share')),
+            PopupMenuItem(value: 'select_all', child: Text('Select all')),
+            PopupMenuItem(
+              value: 'delete',
+              child: Text('Delete from device'),
+            ),
+          ],
         ),
       ],
     );
   }
 }
 
-/// The left navigation drawer.
+/// The left navigation drawer (Oto `C0852e` / `layout/ij` / `layout/eo`).
 class SayuriDrawer extends ConsumerWidget {
   const SayuriDrawer({super.key});
 
@@ -401,254 +688,297 @@ class SayuriDrawer extends ConsumerWidget {
     final scheme = Theme.of(context).colorScheme;
     final summary = ref.watch(librarySummaryProvider);
     final settings = ref.watch(settingsProvider);
+    final playerState = ref.watch(playerControllerProvider);
     final text = Theme.of(context).textTheme;
+    final width = math.min(360.0, MediaQuery.sizeOf(context).width - 56.0);
+    String currentLocation = '';
+    try {
+      currentLocation = GoRouterState.of(context).uri.path;
+    } catch (_) {}
 
     void go(String path) {
       Navigator.pop(context);
       context.push(path);
     }
 
+    Widget item({
+      required IconData icon,
+      required String label,
+      String? subtitle,
+      int? count,
+      bool active = false,
+      required VoidCallback onTap,
+    }) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 1),
+        child: ListTile(
+          selected: active,
+          selectedTileColor: scheme.secondaryContainer.withValues(alpha: 0.72),
+          selectedColor: scheme.onSecondaryContainer,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+          ),
+          leading: Icon(icon),
+          title: Text(
+            label,
+            style: TextStyle(
+              fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+            ),
+          ),
+          subtitle: subtitle == null ? null : Text(subtitle, style: text.bodySmall),
+          trailing: count != null && count > 0
+              ? Text(
+                  '$count',
+                  style: text.labelMedium?.copyWith(
+                    color: active
+                        ? scheme.onSecondaryContainer
+                        : scheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                )
+              : null,
+          onTap: onTap,
+        ),
+      );
+    }
+
+    final currentSong = playerState.current;
+    final songCount = summary.valueOrNull?.songs;
+    final folderCount = ref.watch(folderTreeProvider).valueOrNull?.length;
+    final queueCount = playerState.queue.length;
+
     return Drawer(
+      width: width,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.horizontal(right: Radius.circular(28)),
+      ),
       child: SafeArea(
         child: ListTileTheme(
           data: const ListTileThemeData(
             dense: true,
-            visualDensity: VisualDensity.compact,
-            contentPadding: EdgeInsets.symmetric(horizontal: 20, vertical: 0),
+            visualDensity: VisualDensity(horizontal: 0, vertical: -3),
+            contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 0),
           ),
           child: ListView(
-          padding: const EdgeInsets.only(bottom: 24),
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Sayuri',
-                    style: text.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.6,
+            padding: const EdgeInsets.only(bottom: 12),
+            children: [
+              if (currentSong != null)
+                InkWell(
+                  onTap: () {
+                    Navigator.pop(context);
+                    sayuriOverlayKey.currentState?.expand();
+                  },
+                  child: SizedBox(
+                    height: 124,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        ImageFiltered(
+                          imageFilter:
+                              ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                          child: AlbumArtwork(
+                            path: currentSong.artworkPath,
+                            label: currentSong.displayAlbum,
+                            size: width,
+                            borderRadius: 0,
+                          ),
+                        ),
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.black.withValues(alpha: 0.35),
+                                Colors.black.withValues(alpha: 0.72),
+                              ],
+                            ),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 16, 20, 14),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              AlbumArtwork(
+                                path: currentSong.artworkPath,
+                                label: currentSong.displayAlbum,
+                                size: 56,
+                                borderRadius: 12,
+                              ),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      currentSong.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: text.titleMedium?.copyWith(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      currentSong.displayArtist,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: text.bodySmall?.copyWith(
+                                        color: Colors.white
+                                            .withValues(alpha: 0.82),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Your library, on your device',
-                    style: text.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  summary.when(
-                    data: (data) => Text(
-                      '${data.songs} songs · ${data.albums} albums · '
-                      '${data.artists} artists',
-                      style: text.labelMedium?.copyWith(
-                        color: scheme.onSurfaceVariant,
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Sayuri',
+                        style: text.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.6,
+                        ),
                       ),
-                    ),
-                    loading: () => const SizedBox(height: 14),
-                    error: (_, __) => const SizedBox.shrink(),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Your library, on your device',
+                        style: text.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      summary.when(
+                        data: (data) => Text(
+                          '${data.songs} songs · ${data.albums} albums · '
+                          '${data.artists} artists',
+                          style: text.labelMedium?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        loading: () => const SizedBox(height: 14),
+                        error: (_, __) => const SizedBox.shrink(),
+                      ),
+                    ],
                   ),
-                ],
+                ),
+              const Divider(height: 1),
+              const SizedBox(height: 4),
+              item(
+                icon: Icons.library_music_rounded,
+                label: 'Library',
+                count: songCount,
+                active: currentLocation == '/home' ||
+                    currentLocation == '/songs' ||
+                    currentLocation == '/albums' ||
+                    currentLocation == '/artists' ||
+                    currentLocation == '/playlists',
+                onTap: () {
+                  Navigator.pop(context);
+                  context.go('/home');
+                },
               ),
-            ),
-            const Divider(),
-            ListTile(
-              leading: const Icon(Icons.category_rounded),
-              title: const Text('Genres'),
-              onTap: () {
-                Navigator.pop(context);
-                context.go('/genres');
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.folder_rounded),
-              title: const Text('Folders'),
-              onTap: () {
-                Navigator.pop(context);
-                context.go('/folders');
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.insights_rounded),
-              title: const Text('Listening stats'),
-              onTap: () => go('/stats'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.equalizer_rounded),
-              title: const Text('Equalizer'),
-              subtitle: Text(
-                '${settings.equalizerBands}-band · AutoEq',
-                style: text.bodySmall,
+              item(
+                icon: Icons.category_rounded,
+                label: 'Genres',
+                active: currentLocation == '/genres',
+                onTap: () {
+                  Navigator.pop(context);
+                  context.go('/genres');
+                },
               ),
-              onTap: () => go('/equalizer'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.bedtime_rounded),
-              title: const Text('Sleep timer'),
-              onTap: () {
-                Navigator.pop(context);
-                showSleepTimerSheet(context);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.settings_rounded),
-              title: const Text('Settings'),
-              onTap: () => go('/settings'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.backup_rounded),
-              title: const Text('Backup & restore'),
-              onTap: () => go('/backup'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.new_releases_outlined),
-              title: const Text("What's new"),
-              onTap: () => go('/changelog'),
-            ),
-            const Divider(),
-            ListTile(
-              leading: const Icon(Icons.info_outline_rounded),
-              title: const Text('About Sayuri'),
-              onTap: () => go('/about'),
-            ),
-          ],
-        ),
+              item(
+                icon: Icons.folder_rounded,
+                label: 'Folders',
+                count: folderCount,
+                active: currentLocation == '/folders',
+                onTap: () {
+                  Navigator.pop(context);
+                  context.go('/folders');
+                },
+              ),
+              item(
+                icon: Icons.queue_music_rounded,
+                label: 'Playing queue',
+                count: queueCount,
+                onTap: () {
+                  Navigator.pop(context);
+                  showQueueSheet(context);
+                },
+              ),
+              const Divider(height: 8),
+              item(
+                icon: Icons.equalizer_rounded,
+                label: 'Equalizer',
+                subtitle: '${settings.equalizerBands}-band · AutoEq',
+                active: currentLocation == '/equalizer',
+                onTap: () => go('/equalizer'),
+              ),
+              item(
+                icon: Icons.insights_rounded,
+                label: 'Listening stats',
+                active: currentLocation == '/stats',
+                onTap: () => go('/stats'),
+              ),
+              item(
+                icon: Icons.bedtime_rounded,
+                label: 'Sleep timer',
+                onTap: () {
+                  Navigator.pop(context);
+                  showSleepTimerSheet(context);
+                },
+              ),
+              item(
+                icon: Icons.refresh_rounded,
+                label: 'Scan media',
+                onTap: () {
+                  Navigator.pop(context);
+                  unawaited(ref.read(scanControllerProvider.notifier).scanAll());
+                },
+              ),
+              const Divider(height: 8),
+              item(
+                icon: Icons.settings_rounded,
+                label: 'Settings',
+                active: currentLocation.startsWith('/settings'),
+                onTap: () => go('/settings'),
+              ),
+              item(
+                icon: Icons.backup_rounded,
+                label: 'Backup & restore',
+                active: currentLocation == '/backup',
+                onTap: () => go('/backup'),
+              ),
+              item(
+                icon: Icons.new_releases_outlined,
+                label: "What's new",
+                active: currentLocation == '/changelog',
+                onTap: () => go('/changelog'),
+              ),
+              item(
+                icon: Icons.info_outline_rounded,
+                label: 'About Sayuri',
+                active: currentLocation == '/about',
+                onTap: () => go('/about'),
+              ),
+            ],
+          ),
         ),
       ),
-    );
-  }
-}
-
-class _SearchOverlay extends ConsumerWidget {
-  const _SearchOverlay({required this.onClose});
-
-  final VoidCallback onClose;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final query = ref.watch(searchQueryProvider);
-    final results = ref.watch(searchResultsProvider);
-    final scheme = Theme.of(context).colorScheme;
-    final player = ref.read(playerControllerProvider.notifier);
-
-    return Material(
-      color: scheme.surface,
-      child: query.trim().isEmpty
-          ? const EmptyState(
-              icon: Icons.search_rounded,
-              title: 'Search your library',
-              message: 'Find songs, albums, artists, genres and playlists instantly.',
-            )
-          : results.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (error, _) => EmptyState(
-                icon: Icons.error_outline_rounded,
-                title: 'Search failed',
-                message: '$error',
-              ),
-              data: (data) {
-                if (data.isEmpty) {
-                  return EmptyState(
-                    icon: Icons.search_off_rounded,
-                    title: 'Nothing matches “$query”',
-                    message: 'Try a different spelling or scan your library.',
-                  );
-                }
-                final groups = <Widget>[];
-                void header(String title) {
-                  groups.add(Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
-                    child: Text(
-                      title,
-                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                            color: scheme.primary,
-                          ),
-                    ),
-                  ));
-                }
-
-                if (data.songs.isNotEmpty) {
-                  header('Songs');
-                  for (final song in data.songs.take(12)) {
-                    groups.add(SongTile(
-                      song: song,
-                      onTap: () {
-                        onClose();
-                        player.playSong(song, context: data.songs);
-                      },
-                    ));
-                  }
-                }
-                if (data.albums.isNotEmpty) {
-                  header('Albums');
-                  for (final album in data.albums) {
-                    groups.add(ListTile(
-                      leading: AlbumArtwork(
-                        path: album.artworkPath,
-                        label: album.name,
-                        size: 44,
-                        borderRadius: 8,
-                      ),
-                      title: Text(album.name),
-                      subtitle: Text(album.artist),
-                      onTap: () {
-                        onClose();
-                        context.push(
-                          '/album?name=${Uri.encodeQueryComponent(album.name)}'
-                          '&artist=${Uri.encodeQueryComponent(album.artist)}',
-                        );
-                      },
-                    ));
-                  }
-                }
-                if (data.artists.isNotEmpty) {
-                  header('Artists');
-                  for (final artist in data.artists) {
-                    groups.add(ListTile(
-                      leading: CircleAvatar(
-                        backgroundColor: scheme.tertiaryContainer,
-                        child: Icon(Icons.person_rounded, color: scheme.onTertiaryContainer),
-                      ),
-                      title: Text(artist.name),
-                      subtitle: Text('${artist.songCount} songs'),
-                      onTap: () {
-                        onClose();
-                        context.push('/artist?name=${Uri.encodeQueryComponent(artist.name)}');
-                      },
-                    ));
-                  }
-                }
-                if (data.genres.isNotEmpty) {
-                  header('Genres');
-                  for (final genre in data.genres) {
-                    groups.add(ListTile(
-                      leading: const Icon(Icons.category_rounded),
-                      title: Text(genre.name),
-                      onTap: () {
-                        onClose();
-                        context.push('/genre?name=${Uri.encodeQueryComponent(genre.name)}');
-                      },
-                    ));
-                  }
-                }
-                if (data.playlists.isNotEmpty) {
-                  header('Playlists');
-                  for (final playlist in data.playlists) {
-                    groups.add(ListTile(
-                      leading: const Icon(Icons.queue_music_rounded),
-                      title: Text(playlist.name),
-                      onTap: () {
-                        onClose();
-                        context.push('/playlist?id=${playlist.id}');
-                      },
-                    ));
-                  }
-                }
-                return ListView(children: groups);
-              },
-            ),
     );
   }
 }

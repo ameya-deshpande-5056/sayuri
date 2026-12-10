@@ -29,6 +29,15 @@ class ShareService {
     ));
   }
 
+  Future<void> songFiles(List<Song> songs, {String? subject}) {
+    if (songs.isEmpty) return Future.value();
+    if (songs.length == 1) return songFile(songs.first);
+    return _launch(ShareParams(
+      files: [for (final s in songs) XFile(s.path, mimeType: 'audio/*')],
+      subject: subject,
+    ));
+  }
+
   Future<void> playlistFile({
     required String name,
     required String contents,

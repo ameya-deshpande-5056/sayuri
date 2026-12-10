@@ -79,6 +79,24 @@ class PlaybackChannel {
     }
   }
 
+  /// Batch-deletes media files through MediaStore with a single system consent
+  /// dialog on Android 11+. Returns null when the platform has no handler.
+  Future<List<bool>?> deleteMediaFiles(List<String> paths) async {
+    if (!_isAndroid) return null;
+    try {
+      final result = await channel.invokeMethod<List<Object?>>(
+        'deleteMediaFiles',
+        {'paths': paths},
+      );
+      if (result == null) return null;
+      return [for (final item in result) item == true];
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return List<bool>.filled(paths.length, false);
+    }
+  }
+
   /// The device's MediaStore playlists as `{name, members: [paths]}`.
   Future<List<Map<dynamic, dynamic>>?> queryPlaylists() async {
     if (!_isAndroid) return null;

@@ -4,18 +4,23 @@ import android.Manifest
 import android.app.Activity
 import android.app.RecoverableSecurityException
 import android.appwidget.AppWidgetManager
+import android.content.BroadcastReceiver
 import android.content.ContentUris
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -43,15 +48,24 @@ class MainActivity : FlutterActivity() {
     private var pendingWriteTempPath: String? = null
     private var pendingDeleteResult: MethodChannel.Result? = null
     private var pendingDeleteUri: Uri? = null
+    private var pendingBatchDeleteResult: MethodChannel.Result? = null
+    private var pendingBatchDeleteCount: Int = 0
+    private var pendingBatchDeleteIndices: List<Int> = emptyList()
+    private var pendingBatchDeleteResults: BooleanArray? = null
+    private var pendingDirectoryPickResult: MethodChannel.Result? = null
+    private var volumeReceiver: BroadcastReceiver? = null
 
     // G39: the lock-screen/notification cover can be hidden or blurred.
     private var showArtwork = true
     private var blurArtwork = false
 
-    // State arrives on every position tick, so the cover is decoded once per
-    // track rather than on every update.
+    // State arrives on every position tick, so the cover, blur and dominant
+    // colour are computed once per track rather than on every update.
     private var artworkPath: String? = null
     private var artwork: Bitmap? = null
+    private var processedArtworkKey: String? = null
+    private var processedArtwork: Bitmap? = null
+    private var processedDominantColor: Int = 0xFF2A2635.toInt()
     private var pendingHandoff: Map<String, Any?>? = null
 
     override fun finish() {
@@ -62,7 +76,6 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        startService(Intent(this, PlaybackService::class.java))
         val channel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "com.sayuri/playback",
@@ -105,6 +118,8 @@ class MainActivity : FlutterActivity() {
                     blurArtwork = call.argument<Boolean>("blurArtwork") ?: false
                     artwork = null
                     artworkPath = null
+                    processedArtworkKey = null
+                    processedArtwork = null
                     result.success(null)
                 }
                 "deleteMediaFile" -> {
@@ -114,6 +129,10 @@ class MainActivity : FlutterActivity() {
                     } else {
                         deleteMediaFile(path, result)
                     }
+                }
+                "deleteMediaFiles" -> {
+                    val paths = call.argument<List<String>>("paths") ?: emptyList()
+                    deleteMediaFiles(paths, result)
                 }
                 "queryPlaylists" -> {
                     result.success(queryPlaylists())
@@ -149,6 +168,17 @@ class MainActivity : FlutterActivity() {
                     result.success(pendingHandoff)
                     pendingHandoff = null
                 }
+                "pickDirectoryTree" -> {
+                    pickDirectoryTree(result)
+                }
+                "getSystemVolume" -> {
+                    result.success(currentSystemVolume())
+                }
+                "setSystemVolume" -> {
+                    val vol = (call.argument<Number>("volume"))?.toDouble() ?: 1.0
+                    setSystemVolume(vol)
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -156,6 +186,7 @@ class MainActivity : FlutterActivity() {
         // Start the MediaBrowserService so Android Auto, Wear, Bluetooth and
         // the media notification have a live session from app start.
         startService(Intent(this, PlaybackService::class.java))
+        registerVolumeReceiver()
     }
 
     private fun pushState(call: io.flutter.plugin.common.MethodCall) {
@@ -164,12 +195,21 @@ class MainActivity : FlutterActivity() {
         if (!hasSong) {
             artworkPath = null
             artwork = null
+            processedArtworkKey = null
+            processedArtwork = null
+            processedDominantColor = 0xFF2A2635.toInt()
             PlaybackService.latestIsFavorite = false
             val stopped = PlaybackStateCompat.Builder()
                 .setActions(ACTIONS)
                 .setState(PlaybackStateCompat.STATE_STOPPED, 0L, 0f)
                 .build()
-            PlaybackService.instance?.update(stopped, null)
+            val service = PlaybackService.instance
+            if (service != null) {
+                service.update(stopped, null)
+            } else {
+                PlaybackService.pendingInitialState = stopped
+                PlaybackService.pendingInitialMetadata = null
+            }
             return
         }
         val artist = call.argument<String>("artist") ?: ""
@@ -185,23 +225,43 @@ class MainActivity : FlutterActivity() {
             .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, duration)
         // The widget and notification show the track's own cover; the launcher
         // icon is only the fallback when a file has no artwork.
-        val cover = if (showArtwork) {
-            artworkFor(
-                call.argument<String>("artworkPath"),
-                call.argument<String>("songPath"),
-            )?.let {
-                if (blurArtwork) blurred(it) else it
-            }
+        val artPathArg = call.argument<String>("artworkPath")
+        val songPathArg = call.argument<String>("songPath")
+        val coverKey = if (showArtwork) {
+            val baseKey = artPathArg?.takeIf { it.isNotEmpty() }
+                ?: songPathArg?.takeIf { it.isNotEmpty() }
+            baseKey?.let { "$it|blur=$blurArtwork" }
         } else {
-            artworkPath = null
-            artwork = null
             null
         }
-        cover?.let {
+        val cover: Bitmap?
+        val dominantColor: Int
+        if (!showArtwork) {
+            artworkPath = null
+            artwork = null
+            processedArtworkKey = null
+            processedArtwork = null
+            processedDominantColor = 0xFF2A2635.toInt()
+            cover = null
+            dominantColor = 0xFF2A2635.toInt()
+        } else if (coverKey != null && coverKey == processedArtworkKey) {
+            cover = processedArtwork
+            dominantColor = processedDominantColor
+        } else {
+            val raw = artworkFor(artPathArg, songPathArg)
+            cover = raw?.let { if (blurArtwork) blurred(it) else it }
+            dominantColor = extractDominantColor(cover)
+            processedArtworkKey = coverKey
+            processedArtwork = cover
+            processedDominantColor = dominantColor
+        }
+        val effectiveCover = cover ?: if (showArtwork) fallbackNotificationArtwork() else null
+        effectiveCover?.let {
             builder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, it)
+            builder.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, it)
         }
         PlaybackService.latestIsFavorite = isFavorite
-        PlaybackService.latestDominantColor = extractDominantColor(cover)
+        PlaybackService.latestDominantColor = dominantColor
         val metadata = builder.build()
         val state = PlaybackStateCompat.Builder()
             .setActions(ACTIONS)
@@ -212,10 +272,16 @@ class MainActivity : FlutterActivity() {
                 if (playing) 1f else 0f,
             )
             .build()
-        PlaybackService.instance?.update(state, metadata)
+        val service = PlaybackService.instance
+        if (service != null) {
+            service.update(state, metadata)
+        } else {
+            PlaybackService.pendingInitialState = state
+            PlaybackService.pendingInitialMetadata = metadata
+        }
     }
 
-    /** Decodes [path] (or embedded art from [songPath]) once, capped at 256 px. */
+    /** Decodes [path] (or embedded/folder art from [songPath]) once, capped at 512 px. */
     private fun artworkFor(path: String?, songPath: String? = null): Bitmap? {
         val cacheKey = path?.takeIf { it.isNotEmpty() } ?: songPath?.takeIf { it.isNotEmpty() }
         if (cacheKey == null) {
@@ -230,24 +296,68 @@ class MainActivity : FlutterActivity() {
         } else {
             null
         } ?: if (!songPath.isNullOrEmpty()) {
-            decodeEmbeddedArtwork(songPath)
+            decodeEmbeddedArtwork(songPath) ?: decodeFolderArtwork(songPath)
         } else {
             null
         }
         return artwork
     }
 
+    private var cachedFallbackArtwork: Bitmap? = null
+
+    private fun fallbackNotificationArtwork(): Bitmap? {
+        cachedFallbackArtwork?.let { return it }
+        return runCatching {
+            val drawable = ContextCompat.getDrawable(this, R.mipmap.ic_launcher) ?: return@runCatching null
+            val size = 256
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(bmp)
+            drawable.setBounds(0, 0, size, size)
+            drawable.draw(canvas)
+            cachedFallbackArtwork = bmp
+            bmp
+        }.getOrNull()
+    }
+
     private fun decodeSampledFile(path: String): Bitmap? = runCatching {
+        val maxPx = MAX_NOTIFICATION_ART_PX
+        if (path.startsWith("content://")) {
+            val uri = Uri.parse(path)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+            var sample = 1
+            while (bounds.outWidth / sample > maxPx || bounds.outHeight / sample > maxPx) {
+                sample *= 2
+            }
+            val decoded = contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(
+                    it,
+                    null,
+                    BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    },
+                )
+            } ?: return@runCatching null
+            return@runCatching scaleDownIfNeeded(decoded, maxPx)
+        }
+        val cleanPath = path.removePrefix("file://")
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(path, bounds)
+        BitmapFactory.decodeFile(cleanPath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
         var sample = 1
-        while (bounds.outWidth / sample > 256 || bounds.outHeight / sample > 256) {
+        while (bounds.outWidth / sample > maxPx || bounds.outHeight / sample > maxPx) {
             sample *= 2
         }
-        BitmapFactory.decodeFile(
-            path,
-            BitmapFactory.Options().apply { inSampleSize = sample },
-        )
+        val decoded = BitmapFactory.decodeFile(
+            cleanPath,
+            BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            },
+        ) ?: return@runCatching null
+        scaleDownIfNeeded(decoded, maxPx)
     }.getOrNull()
 
     private fun decodeEmbeddedArtwork(songPath: String): Bitmap? = runCatching {
@@ -261,20 +371,52 @@ class MainActivity : FlutterActivity() {
             val bytes = retriever.embeddedPicture ?: return@runCatching null
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+            val maxPx = MAX_NOTIFICATION_ART_PX
             var sample = 1
-            while (bounds.outWidth / sample > 256 || bounds.outHeight / sample > 256) {
+            while (bounds.outWidth / sample > maxPx || bounds.outHeight / sample > maxPx) {
                 sample *= 2
             }
-            BitmapFactory.decodeByteArray(
+            val decoded = BitmapFactory.decodeByteArray(
                 bytes,
                 0,
                 bytes.size,
-                BitmapFactory.Options().apply { inSampleSize = sample },
-            )
+                BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                },
+            ) ?: return@runCatching null
+            scaleDownIfNeeded(decoded, maxPx)
         } finally {
             retriever.release()
         }
     }.getOrNull()
+
+    private fun decodeFolderArtwork(songPath: String): Bitmap? {
+        if (songPath.startsWith("content://")) return null
+        val parent = java.io.File(songPath.removePrefix("file://")).parentFile ?: return null
+        if (!parent.isDirectory) return null
+        val names = setOf(
+            "cover.jpg", "cover.jpeg", "cover.png",
+            "folder.jpg", "folder.jpeg", "folder.png",
+            "album.jpg", "album.jpeg", "album.png",
+            "front.jpg", "front.jpeg", "front.png",
+        )
+        val match = parent.listFiles()?.firstOrNull {
+            it.isFile && it.name.lowercase() in names
+        } ?: return null
+        return decodeSampledFile(match.absolutePath)
+    }
+
+    private fun scaleDownIfNeeded(bitmap: Bitmap, maxPx: Int): Bitmap {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= maxPx && h <= maxPx) return bitmap
+        val ratio = minOf(maxPx.toFloat() / w, maxPx.toFloat() / h)
+        val targetW = (w * ratio).toInt().coerceAtLeast(1)
+        val targetH = (h * ratio).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
+    }
 
     /** Cheap box blur: downscale/upscale is enough for a lock-screen backdrop. */
     private fun blurred(source: Bitmap): Bitmap {
@@ -522,6 +664,62 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun deleteMediaFiles(paths: List<String>, result: MethodChannel.Result) {
+        if (paths.isEmpty()) {
+            result.success(emptyList<Boolean>())
+            return
+        }
+        val outcomes = BooleanArray(paths.size)
+        val pendingUris = mutableListOf<Uri>()
+        val pendingIndices = mutableListOf<Int>()
+
+        for ((index, path) in paths.withIndex()) {
+            val uri = findAudioMediaUri(path)
+            if (uri == null) {
+                val file = java.io.File(path)
+                outcomes[index] = runCatching {
+                    !file.exists() || file.delete()
+                }.getOrDefault(false)
+                continue
+            }
+            try {
+                contentResolver.delete(uri, null, null)
+                outcomes[index] = true
+            } catch (security: SecurityException) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    pendingUris.add(uri)
+                    pendingIndices.add(index)
+                } else {
+                    outcomes[index] = false
+                }
+            } catch (_: Exception) {
+                outcomes[index] = false
+            }
+        }
+
+        if (pendingUris.isEmpty()) {
+            result.success(outcomes.toList())
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            pendingBatchDeleteResult?.success(List(pendingBatchDeleteCount) { false })
+            pendingBatchDeleteResult = result
+            pendingBatchDeleteCount = paths.size
+            pendingBatchDeleteIndices = pendingIndices
+            pendingBatchDeleteResults = outcomes
+            startIntentSenderForResult(
+                MediaStore.createDeleteRequest(contentResolver, pendingUris).intentSender,
+                REQUEST_BATCH_DELETE_MEDIA,
+                null,
+                0,
+                0,
+                0,
+            )
+        } else {
+            result.success(outcomes.toList())
+        }
+    }
+
     /** The device's MediaStore playlists, with their member file paths (G46). */
     private fun queryPlaylists(): List<Map<String, Any?>> {
         val out = mutableListOf<Map<String, Any?>>()
@@ -576,6 +774,49 @@ class MainActivity : FlutterActivity() {
         return out
     }
 
+    private fun pickDirectoryTree(result: MethodChannel.Result) {
+        if (pendingDirectoryPickResult != null) {
+            result.error("busy", "Another directory picker is already open", null)
+            return
+        }
+        pendingDirectoryPickResult = result
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PREFIX_URI_PERMISSION,
+            )
+        }
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQUEST_PICK_DIRECTORY_TREE)
+        } catch (e: Exception) {
+            pendingDirectoryPickResult = null
+            result.error("picker_unavailable", e.message, null)
+        }
+    }
+
+    private fun resolveTreeUriPath(treeUri: Uri): String? {
+        return try {
+            val docId = DocumentsContract.getTreeDocumentId(treeUri) ?: return null
+            val parts = docId.split(":", limit = 2)
+            if (parts.isEmpty()) return null
+            val volume = parts[0]
+            val rel = if (parts.size > 1) parts[1].trimStart('/') else ""
+            if (volume.equals("primary", ignoreCase = true)) {
+                if (rel.isEmpty()) "/storage/emulated/0" else "/storage/emulated/0/$rel"
+            } else if (volume.equals("home", ignoreCase = true)) {
+                if (rel.isEmpty()) "/storage/emulated/0/Documents" else "/storage/emulated/0/Documents/$rel"
+            } else if (volume.isNotEmpty()) {
+                if (rel.isEmpty()) "/storage/$volume" else "/storage/$volume/$rel"
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun copyTempToUri(uri: Uri, tempPath: String) {
         val tempFile = java.io.File(tempPath)
         contentResolver.openOutputStream(uri, "wt")?.use { output ->
@@ -591,13 +832,59 @@ class MainActivity : FlutterActivity() {
             pendingDeleteResult = null
             pendingDeleteUri = null
             if (resultCode == Activity.RESULT_OK) {
-                res?.success(
-                    runCatching {
-                        uri != null && contentResolver.delete(uri, null, null) > 0
-                    }.getOrDefault(false),
-                )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    // MediaStore.createDeleteRequest already deletes the item on consent.
+                    res?.success(true)
+                } else {
+                    res?.success(
+                        runCatching {
+                            uri != null && contentResolver.delete(uri, null, null) > 0
+                        }.getOrDefault(false),
+                    )
+                }
             } else {
                 res?.success(false)
+            }
+            return
+        }
+        if (requestCode == REQUEST_BATCH_DELETE_MEDIA) {
+            val res = pendingBatchDeleteResult
+            val outcomes = pendingBatchDeleteResults
+            val indices = pendingBatchDeleteIndices
+            pendingBatchDeleteResult = null
+            pendingBatchDeleteResults = null
+            pendingBatchDeleteIndices = emptyList()
+            pendingBatchDeleteCount = 0
+            if (outcomes != null) {
+                if (resultCode == Activity.RESULT_OK) {
+                    for (idx in indices) {
+                        if (idx in outcomes.indices) outcomes[idx] = true
+                    }
+                }
+                res?.success(outcomes.toList())
+            } else {
+                res?.success(emptyList<Boolean>())
+            }
+            return
+        }
+        if (requestCode == REQUEST_PICK_DIRECTORY_TREE) {
+            val res = pendingDirectoryPickResult
+            pendingDirectoryPickResult = null
+            if (resultCode == Activity.RESULT_OK && data?.data != null) {
+                val treeUri = data.data!!
+                try {
+                    val flags = data.flags and
+                        (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    contentResolver.takePersistableUriPermission(
+                        treeUri,
+                        if (flags != 0) flags else Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                } catch (_: SecurityException) {
+                    // Some providers do not support persistable permissions; still resolve path.
+                }
+                res?.success(resolveTreeUriPath(treeUri) ?: treeUri.toString())
+            } else {
+                res?.success(null)
             }
             return
         }
@@ -648,6 +935,56 @@ class MainActivity : FlutterActivity() {
         return map
     }
 
+    private fun currentSystemVolume(): Double {
+        val am = getSystemService(AudioManager::class.java) ?: return 1.0
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        if (max <= 0) return 1.0
+        val current = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        return (current.toDouble() / max.toDouble()).coerceIn(0.0, 1.0)
+    }
+
+    private fun setSystemVolume(volume: Double) {
+        val am = getSystemService(AudioManager::class.java) ?: return
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        if (max <= 0) return
+        val target = Math.round(volume.coerceIn(0.0, 1.0) * max).toInt().coerceIn(0, max)
+        runCatching {
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+        }
+    }
+
+    private fun registerVolumeReceiver() {
+        if (volumeReceiver != null) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action != "android.media.VOLUME_CHANGED_ACTION") return
+                val streamType = intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1)
+                if (streamType == -1 || streamType == AudioManager.STREAM_MUSIC) {
+                    PlaybackBridge.channel?.invokeMethod(
+                        "systemVolumeChanged",
+                        mapOf("volume" to currentSystemVolume()),
+                    )
+                }
+            }
+        }
+        volumeReceiver = receiver
+        runCatching {
+            registerReceiver(receiver, IntentFilter("android.media.VOLUME_CHANGED_ACTION"))
+        }
+    }
+
+    override fun onDestroy() {
+        volumeReceiver?.let {
+            runCatching { unregisterReceiver(it) }
+            volumeReceiver = null
+        }
+        if (PlaybackBridge.activity?.get() === this) {
+            PlaybackBridge.channel = null
+            PlaybackBridge.activity = null
+        }
+        super.onDestroy()
+    }
+
     companion object {
         const val ACTION_HANDOFF = "com.sayuri.HANDOFF"
         const val EXTRA_HANDOFF_PATH = "handoff_path"
@@ -666,6 +1003,9 @@ class MainActivity : FlutterActivity() {
         const val REQUEST_AUDIO_PERMISSION = 4201
         const val REQUEST_WRITE_MEDIA = 4202
         const val REQUEST_DELETE_MEDIA = 4203
+        const val REQUEST_BATCH_DELETE_MEDIA = 4204
+        const val REQUEST_PICK_DIRECTORY_TREE = 4205
+        const val MAX_NOTIFICATION_ART_PX = 512
 
         const val ACTIONS = PlaybackStateCompat.ACTION_PLAY or
             PlaybackStateCompat.ACTION_PAUSE or

@@ -8,6 +8,7 @@ import '../../albums/presentation/album_detail_page.dart';
 import '../../library/data/library_providers.dart';
 import '../../player/data/player_controller.dart';
 import '../../player/data/queue.dart';
+import '../../shell/presentation/collection_menus.dart';
 import '../../shell/presentation/selection.dart';
 import 'playlists_page.dart';
 
@@ -31,39 +32,52 @@ class PlaylistDetailPage extends ConsumerWidget {
     final songs = ref.watch(playlistSongsProvider(id));
     final actions = ref.read(libraryActionsProvider);
     final player = ref.read(playerControllerProvider.notifier);
+    final selection = ref.watch(selectionProvider);
+    final songList = songs.valueOrNull ?? const <Song>[];
+    final selecting = selection.isNotEmpty &&
+        songList.any((s) => selection.contains(s.id));
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(current?.name ?? (songs.valueOrNull?.isNotEmpty ?? false
-            ? 'Playlist'
-            : 'Playlist')),
-        actions: [
-          if (current != null)
-            IconButton(
-              tooltip: current.isFavorite ? 'Unpin' : 'Pin to home',
-              onPressed: () =>
-                  actions.favoritePlaylist(id, !current.isFavorite),
-              icon: Icon(
-                current.isFavorite
-                    ? Icons.push_pin_rounded
-                    : Icons.push_pin_outlined,
-              ),
+      appBar: selecting
+          ? SelectionScopeAppBar(
+              songs: songList,
+              onRemoveSelected: (selected) async {
+                for (final song in selected) {
+                  await actions.removeFromPlaylist(id, song.id);
+                }
+              },
+            )
+          : AppBar(
+              title: Text(current?.name ?? (songs.valueOrNull?.isNotEmpty ?? false
+                  ? 'Playlist'
+                  : 'Playlist')),
+              actions: [
+                if (current != null)
+                  IconButton(
+                    tooltip: current.isFavorite ? 'Unpin' : 'Pin to home',
+                    onPressed: () =>
+                        actions.favoritePlaylist(id, !current.isFavorite),
+                    icon: Icon(
+                      current.isFavorite
+                          ? Icons.push_pin_rounded
+                          : Icons.push_pin_outlined,
+                    ),
+                  ),
+                if (current != null)
+                  IconButton(
+                    tooltip: 'Playlist options',
+                    onPressed: () => showModalBottomSheet<void>(
+                      context: context,
+                      showDragHandle: true,
+                      builder: (_) => PlaylistMenu(
+                        playlist: current,
+                        onDeleted: () => Navigator.pop(context),
+                      ),
+                    ),
+                    icon: const Icon(Icons.more_vert_rounded),
+                  ),
+              ],
             ),
-          if (current != null)
-            IconButton(
-              tooltip: 'Playlist options',
-              onPressed: () => showModalBottomSheet<void>(
-                context: context,
-                showDragHandle: true,
-                builder: (_) => PlaylistMenu(
-                  playlist: current,
-                  onDeleted: () => Navigator.pop(context),
-                ),
-              ),
-              icon: const Icon(Icons.more_vert_rounded),
-            ),
-        ],
-      ),
       body: songs.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) => EmptyState(
@@ -132,8 +146,15 @@ class _SmartPlaylistView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final songs = ref.watch(smartPlaylistSongsProvider(playlist));
     final player = ref.read(playerControllerProvider.notifier);
+    final selection = ref.watch(selectionProvider);
+    final selectionController = ref.read(selectionProvider.notifier);
+    final songList = songs.valueOrNull ?? const <Song>[];
+    final selecting = selection.isNotEmpty &&
+        songList.any((s) => selection.contains(s.id));
     return Scaffold(
-      appBar: AppBar(title: Text(playlist.label)),
+      appBar: selecting
+          ? SelectionScopeAppBar(songs: songList)
+          : AppBar(title: Text(playlist.label)),
       body: songs.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) => EmptyState(
@@ -196,18 +217,30 @@ class _SmartPlaylistView extends ConsumerWidget {
                 );
               }
               final song = list[index - 1];
+              final selected = selection.contains(song.id);
               return SongTile(
                 song: song,
                 index: index - 1,
-                onTap: () => player.playSong(song, context: list),
-                trailing: IconButton(
-                  icon: const Icon(Icons.more_vert_rounded),
-                  onPressed: () => showModalBottomSheet<void>(
-                    context: context,
-                    showDragHandle: true,
-                    builder: (_) => SongMenuSheet(song: song),
-                  ),
-                ),
+                selectionMode: selecting,
+                selected: selected,
+                onLongPress: () => selectionController.toggle(song.id),
+                onTap: () {
+                  if (selecting) {
+                    selectionController.toggle(song.id);
+                  } else {
+                    player.playSong(song, context: list);
+                  }
+                },
+                trailing: selecting
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.more_vert_rounded),
+                        onPressed: () => showModalBottomSheet<void>(
+                          context: context,
+                          showDragHandle: true,
+                          builder: (_) => SongMenuSheet(song: song),
+                        ),
+                      ),
               );
             },
           );
@@ -233,6 +266,10 @@ class _ReorderableSongs extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final player = ref.read(playerControllerProvider.notifier);
+    final selection = ref.watch(selectionProvider);
+    final selectionController = ref.read(selectionProvider.notifier);
+    final selecting = selection.isNotEmpty &&
+        songs.any((s) => selection.contains(s.id));
     return ReorderableListView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
@@ -247,24 +284,36 @@ class _ReorderableSongs extends ConsumerWidget {
       },
       itemBuilder: (context, index) {
         final song = songs[index];
+        final selected = selection.contains(song.id);
         return ReorderableDragStartListener(
           key: ValueKey('playlist-$playlistId-${song.id}'),
           index: index,
           child: SongTile(
             song: song,
             index: index,
-            onTap: () => player.playSong(song, context: songs),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  tooltip: 'Remove from playlist',
-                  icon: const Icon(Icons.remove_circle_outline_rounded),
-                  onPressed: () => onRemove(song),
-                ),
-                const Icon(Icons.drag_handle_rounded),
-              ],
-            ),
+            selectionMode: selecting,
+            selected: selected,
+            onLongPress: () => selectionController.toggle(song.id),
+            onTap: () {
+              if (selecting) {
+                selectionController.toggle(song.id);
+              } else {
+                player.playSong(song, context: songs);
+              }
+            },
+            trailing: selecting
+                ? null
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: 'Remove from playlist',
+                        icon: const Icon(Icons.remove_circle_outline_rounded),
+                        onPressed: () => onRemove(song),
+                      ),
+                      const Icon(Icons.drag_handle_rounded),
+                    ],
+                  ),
           ),
         );
       },

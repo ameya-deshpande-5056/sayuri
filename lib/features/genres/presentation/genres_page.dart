@@ -7,6 +7,8 @@ import '../../../core/utils/format.dart';
 import '../../../core/widgets/common.dart';
 import '../../library/data/library_providers.dart';
 import '../../player/data/player_controller.dart';
+import '../../shell/presentation/collection_menus.dart';
+import '../../shell/presentation/selection.dart';
 
 /// A simple list of genres, each with its song count.
 class GenresPage extends ConsumerWidget {
@@ -92,6 +94,7 @@ class GenresPage extends ConsumerWidget {
                       borderRadius: BorderRadius.circular(18),
                       clipBehavior: Clip.antiAlias,
                       child: InkWell(
+                        onLongPress: () => showGenreMenuSheet(context, genre),
                         onTap: () => context.push(
                           '/genre?name=${Uri.encodeQueryComponent(genre.name)}',
                         ),
@@ -159,8 +162,28 @@ class GenreDetailPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final songs = ref.watch(genreSongsProvider(name));
+    final selection = ref.watch(selectionProvider);
+    final selectionController = ref.read(selectionProvider.notifier);
+    final songList = songs.valueOrNull ?? const <Song>[];
+    final selecting = selection.isNotEmpty &&
+        songList.any((s) => selection.contains(s.id));
+
     return Scaffold(
-      appBar: AppBar(title: Text(name)),
+      appBar: selecting
+          ? SelectionScopeAppBar(songs: songList)
+          : AppBar(
+              title: Text(name),
+              actions: [
+                IconButton(
+                  tooltip: 'Genre options',
+                  onPressed: () => showGenreMenuSheet(
+                    context,
+                    Genre(name: name, songCount: songList.length),
+                  ),
+                  icon: const Icon(Icons.more_vert_rounded),
+                ),
+              ],
+            ),
       body: songs.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) => EmptyState(
@@ -205,9 +228,29 @@ class GenreDetailPage extends ConsumerWidget {
                 );
               }
               final song = list[index - 1];
+              final selected = selection.contains(song.id);
               return SongTile(
                 song: song,
-                onTap: () => player.playSong(song, context: list),
+                selectionMode: selecting,
+                selected: selected,
+                onLongPress: () => selectionController.toggle(song.id),
+                onTap: () {
+                  if (selecting) {
+                    selectionController.toggle(song.id);
+                  } else {
+                    player.playSong(song, context: list);
+                  }
+                },
+                trailing: selecting
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.more_vert_rounded),
+                        onPressed: () => showModalBottomSheet<void>(
+                          context: context,
+                          showDragHandle: true,
+                          builder: (_) => SongMenuSheet(song: song),
+                        ),
+                      ),
               );
             },
           );

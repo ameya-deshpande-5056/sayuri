@@ -205,22 +205,19 @@ final forgottenAlbumsProvider = FutureProvider<List<Album>>((ref) async {
   ref.watch(libraryRevisionProvider);
   final database = ref.watch(databaseProvider);
   final allAlbums = await database.albums();
+  final allSongs = await database.songs();
+  final byId = {for (final song in allSongs) song.id: song};
   final cutoff = DateTime.now().subtract(const Duration(days: 30));
   final forgotten = <Album>[];
   for (final album in allAlbums) {
     if (album.songIds.isEmpty) continue;
-    // Check if any song in the album was played recently.
-    var hasRecentPlay = false;
-    for (final songId in album.songIds) {
-      final song = await database.song(songId);
-      if (song?.lastPlayed != null && song!.lastPlayed!.isAfter(cutoff)) {
-        hasRecentPlay = true;
-        break;
-      }
-      if (forgotten.length >= 20) break;
-    }
+    final hasRecentPlay = album.songIds.any((id) {
+      final lastPlayed = byId[id]?.lastPlayed;
+      return lastPlayed != null && lastPlayed.isAfter(cutoff);
+    });
     if (!hasRecentPlay) {
       forgotten.add(album);
+      if (forgotten.length >= 20) break;
     }
   }
   return forgotten;
@@ -472,19 +469,37 @@ class ScanController extends StateNotifier<ScanState> {
 
   final Ref _ref;
   final ScanRunner? _scanRunner;
+  bool _starting = false;
+  bool _cancelled = false;
 
   Future<void> scanAll() async {
-    if (state.running) return;
-    final settings = _ref.read(settingsProvider);
-    var roots = settings.scanFolders;
-    if (roots.isEmpty) {
-      roots = await candidateScanFolders();
+    if (state.running || _starting) return;
+    _starting = true;
+    List<String> roots;
+    try {
+      final settings = _ref.read(settingsProvider);
+      roots = settings.scanFolders;
+      if (roots.isEmpty) {
+        roots = await candidateScanFolders();
+      }
+    } catch (error) {
+      _starting = false;
+      if (mounted) state = ScanState(running: false, error: '$error');
+      return;
     }
-    await run(roots);
+    await _runInternal(roots);
   }
 
   Future<void> run(List<String> roots) async {
-    if (state.running) return;
+    if (state.running || _starting) return;
+    _starting = true;
+    await _runInternal(roots);
+  }
+
+  Future<void> _runInternal(List<String> roots) async {
+    _cancelled = false;
+    state = ScanState(running: true, folders: roots);
+    _starting = false;
     if (Platform.isAndroid) {
       try {
         await const MethodChannel('com.sayuri/playback')
@@ -495,7 +510,10 @@ class ScanController extends StateNotifier<ScanState> {
         // Continue best-effort even if permission check fails.
       }
     }
-    state = ScanState(running: true, folders: roots);
+    if (_cancelled) {
+      if (mounted) state = ScanState(running: false, folders: roots);
+      return;
+    }
     final database = _ref.read(databaseProvider);
     final excluded = {
       ...await database.blacklistedFolders(),
@@ -507,6 +525,9 @@ class ScanController extends StateNotifier<ScanState> {
           database,
           useMediaStoreArtwork:
               _ref.read(settingsProvider).useMediaStoreArtwork,
+          onArtworkWarmed: () {
+            if (mounted) _ref.read(libraryRevisionProvider.notifier).state++;
+          },
         );
     try {
       final result = await runner(
@@ -514,9 +535,13 @@ class ScanController extends StateNotifier<ScanState> {
         excluded: excluded,
         excludedSongs: excludedSongs,
         onProgress: (progress) {
-          if (mounted) state = state.copyWith(progress: progress);
+          if (!_cancelled && mounted) state = state.copyWith(progress: progress);
         },
       );
+      if (_cancelled) {
+        if (mounted) state = ScanState(running: false, folders: roots);
+        return;
+      }
       // Record the run so the launch scan (G5) knows the library is fresh and
       // does not rescan on every start.
       await _ref
@@ -544,6 +569,7 @@ class ScanController extends StateNotifier<ScanState> {
   static ScanRunner _defaultScanRunner(
     SayuriDatabase database, {
     required bool useMediaStoreArtwork,
+    VoidCallback? onArtworkWarmed,
   }) {
     return ({
       required List<String> roots,
@@ -574,7 +600,11 @@ class ScanController extends StateNotifier<ScanState> {
             );
             // Resolve uncached album artwork lazily in the background so the
             // library scan finishes in seconds on entry-level devices.
-            unawaited(_warmMediaStoreArtwork(database, entries, artworkDir));
+            unawaited(
+              _warmMediaStoreArtwork(database, entries, artworkDir).then((wrote) {
+                if (wrote) onArtworkWarmed?.call();
+              }),
+            );
             return result;
           }
         } on MissingPluginException {
@@ -598,11 +628,13 @@ class ScanController extends StateNotifier<ScanState> {
   }
 
   void cancel() {
-    // The next scan pass checks this flag; a running pass is cancelled by the
-    // scanner instance it created.
+    _cancelled = true;
+    if (state.running && mounted) {
+      state = state.copyWith(running: false);
+    }
   }
 
-  static Future<void> _warmMediaStoreArtwork(
+  static Future<bool> _warmMediaStoreArtwork(
     SayuriDatabase database,
     List<Map<dynamic, dynamic>> entries,
     String artworkDir,
@@ -611,6 +643,7 @@ class ScanController extends StateNotifier<ScanState> {
     final seenAlbums = <int>{};
     final byAlbum = <int, List<String>>{};
     final ungrouped = <Map<dynamic, dynamic>>[];
+    var wroteAny = false;
 
     for (final entry in entries) {
       final art = entry['artworkPath'] as String?;
@@ -666,9 +699,13 @@ class ScanController extends StateNotifier<ScanState> {
         }
       }));
 
-      if (missingPlugin) return;
-      await database.updateSongsArtworkBatch(batchUpdates);
+      if (missingPlugin) return wroteAny;
+      if (batchUpdates.isNotEmpty) {
+        await database.updateSongsArtworkBatch(batchUpdates);
+        wroteAny = true;
+      }
     }
+    return wroteAny;
   }
 }
 
@@ -914,6 +951,12 @@ class LibraryActions {
     _bump();
   }
 
+  Future<void> setFavorites(List<Song> songs, bool favorite) async {
+    if (songs.isEmpty) return;
+    await _db.setFavorites([for (final s in songs) s.id], favorite);
+    _bump();
+  }
+
   Future<void> pin(String type, String itemId) async {
     await _db.pin(type, itemId);
     _bump();
@@ -925,19 +968,44 @@ class LibraryActions {
   }
 
   Future<void> setFolderBlacklisted(String path, bool blacklisted) async {
-    await _db.setFolderBlacklisted(path, blacklisted);
+    final normalized = p.normalize(path);
+    await _db.setFolderBlacklisted(normalized, blacklisted);
+    if (normalized != path) {
+      await _db.setFolderBlacklisted(path, blacklisted);
+    }
     if (blacklisted) {
-      await _db.removeSongsUnderFolder(path);
+      await _db.removeSongsUnderFolder(normalized);
+    }
+    _bump();
+    if (!blacklisted) {
+      final scanner = _ref.read(scanControllerProvider.notifier);
+      if (!_ref.read(scanControllerProvider).running) {
+        unawaited(scanner.scanAll());
+      }
+    }
+  }
+
+  Future<void> setSongBlacklisted(String path, bool blacklisted) async {
+    await setSongsBlacklisted([path], blacklisted);
+  }
+
+  Future<void> setSongsBlacklisted(List<String> paths, bool blacklisted) async {
+    if (paths.isEmpty) return;
+    await _db.setSongsBlacklisted(paths, blacklisted);
+    if (blacklisted) {
+      await _db.removeSongsByPaths(paths);
     }
     _bump();
   }
 
-  Future<void> setSongBlacklisted(String path, bool blacklisted) async {
-    await _db.setSongBlacklisted(path, blacklisted);
-    if (blacklisted) {
-      await _db.removeSongsByPath(path);
-    }
-    _bump();
+  /// Blacklists every track in [album] in a single transaction and refresh.
+  Future<List<String>> blacklistAlbum(Album album) async {
+    if (album.songIds.isEmpty) return const [];
+    final songs = await _db.songsByIds(album.songIds);
+    final paths = [for (final s in songs) s.path];
+    if (paths.isEmpty) return const [];
+    await setSongsBlacklisted(paths, true);
+    return paths;
   }
 }
 

@@ -34,14 +34,15 @@ SQL to keep every query auditable in one file.
 
 `features/library/data/media_scanner.dart` & `android/…/MediaStoreScanner.kt`
 
-- **Android fast path:** `MediaStoreScanner` issues a single indexed `ContentResolver` query (`is_music != 0 AND title != ''`), skips synchronous thumbnail decoding during the scan, and commits all new/changed `SongDraft`s in one SQLite transaction. Uncached album covers are resolved lazily in the background via `resolveArtworkAsync` (`2–4` worker threads).
-- **Desktop / fallback path:** Walks the configured folders, skips excluded folders, and parses tags concurrently across a `2–4` worker isolate pool (`chunkSize = 32`), caching content-keyed artwork (`<= 640 px`) and probing durations with `DurationProbe`.
+- **Android fast path:** `MediaStoreScanner` issues a single indexed `ContentResolver` query (`is_music != 0 AND title != ''` and `MIME_TYPE NOT LIKE 'video/%'`), skips synchronous thumbnail decoding during the scan, and commits all new/changed `SongDraft`s in one SQLite transaction. Uncached album covers are resolved lazily in the background via `resolveArtworkAsync` (`2–4` worker threads).
+- **Desktop / fallback path:** Walks the configured folders, skips excluded folders, filters out video containers via `AudioFormat.isSupportedAudioFile` (extension + 64-byte magic-byte check), and parses tags concurrently across a `2–4` worker isolate pool (`chunkSize = 32`), caching content-keyed artwork (`<= 640 px`) and probing durations with `DurationProbe`.
 - **Delta & stats safety:** `startup_scan.dart` triggers a fast incremental delta sync on launch (`15 s` cooldown), skipping UI rebuilds when `ScanResult.changed` is false. `songs.file_path` is unique, so rescans update metadata in place without touching `play_count`, `last_played`, `is_favorite`, or `play_events`; `_prune` skips unreachable/unmounted roots and `removeSongs` chunks deletes into `<= 900` bind parameters.
 
-The database (`core/database/sayuri_database.dart`, schema v2, raw SQL) holds
+The database (`core/database/sayuri_database.dart`, schema v4, raw SQL) holds
 `songs`, `playlists`, `playlist_songs`, `play_events`, `pinned_items`,
-`impressions` (home recommendations) and `folder_rules`, with indexes on artist,
-album, genre and last played. WAL and foreign keys are enabled on open.
+`impressions` (home recommendations), `artwork_overrides`, and `folder_rules`,
+with indexes on artist, album, genre and last played. WAL and foreign keys are
+enabled on open.
 
 ## Playback
 

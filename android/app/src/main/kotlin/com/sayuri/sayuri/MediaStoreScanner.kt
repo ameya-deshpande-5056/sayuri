@@ -119,6 +119,7 @@ object MediaStoreScanner {
             MediaStore.Audio.Media.YEAR,
             MediaStore.Audio.Media.DATE_MODIFIED,
             MediaStore.Audio.Media.ALBUM_ID,
+            MediaStore.Audio.Media.MIME_TYPE,
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             projection.add(MediaStore.Audio.Media.ALBUM_ARTIST)
@@ -138,7 +139,8 @@ object MediaStoreScanner {
         resolver.query(
             collection,
             projection.toTypedArray(),
-            "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.TITLE} != ''",
+            "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.TITLE} != '' " +
+                "AND (${MediaStore.Audio.Media.MIME_TYPE} IS NULL OR ${MediaStore.Audio.Media.MIME_TYPE} NOT LIKE 'video/%')",
             null,
             "${MediaStore.Audio.Media._ID} ASC",
         )?.use { cursor ->
@@ -153,6 +155,7 @@ object MediaStoreScanner {
             val yearCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.YEAR)
             val modCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_MODIFIED)
             val albumIdCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
+            val mimeCol = cursor.getColumnIndex(MediaStore.Audio.Media.MIME_TYPE)
 
             val albumArtistCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM_ARTIST)
@@ -167,6 +170,10 @@ object MediaStoreScanner {
             while (cursor.moveToNext()) {
                 val path = cursor.getString(dataCol) ?: continue
                 if (path.isEmpty()) continue
+                val mimeType = if (mimeCol >= 0) cursor.getString(mimeCol) else null
+                if (mimeType != null && mimeType.startsWith("video/", ignoreCase = true)) {
+                    continue
+                }
                 val id = cursor.getLong(idCol)
                 val albumId = cursor.getLong(albumIdCol)
 
@@ -232,6 +239,7 @@ object MediaStoreScanner {
                         "bitrate" to bitrateKbps,
                         "dateModifiedMs" to dateModifiedMs,
                         "artworkPath" to artworkPath,
+                        "mimeType" to mimeType,
                     )
                 )
             }

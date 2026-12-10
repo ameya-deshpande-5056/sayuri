@@ -28,8 +28,27 @@ class SongDeletionService {
   final Future<bool> Function(Song song)? _deleteFile;
 
   Future<DeletionReport> deleteSongs(List<Song> songs) async {
+    if (songs.isEmpty) {
+      return const DeletionReport(deleted: 0, failed: []);
+    }
     final deletedIds = <int>[];
     final failed = <({Song song, String error})>[];
+    if (_deleteFile == null && songs.length > 1) {
+      final batch = await PlaybackChannel.instance.deleteMediaFiles(
+        [for (final s in songs) s.path],
+      );
+      if (batch != null && batch.length == songs.length) {
+        for (var i = 0; i < songs.length; i++) {
+          if (batch[i]) {
+            deletedIds.add(songs[i].id);
+          } else {
+            failed.add((song: songs[i], error: 'The file could not be deleted.'));
+          }
+        }
+        if (deletedIds.isNotEmpty) await _db.removeSongs(deletedIds);
+        return DeletionReport(deleted: deletedIds.length, failed: failed);
+      }
+    }
     for (final song in songs) {
       try {
         final removed = await (_deleteFile ?? _deleteFromDevice)(song);

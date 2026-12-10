@@ -33,7 +33,7 @@ void main() {
     expect(file.existsSync(), isTrue);
     final entries = parseChangelog(file.readAsStringSync());
     expect(entries, isNotEmpty);
-    expect(entries.first.version, '0.0.6');
+    expect(entries.first.version, '0.0.7');
     expect(entries.first.bullets, isNotEmpty);
   });
 }

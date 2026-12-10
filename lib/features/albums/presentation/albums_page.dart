@@ -9,6 +9,10 @@ import '../../../core/utils/format.dart';
 import '../../../core/widgets/common.dart';
 import '../../../core/widgets/fast_scroller.dart';
 import '../../library/data/library_providers.dart';
+import '../../player/data/player_controller.dart';
+import '../../player/data/queue.dart';
+import '../../shell/presentation/collection_menus.dart';
+import '../../shell/presentation/selection.dart';
 
 /// The album grid with an adjustable column count.
 class AlbumsPage extends ConsumerStatefulWidget {
@@ -31,6 +35,9 @@ class _AlbumsPageState extends ConsumerState<AlbumsPage> {
   Widget build(BuildContext context) {
     final albums = ref.watch(allAlbumsProvider);
     final settings = ref.watch(settingsProvider);
+    final albumSelection = ref.watch(albumSelectionProvider);
+    final albumSort = ref.watch(albumSortProvider);
+    final scheme = Theme.of(context).colorScheme;
     final size = MediaQuery.sizeOf(context);
     final columns = gridColumnsFor(
       baseColumns: settings.gridCount,
@@ -63,44 +70,97 @@ class _AlbumsPageState extends ConsumerState<AlbumsPage> {
               slivers: [
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 8, 4),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
                   child: Row(
                     children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Albums',
-                              style: Theme.of(context).textTheme.headlineMedium,
-                            ),
-                            Text(
-                              '${list.length} albums',
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                          ],
-                        ),
-                      ),
                       PopupMenuButton<CollectionSort>(
                         tooltip: 'Sort',
-                        initialValue: ref.watch(albumSortProvider),
+                        initialValue: albumSort,
                         onSelected: (value) =>
                             ref.read(sortActionsProvider).albums(value),
                         itemBuilder: (_) => [
                           for (final value in CollectionSort.values)
                             PopupMenuItem(value: value, child: Text(value.label)),
                         ],
-                        icon: const Icon(Icons.sort_rounded),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: scheme.surfaceContainerHigh,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                albumSort.label.toUpperCase(),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .labelMedium
+                                    ?.copyWith(fontWeight: FontWeight.w700),
+                              ),
+                              const SizedBox(width: 4),
+                              const Icon(Icons.arrow_upward_rounded, size: 15),
+                            ],
+                          ),
+                        ),
                       ),
-                      IconButton(
-                        tooltip: 'Grid size',
-                        onPressed: () => _chooseColumns(context, ref),
-                        icon: Icon(
-                          columns == 1
-                              ? Icons.view_list_rounded
-                              : (columns <= 2
-                                  ? Icons.view_agenda_rounded
-                                  : Icons.grid_view_rounded),
+                      const Spacer(),
+                      IconButton.filledTonal(
+                        tooltip: 'Shuffle albums',
+                        onPressed: () async {
+                          final songs = await ref.read(allSongsProvider.future);
+                          if (songs.isEmpty) return;
+                          await ref.read(playerControllerProvider.notifier).playQueue(
+                                List<Song>.of(songs)..shuffle(),
+                                source: PlaybackSource.shuffle,
+                                shuffle: ShuffleMode.albums,
+                              );
+                        },
+                        style: IconButton.styleFrom(
+                          backgroundColor: scheme.surfaceContainerHigh,
+                          foregroundColor: scheme.onSurface,
+                        ),
+                        icon: const Icon(Icons.shuffle_rounded, size: 18),
+                      ),
+                      const SizedBox(width: 6),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: scheme.surfaceContainerHigh,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: 'List view',
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => ref
+                                  .read(settingsProvider.notifier)
+                                  .update((s) => s.copyWith(gridCount: 1)),
+                              icon: Icon(
+                                Icons.view_list_rounded,
+                                size: 20,
+                                color: columns == 1
+                                    ? scheme.primary
+                                    : scheme.onSurfaceVariant,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Grid size',
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => _chooseColumns(context, ref),
+                              icon: Icon(
+                                Icons.grid_view_rounded,
+                                size: 20,
+                                color: columns > 1
+                                    ? scheme.primary
+                                    : scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
@@ -115,7 +175,13 @@ class _AlbumsPageState extends ConsumerState<AlbumsPage> {
                     itemCount: list.length,
                     itemBuilder: (context, index) {
                       final album = list[index];
+                      final key = albumSelectionKey(album);
+                      final selected = albumSelection.contains(key);
+                      final selecting = albumSelection.isNotEmpty;
                       return ListTile(
+                        selected: selected,
+                        selectedTileColor:
+                            scheme.secondaryContainer.withValues(alpha: 0.45),
                         leading: AlbumArtwork(
                           path: album.artworkPath,
                           label: album.name,
@@ -133,10 +199,22 @@ class _AlbumsPageState extends ConsumerState<AlbumsPage> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        onTap: () => context.push(
-                          '/album?name=${Uri.encodeQueryComponent(album.name)}'
-                          '&artist=${Uri.encodeQueryComponent(album.artist)}',
+                        trailing: IconButton(
+                          icon: const Icon(Icons.more_vert_rounded),
+                          onPressed: () => showAlbumMenuSheet(context, album),
                         ),
+                        onLongPress: () =>
+                            ref.read(albumSelectionProvider.notifier).toggle(key),
+                        onTap: () {
+                          if (selecting) {
+                            ref.read(albumSelectionProvider.notifier).toggle(key);
+                          } else {
+                            context.push(
+                              '/album?name=${Uri.encodeQueryComponent(album.name)}'
+                              '&artist=${Uri.encodeQueryComponent(album.artist)}',
+                            );
+                          }
+                        },
                       );
                     },
                   ),
@@ -206,56 +284,117 @@ class _AlbumsPageState extends ConsumerState<AlbumsPage> {
   }
 }
 
-class _AlbumTile extends StatelessWidget {
+class _AlbumTile extends ConsumerWidget {
   const _AlbumTile({required this.album});
 
   final Album album;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
+    final albumSelection = ref.watch(albumSelectionProvider);
+    final key = albumSelectionKey(album);
+    final selected = albumSelection.contains(key);
+    final selecting = albumSelection.isNotEmpty;
+
     return InkWell(
       borderRadius: BorderRadius.circular(22),
-      onTap: () => context.push(
-        '/album?name=${Uri.encodeQueryComponent(album.name)}'
-        '&artist=${Uri.encodeQueryComponent(album.artist)}',
-      ),
+      onLongPress: () => ref.read(albumSelectionProvider.notifier).toggle(key),
+      onTap: () {
+        if (selecting) {
+          ref.read(albumSelectionProvider.notifier).toggle(key);
+        } else {
+          context.push(
+            '/album?name=${Uri.encodeQueryComponent(album.name)}'
+            '&artist=${Uri.encodeQueryComponent(album.artist)}',
+          );
+        }
+      },
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
             child: AspectRatio(
               aspectRatio: 1,
-              child: Stack(
-              fit: StackFit.expand,
-              children: [
-                LayoutBuilder(
-                  builder: (context, constraints) => AlbumArtwork(
-                    path: album.artworkPath,
-                    label: album.name,
-                    size: constraints.maxWidth,
-                    borderRadius: 22,
-                  ),
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(22),
+                  border: selected
+                      ? Border.all(color: scheme.primary, width: 3)
+                      : null,
                 ),
-                Positioned(
-                  right: 8,
-                  bottom: 8,
-                  child: Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: scheme.surfaceContainerHigh.withValues(alpha: 0.85),
-                      borderRadius: BorderRadius.circular(14),
+                clipBehavior: Clip.antiAlias,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    LayoutBuilder(
+                      builder: (context, constraints) => AlbumArtwork(
+                        path: album.artworkPath,
+                        label: album.name,
+                        size: constraints.maxWidth,
+                        borderRadius: 20,
+                      ),
                     ),
-                    child: Icon(
-                      Icons.play_arrow_rounded,
-                      size: 20,
-                      color: scheme.onSurface,
+                    Positioned(
+                      right: 4,
+                      top: 4,
+                      child: Material(
+                        color: Colors.black.withValues(alpha: 0.28),
+                        shape: const CircleBorder(),
+                        clipBehavior: Clip.antiAlias,
+                        child: IconButton(
+                          tooltip: 'Album options',
+                          constraints: const BoxConstraints.tightFor(
+                            width: 32,
+                            height: 32,
+                          ),
+                          padding: EdgeInsets.zero,
+                          iconSize: 18,
+                          color: Colors.white,
+                          onPressed: () => showAlbumMenuSheet(context, album),
+                          icon: const Icon(Icons.more_vert_rounded),
+                        ),
+                      ),
                     ),
-                  ),
+                    Positioned(
+                      left: 8,
+                      bottom: 8,
+                      child: Material(
+                        color: scheme.surfaceContainerHigh
+                            .withValues(alpha: 0.85),
+                        borderRadius: BorderRadius.circular(14),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () async {
+                            if (album.songIds.isEmpty) return;
+                            final songs = await ref
+                                .read(databaseProvider)
+                                .songsByIds(album.songIds);
+                            if (songs.isNotEmpty) {
+                              await ref
+                                  .read(playerControllerProvider.notifier)
+                                  .playQueue(
+                                    songs,
+                                    source:
+                                        PlaybackSource(album.name, icon: 'album'),
+                                  );
+                            }
+                          },
+                          child: SizedBox(
+                            width: 32,
+                            height: 32,
+                            child: Icon(
+                              Icons.play_arrow_rounded,
+                              size: 20,
+                              color: scheme.onSurface,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
             ),
           ),
           const SizedBox(height: 6),

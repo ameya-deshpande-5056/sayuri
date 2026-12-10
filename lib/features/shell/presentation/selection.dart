@@ -40,6 +40,67 @@ class SelectionController extends StateNotifier<Set<int>> {
 final selectionProvider =
     StateNotifierProvider<SelectionController, Set<int>>((ref) => SelectionController());
 
+/// Unique key for selecting an [Album] across pages.
+String albumSelectionKey(Album album) => '${album.name}\u0000${album.artist}';
+
+/// Multi-select state for albums on [AlbumsPage].
+class AlbumSelectionController extends StateNotifier<Set<String>> {
+  AlbumSelectionController() : super(const {});
+
+  bool get active => state.isNotEmpty;
+
+  void toggle(String key) {
+    if (state.contains(key)) {
+      state = {...state}..remove(key);
+    } else {
+      state = {...state, key};
+    }
+  }
+
+  void selectAll(Iterable<String> keys) {
+    state = {...state, ...keys};
+  }
+
+  void clear() {
+    if (state.isEmpty) return;
+    state = const {};
+  }
+}
+
+final albumSelectionProvider =
+    StateNotifierProvider<AlbumSelectionController, Set<String>>(
+  (ref) => AlbumSelectionController(),
+);
+
+/// Multi-select state for artists on [ArtistsPage].
+class ArtistSelectionController extends StateNotifier<Set<String>> {
+  ArtistSelectionController() : super(const {});
+
+  bool get active => state.isNotEmpty;
+
+  void toggle(String name) {
+    if (state.contains(name)) {
+      state = {...state}..remove(name);
+    } else {
+      state = {...state, name};
+    }
+  }
+
+  void selectAll(Iterable<String> names) {
+    state = {...state, ...names};
+  }
+
+  void clear() {
+    if (state.isEmpty) return;
+    state = const {};
+  }
+}
+
+final artistSelectionProvider =
+    StateNotifierProvider<ArtistSelectionController, Set<String>>(
+  (ref) => ArtistSelectionController(),
+);
+
 /// The playlist a batch is being added to, chosen in the add dialog.
 class AddToPlaylistDialog extends ConsumerWidget {
   const AddToPlaylistDialog({super.key, required this.songIds});

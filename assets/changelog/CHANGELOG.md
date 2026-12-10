@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.7 — 2026-12-10
+
+- **Playback & Android media session:** Fixed `PlayerController._syncFromEngine` latching `playing = false` during track load/buffering, throttled Android `MethodChannel` state pushes to event-driven + 1 Hz position ticks, cached blurred artwork and dominant color in `MainActivity`, fixed `PlaybackService` startup race and notification swipe-away dismissal, and added `notifyChildrenChanged` for Android Auto / Wear OS.
+- **Crossfade & fade timers:** Added synchronous `_crossfadeStarting` and `_advancing` guards, cancelled crossfade on `jumpToIndex`/`removeFromQueue`, made `_fadeTimerRamp` await a `Completer` safely, and synced `PlayQueue` metadata/favourites with `libraryRevisionProvider`.
+- **Bulk operations & database:** Added transactional batch `setFavorites`, `setSongsBlacklisted`, `removeSongsByPaths`, and `LibraryActions.blacklistAlbum` (single refresh per batch), wrapped `addToPlaylist` in a transaction, chunked `songsByIds` at 900 IDs, fixed Android 11+ `deleteMediaFile` `RESULT_OK` handling, added batch `deleteMediaFiles`, and batched `forgottenAlbumsProvider`.
+- **Album, artist & genre flows:** Added grouped `AlbumMenuSheet` (with `Edit album tags` and `Blacklist album`), `ArtistMenuSheet`, `GenreMenuSheet`, dedicated album-mode `TagEditorPage`, 3-dot + play buttons on album cards, and long-press multi-selection on `AlbumsPage`, `ArtistsPage`, `AlbumDetailPage`, `ArtistDetailPage`, `GenreDetailPage`, and `PlaylistDetailPage`.
+- **1:1 Oto UI parity:** Updated `SayuriDrawer` (hero now-playing header, counts, `360dp` clamped width, `28dp` right radius), `SettingsPage` (4-category grouped cards + `Find a setting` pill), `Themes & Colors` (7 palette tabs with two-tone donut swatches), `Now playing` (horizontal miniature theme picker + `Show song info` toggle), `Customization` (`Tab bar` & `Home rows` slot editors + `Show See all button` wired to `HomePage`), `PreampDialog` (`-15..+15 dB` in `0.2 dB` steps), `Editorial` deep album-tinted backdrop, `Material You` squiggly seekbar, and illuminated active states for Shuffle, Repeat, Favorite, Sleep timer, and Lyrics.
+
 ## 0.0.6 — 2026-12-08
 
 - Enhanced playback and artwork handling with batch updates and UI improvements

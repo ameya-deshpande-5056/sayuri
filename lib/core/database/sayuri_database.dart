@@ -30,7 +30,7 @@ class SayuriDatabase extends GeneratedDatabase {
   Iterable<TableInfo<Table, dynamic>> get allTables => const [];
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   /// The v1 → v2 step: per-song lookups (statistics, play counts, removing a
   /// song from a playlist) filtered on `song_id`, which had no index and
@@ -61,10 +61,32 @@ class SayuriDatabase extends GeneratedDatabase {
     ''',
   ];
 
+  /// The v3 → v4 step: remove any video files that older scans indexed
+  /// alongside audio tracks without resetting user playlists or audio rows.
+  static const List<String> _migrationV4 = [
+    "DELETE FROM songs WHERE "
+        "LOWER(file_path) LIKE '%.mp4' OR LOWER(file_path) LIKE '%.mkv' OR "
+        "LOWER(file_path) LIKE '%.avi' OR LOWER(file_path) LIKE '%.webm' OR "
+        "LOWER(file_path) LIKE '%.mov' OR LOWER(file_path) LIKE '%.wmv' OR "
+        "LOWER(file_path) LIKE '%.flv' OR LOWER(file_path) LIKE '%.m4v' OR "
+        "LOWER(file_path) LIKE '%.3gp' OR LOWER(file_path) LIKE '%.3g2' OR "
+        "LOWER(file_path) LIKE '%.ts' OR LOWER(file_path) LIKE '%.mts' OR "
+        "LOWER(file_path) LIKE '%.m2ts' OR LOWER(file_path) LIKE '%.vob' OR "
+        "LOWER(file_path) LIKE '%.ogv' OR LOWER(file_path) LIKE '%.mpg' OR "
+        "LOWER(file_path) LIKE '%.mpeg'",
+  ];
+
   static const Map<int, List<String>> _migrations = {
     2: _migrationV2,
     3: _migrationV3,
+    4: _migrationV4,
   };
+
+  /// Removes any non-audio/video rows from `songs` while keeping valid audio
+  /// tracks intact. Returns the number of deleted rows.
+  Future<int> purgeNonAudioSongs() async {
+    return customUpdate(_migrationV4.first);
+  }
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -405,12 +427,23 @@ class SayuriDatabase extends GeneratedDatabase {
 
   Future<List<Song>> songsByIds(List<int> ids) async {
     if (ids.isEmpty) return const [];
-    final placeholders = List.filled(ids.length, '?').join(',');
-    final rows = await customSelect(
-      'SELECT * FROM songs WHERE id IN ($placeholders)',
-      variables: ids.map(Variable.withInt).toList(),
-    ).get();
-    final byId = {for (final row in rows) row.read<int>('id'): songFromRow(row)};
+    final uniqueIds = ids.toSet().toList();
+    final byId = <int, Song>{};
+    const chunkSize = 900;
+    for (var i = 0; i < uniqueIds.length; i += chunkSize) {
+      final chunk = uniqueIds.sublist(
+        i,
+        (i + chunkSize).clamp(0, uniqueIds.length),
+      );
+      final placeholders = List.filled(chunk.length, '?').join(',');
+      final rows = await customSelect(
+        'SELECT * FROM songs WHERE id IN ($placeholders)',
+        variables: chunk.map(Variable.withInt).toList(),
+      ).get();
+      for (final row in rows) {
+        byId[row.read<int>('id')] = songFromRow(row);
+      }
+    }
     return [
       for (final id in ids)
         if (byId[id] != null) byId[id]!,
@@ -490,6 +523,28 @@ class SayuriDatabase extends GeneratedDatabase {
         'UPDATE songs SET is_favorite = ? WHERE id = ?',
         variables: [Variable.withBool(favorite), Variable.withInt(id)],
       );
+
+  Future<void> setFavorites(List<int> ids, bool favorite) async {
+    if (ids.isEmpty) return;
+    final uniqueIds = ids.toSet().toList();
+    const chunkSize = 900;
+    await transaction(() async {
+      for (var i = 0; i < uniqueIds.length; i += chunkSize) {
+        final chunk = uniqueIds.sublist(
+          i,
+          (i + chunkSize).clamp(0, uniqueIds.length),
+        );
+        final placeholders = List.filled(chunk.length, '?').join(',');
+        await customUpdate(
+          'UPDATE songs SET is_favorite = ? WHERE id IN ($placeholders)',
+          variables: [
+            Variable.withBool(favorite),
+            ...chunk.map(Variable.withInt),
+          ],
+        );
+      }
+    });
+  }
 
   Future<void> updateTags(
     int id, {
@@ -880,30 +935,33 @@ class SayuriDatabase extends GeneratedDatabase {
 
   Future<void> addToPlaylist(int playlistId, List<int> songIds) async {
     if (songIds.isEmpty) return;
-    final maxRow = await customSelect(
-      'SELECT COALESCE(MAX(position), 0) AS m FROM playlist_songs WHERE playlist_id = ?',
-      variables: [Variable.withInt(playlistId)],
-    ).getSingle();
-    var position = maxRow.read<int>('m');
-    for (final id in songIds) {
-      position++;
-      await customInsert(
-        'INSERT OR IGNORE INTO playlist_songs (playlist_id, song_id, position, added_at) VALUES (?,?,?,?)',
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await transaction(() async {
+      final maxRow = await customSelect(
+        'SELECT COALESCE(MAX(position), 0) AS m FROM playlist_songs WHERE playlist_id = ?',
+        variables: [Variable.withInt(playlistId)],
+      ).getSingle();
+      var position = maxRow.read<int>('m');
+      for (final id in songIds) {
+        position++;
+        await customInsert(
+          'INSERT OR IGNORE INTO playlist_songs (playlist_id, song_id, position, added_at) VALUES (?,?,?,?)',
+          variables: [
+            Variable.withInt(playlistId),
+            Variable.withInt(id),
+            Variable.withInt(position),
+            Variable.withInt(now),
+          ],
+        );
+      }
+      await customUpdate(
+        'UPDATE playlists SET updated_at = ? WHERE id = ?',
         variables: [
+          Variable.withInt(now),
           Variable.withInt(playlistId),
-          Variable.withInt(id),
-          Variable.withInt(position),
-          Variable.withInt(DateTime.now().millisecondsSinceEpoch),
         ],
       );
-    }
-    await customUpdate(
-      'UPDATE playlists SET updated_at = ? WHERE id = ?',
-      variables: [
-        Variable.withInt(DateTime.now().millisecondsSinceEpoch),
-        Variable.withInt(playlistId),
-      ],
-    );
+    });
   }
 
   Future<void> removeFromPlaylist(int playlistId, int songId) => customUpdate(
@@ -1039,6 +1097,20 @@ class SayuriDatabase extends GeneratedDatabase {
     );
   }
 
+  Future<void> setSongsBlacklisted(List<String> paths, bool blacklisted) async {
+    if (paths.isEmpty) return;
+    final uniquePaths = paths.toSet().toList();
+    await transaction(() async {
+      for (final path in uniquePaths) {
+        await customInsert(
+          'INSERT INTO song_rules (path, blacklisted) VALUES (?,?) '
+          'ON CONFLICT(path) DO UPDATE SET blacklisted = excluded.blacklisted',
+          variables: [Variable.withString(path), Variable.withBool(blacklisted)],
+        );
+      }
+    });
+  }
+
   Future<Set<String>> blacklistedSongs() async {
     final rows = await customSelect(
       'SELECT path FROM song_rules WHERE blacklisted = 1',
@@ -1046,12 +1118,28 @@ class SayuriDatabase extends GeneratedDatabase {
     return rows.map((r) => r.read<String>('path')).toSet();
   }
 
-  Future<void> removeSongsByPath(String path) async {
-    final rows = await customSelect(
-      'SELECT id FROM songs WHERE file_path = ?',
-      variables: [Variable.withString(path)],
-    ).get();
-    await removeSongs(rows.map((r) => r.read<int>('id')).toList());
+  Future<void> removeSongsByPath(String path) => removeSongsByPaths([path]);
+
+  Future<void> removeSongsByPaths(List<String> paths) async {
+    if (paths.isEmpty) return;
+    final uniquePaths = paths.toSet().toList();
+    final ids = <int>[];
+    const chunkSize = 900;
+    for (var i = 0; i < uniquePaths.length; i += chunkSize) {
+      final chunk = uniquePaths.sublist(
+        i,
+        (i + chunkSize).clamp(0, uniquePaths.length),
+      );
+      final placeholders = List.filled(chunk.length, '?').join(',');
+      final rows = await customSelect(
+        'SELECT id FROM songs WHERE file_path IN ($placeholders)',
+        variables: chunk.map(Variable.withString).toList(),
+      ).get();
+      for (final r in rows) {
+        ids.add(r.read<int>('id'));
+      }
+    }
+    await removeSongs(ids);
   }
 
   // ------------------------------------------------------------- utilities --

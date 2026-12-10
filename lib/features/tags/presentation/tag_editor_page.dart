@@ -58,10 +58,14 @@ class TagEditorPage extends ConsumerStatefulWidget {
     super.key,
     required this.songId,
     this.songIds = const [],
+    this.albumName,
+    this.albumArtist,
   });
 
   final int songId;
   final List<int> songIds;
+  final String? albumName;
+  final String? albumArtist;
 
   @override
   ConsumerState<TagEditorPage> createState() => _TagEditorPageState();
@@ -103,13 +107,16 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
     super.dispose();
   }
 
+  bool get _isAlbumMode => widget.albumName != null;
+
   List<int> get _effectiveIds => widget.songIds.isNotEmpty
       ? widget.songIds
       : (widget.songId >= 0 ? [widget.songId] : const []);
 
-  bool get _isBatch => _effectiveIds.length > 1;
+  bool get _isBatch => _isAlbumMode || _effectiveIds.length > 1;
 
-  List<Song> _selectedSongs(List<Song> all) {
+  List<Song> _selectedSongs(List<Song> all, {List<Song>? albumSongs}) {
+    if (_isAlbumMode && albumSongs != null) return albumSongs;
     final ids = _effectiveIds.toSet();
     return [for (final s in all) if (ids.contains(s.id)) s];
   }
@@ -136,21 +143,39 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
       return values.length == 1 && values.first.isNotEmpty ? values.first : null;
     }
 
-    _artist.text = common((s) => s.artist) ?? '';
+    if (!_isAlbumMode) {
+      _artist.text = common((s) => s.artist) ?? '';
+    }
     _albumArtist.text = common((s) => s.albumArtist) ?? '';
-    _album.text = common((s) => s.album) ?? '';
+    _album.text = common((s) => s.album) ?? (widget.albumName ?? '');
     _genre.text = common((s) => s.genre) ?? '';
     _year.text = common((s) => s.year?.toString()) ?? '';
+    _releaseType = common((s) => s.releaseType) ?? '';
+    if (selected.isNotEmpty) {
+      try {
+        final firstTags = TagIO.read(File(selected.first.path));
+        _artwork = firstTags.artwork;
+        _artworkMime = firstTags.artworkMime;
+      } catch (_) {}
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final songs = ref.watch(allSongsProvider);
+    final songs = _isAlbumMode
+        ? ref.watch(
+            albumSongsProvider((widget.albumName!, widget.albumArtist ?? '')),
+          )
+        : ref.watch(allSongsProvider);
     return Scaffold(
       appBar: AppBar(
-        title: Text(_isBatch ? 'Edit tags (${_effectiveIds.length})' : 'Edit tags'),
+        title: Text(
+          _isAlbumMode
+              ? 'Edit album tags'
+              : (_isBatch ? 'Edit tags (${_effectiveIds.length})' : 'Edit tags'),
+        ),
         actions: [
-          if (!_isBatch)
+          if (!_isBatch || _isAlbumMode)
             IconButton(
               tooltip: 'Find metadata online',
               onPressed: () => _showCandidates(context, songs.valueOrNull ?? const []),
@@ -179,7 +204,7 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
           message: '$error',
         ),
         data: (list) {
-          final selected = _selectedSongs(list);
+          final selected = _isAlbumMode ? list : _selectedSongs(list);
           if (selected.isEmpty) {
             return const EmptyState(
               icon: Icons.music_off_rounded,
@@ -299,8 +324,31 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
                     ),
                   ),
                 ),
+              if (_isAlbumMode)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
+                  child: Card(
+                    color: scheme.secondaryContainer,
+                    child: ListTile(
+                      leading: Icon(
+                        Icons.album_rounded,
+                        color: scheme.onSecondaryContainer,
+                      ),
+                      title: Text(
+                        'Editing album tags across ${selected.length} track${selected.length == 1 ? '' : 's'}',
+                        style: TextStyle(color: scheme.onSecondaryContainer),
+                      ),
+                      subtitle: Text(
+                        'Track titles, artists, track numbers and composers are preserved.',
+                        style: TextStyle(
+                          color: scheme.onSecondaryContainer.withValues(alpha: 0.85),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               if (!_isBatch) _Field(controller: _title, label: 'Title'),
-              _Field(controller: _artist, label: 'Artist'),
+              if (!_isAlbumMode) _Field(controller: _artist, label: 'Artist'),
               if (artists.length > 1)
                 _SplitPreview(
                   label: 'Artists after splitting',
@@ -323,34 +371,32 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
                   ],
                 ],
               ),
-              if (!_isBatch) ...[
-                _Field(controller: _composer, label: 'Composer'),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-                  child: DropdownButtonFormField<String>(
-                    initialValue: _releaseType.isEmpty ? null : _releaseType,
-                    decoration: const InputDecoration(
-                      labelText: 'Release type',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.all(Radius.circular(14)),
-                      ),
+              if (!_isBatch) _Field(controller: _composer, label: 'Composer'),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                child: DropdownButtonFormField<String>(
+                  initialValue: _releaseType.isEmpty ? null : _releaseType,
+                  decoration: const InputDecoration(
+                    labelText: 'Release type',
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.all(Radius.circular(14)),
                     ),
-                    items: const [
-                      DropdownMenuItem(value: 'Album', child: Text('Album')),
-                      DropdownMenuItem(value: 'EP', child: Text('EP')),
-                      DropdownMenuItem(value: 'Single', child: Text('Single')),
-                      DropdownMenuItem(value: 'Live', child: Text('Live')),
-                      DropdownMenuItem(value: 'Remix', child: Text('Remix')),
-                      DropdownMenuItem(
-                        value: 'Compilation',
-                        child: Text('Compilation'),
-                      ),
-                    ],
-                    onChanged: (value) =>
-                        setState(() => _releaseType = value ?? ''),
                   ),
+                  items: const [
+                    DropdownMenuItem(value: 'Album', child: Text('Album')),
+                    DropdownMenuItem(value: 'EP', child: Text('EP')),
+                    DropdownMenuItem(value: 'Single', child: Text('Single')),
+                    DropdownMenuItem(value: 'Live', child: Text('Live')),
+                    DropdownMenuItem(value: 'Remix', child: Text('Remix')),
+                    DropdownMenuItem(
+                      value: 'Compilation',
+                      child: Text('Compilation'),
+                    ),
+                  ],
+                  onChanged: (value) =>
+                      setState(() => _releaseType = value ?? ''),
                 ),
-              ],
+              ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
                 child: Text(
@@ -370,7 +416,7 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
   }
 
   Future<void> _save(BuildContext context, List<Song> songs) async {
-    final selected = _selectedSongs(songs);
+    final selected = _isAlbumMode ? songs : _selectedSongs(songs);
     if (selected.isEmpty) return;
     setState(() {
       _saving = true;
@@ -431,11 +477,12 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
   }
 
   Future<void> _saveBatch(BuildContext context, List<Song> selected) async {
-    final artist = _artist.text.trim();
+    final artist = _isAlbumMode ? '' : _artist.text.trim();
     final albumArtist = _albumArtist.text.trim();
     final album = _album.text.trim();
     final genre = _genre.text.trim();
     final year = int.tryParse(_year.text.trim());
+    final releaseType = _releaseType.trim();
     var updated = 0;
     String? lastError;
     try {
@@ -449,6 +496,8 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
             album: album.isNotEmpty ? album : existing.album,
             genre: genre.isNotEmpty ? genre : existing.genre,
             year: year ?? existing.year,
+            releaseType:
+                releaseType.isNotEmpty ? releaseType : existing.releaseType,
           );
           await ScopedTagWriter.write(
             File(song.path),
@@ -459,13 +508,15 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
           await ref.read(databaseProvider).updateTags(
                 song.id,
                 title: song.title,
-                artist: merged.artist ?? '',
-                album: merged.album ?? '',
-                albumArtist: merged.albumArtist ?? '',
-                genre: merged.genre ?? '',
+                artist: merged.artist ?? (song.artist ?? ''),
+                album: merged.album ?? (song.album ?? ''),
+                albumArtist: merged.albumArtist ?? (song.albumArtist ?? ''),
+                genre: merged.genre ?? (song.genre ?? ''),
                 year: merged.year,
                 trackNumber: song.trackNumber,
                 discNumber: song.discNumber,
+                composer: song.composer,
+                releaseType: merged.releaseType ?? song.releaseType,
                 replayGainTrack: song.replayGainTrack,
                 replayGainAlbum: song.replayGainAlbum,
               );
@@ -520,8 +571,12 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
 
   Future<void> _showCandidates(BuildContext context, List<Song> songs) async {
     Song? found;
-    for (final candidate in songs) {
-      if (candidate.id == widget.songId) found = candidate;
+    if (_isAlbumMode && songs.isNotEmpty) {
+      found = songs.first;
+    } else {
+      for (final candidate in songs) {
+        if (candidate.id == widget.songId) found = candidate;
+      }
     }
     final song = found;
     if (song == null) return;

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -310,6 +312,7 @@ class _PlayerSheetState extends ConsumerState<PlayerSheet> {
         state: state,
         song: song,
         onSeek: controller.seek,
+        squiggly: materialYou,
       ),
       const SizedBox(height: 10),
       if (materialYou)
@@ -358,14 +361,17 @@ class _PlayerSheetState extends ConsumerState<PlayerSheet> {
               ),
               IconButton(
                 tooltip: 'Favorite',
+                isSelected: isFavorite,
+                style: _toggleButtonStyle(
+                  scheme,
+                  active: isFavorite,
+                  activeColor: const Color(0xFFE5534B),
+                ),
                 onPressed: toggleFavorite,
                 icon: Icon(
                   isFavorite
                       ? Icons.favorite_rounded
                       : Icons.favorite_border_rounded,
-                  color: isFavorite
-                      ? const Color(0xFFE5534B)
-                      : scheme.onSurfaceVariant,
                   size: 24,
                 ),
               ),
@@ -446,10 +452,11 @@ class _PlayerSheetState extends ConsumerState<PlayerSheet> {
           children: [
             IconButton(
               tooltip: 'Lyrics',
+              isSelected: _showLyrics,
+              style: _toggleButtonStyle(scheme, active: _showLyrics),
               onPressed: () => setState(() => _showLyrics = !_showLyrics),
               icon: Icon(
                 _showLyrics ? Icons.lyrics_rounded : Icons.lyrics_outlined,
-                color: _showLyrics ? scheme.primary : scheme.onSurfaceVariant,
                 size: 22,
               ),
             ),
@@ -457,42 +464,50 @@ class _PlayerSheetState extends ConsumerState<PlayerSheet> {
               IconButton(
                 tooltip: 'Shuffle',
                 isSelected: state.shuffle != ShuffleMode.off,
+                style: _toggleButtonStyle(
+                  scheme,
+                  active: state.shuffle != ShuffleMode.off,
+                ),
                 onPressed: () => controller.setShuffle(
                   state.shuffle == ShuffleMode.off
                       ? ShuffleMode.songs
                       : ShuffleMode.off,
                 ),
-                icon: Icon(
-                  Icons.shuffle_rounded,
-                  color: state.shuffle != ShuffleMode.off
-                      ? scheme.primary
-                      : scheme.onSurfaceVariant,
-                  size: 22,
-                ),
+                icon: const Icon(Icons.shuffle_rounded, size: 22),
               )
             else
               IconButton(
                 tooltip: 'Favorite',
+                isSelected: isFavorite,
+                style: _toggleButtonStyle(
+                  scheme,
+                  active: isFavorite,
+                  activeColor: const Color(0xFFE5534B),
+                ),
                 onPressed: toggleFavorite,
                 icon: Icon(
                   isFavorite
                       ? Icons.favorite_rounded
                       : Icons.favorite_border_rounded,
-                  color: isFavorite
-                      ? const Color(0xFFE5534B)
-                      : scheme.onSurfaceVariant,
                   size: 22,
                 ),
               ),
             IconButton(
               tooltip: 'Sleep timer',
+              isSelected:
+                  state.sleepRemaining != null || state.sleepFinishesTrack,
+              style: _toggleButtonStyle(
+                scheme,
+                active:
+                    state.sleepRemaining != null || state.sleepFinishesTrack,
+              ),
               onPressed: () => showSleepTimerSheet(context),
               icon: state.sleepRemaining != null
                   ? Text(
                       formatDuration(state.sleepRemaining!),
                       style: TextStyle(
                         fontSize: 13,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                         color: scheme.primary,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
@@ -501,9 +516,6 @@ class _PlayerSheetState extends ConsumerState<PlayerSheet> {
                       state.sleepFinishesTrack
                           ? Icons.bedtime_rounded
                           : Icons.bedtime_outlined,
-                      color: state.sleepFinishesTrack
-                          ? scheme.primary
-                          : scheme.onSurfaceVariant,
                       size: 22,
                     ),
             ),
@@ -511,6 +523,10 @@ class _PlayerSheetState extends ConsumerState<PlayerSheet> {
               IconButton(
                 tooltip: 'Repeat',
                 isSelected: state.repeat != RepeatMode.off,
+                style: _toggleButtonStyle(
+                  scheme,
+                  active: state.repeat != RepeatMode.off,
+                ),
                 onPressed: () => controller.setRepeat(
                   switch (state.repeat) {
                     RepeatMode.off => RepeatMode.all,
@@ -522,9 +538,6 @@ class _PlayerSheetState extends ConsumerState<PlayerSheet> {
                   state.repeat == RepeatMode.one
                       ? Icons.repeat_one_rounded
                       : Icons.repeat_rounded,
-                  color: state.repeat != RepeatMode.off
-                      ? scheme.primary
-                      : scheme.onSurfaceVariant,
                   size: 22,
                 ),
               )
@@ -972,12 +985,14 @@ class _Progress extends ConsumerStatefulWidget {
     required this.song,
     required this.onSeek,
     this.compactTelemetry = false,
+    this.squiggly = false,
   });
 
   final PlayerState state;
   final Song song;
   final Future<void> Function(Duration) onSeek;
   final bool compactTelemetry;
+  final bool squiggly;
 
   @override
   ConsumerState<_Progress> createState() => _ProgressState();
@@ -1006,7 +1021,10 @@ class _ProgressState extends ConsumerState<_Progress> {
           SliderTheme(
             data: SliderTheme.of(context).copyWith(
               trackHeight: 3.5,
-              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6.5),
+              trackShape: widget.squiggly ? const _SquigglyTrackShape() : null,
+              thumbShape: widget.squiggly
+                  ? const _VerticalBarThumbShape()
+                  : const RoundSliderThumbShape(enabledThumbRadius: 6.5),
               overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
               inactiveTrackColor: scheme.onSurface.withValues(alpha: 0.2),
             ),
@@ -1034,7 +1052,8 @@ class _ProgressState extends ConsumerState<_Progress> {
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                 ),
-                if (telemetry.isNotEmpty)
+                if (ref.watch(settingsProvider).showSongInfo &&
+                    telemetry.isNotEmpty)
                   Flexible(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -1088,6 +1107,10 @@ class _Controls extends StatelessWidget {
           IconButton(
             tooltip: 'Repeat',
             isSelected: state.repeat != RepeatMode.off,
+            style: _toggleButtonStyle(
+              scheme,
+              active: state.repeat != RepeatMode.off,
+            ),
             onPressed: () => controller.setRepeat(
               switch (state.repeat) {
                 RepeatMode.off => RepeatMode.all,
@@ -1101,9 +1124,6 @@ class _Controls extends StatelessWidget {
                   : Icons.repeat_rounded,
               size: 22,
             ),
-            color: state.repeat != RepeatMode.off
-                ? scheme.primary
-                : scheme.onSurfaceVariant,
           ),
           IconButton(
             tooltip: 'Previous',
@@ -1144,15 +1164,16 @@ class _Controls extends StatelessWidget {
           IconButton(
             tooltip: 'Shuffle',
             isSelected: state.shuffle != ShuffleMode.off,
+            style: _toggleButtonStyle(
+              scheme,
+              active: state.shuffle != ShuffleMode.off,
+            ),
             onPressed: () => controller.setShuffle(
               state.shuffle == ShuffleMode.off
                   ? ShuffleMode.songs
                   : ShuffleMode.off,
             ),
             icon: const Icon(Icons.shuffle_rounded, size: 22),
-            color: state.shuffle != ShuffleMode.off
-                ? scheme.primary
-                : scheme.onSurfaceVariant,
           ),
         ],
       ),
@@ -1187,6 +1208,10 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
   @override
   void didUpdateWidget(covariant LyricsPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.song.id != oldWidget.song.id) {
+      _lastIndex = -1;
+      _userScrolling = false;
+    }
     final lyrics = ref.read(songLyricsProvider(widget.song.id)).valueOrNull;
     if (lyrics == null || !lyrics.lyrics.isSynced) return;
     final index = lyrics.lyrics.activeIndex(widget.position);
@@ -1461,9 +1486,118 @@ Future<void> shuffleFavorites(BuildContext context, WidgetRef ref) async {
       );
 }
 
+/// Shared illuminated button style for active toggles (shuffle, repeat, lyrics,
+/// sleep timer, favourite) across Now Playing themes.
+ButtonStyle _toggleButtonStyle(
+  ColorScheme scheme, {
+  required bool active,
+  Color? activeColor,
+}) {
+  final tint = activeColor ?? scheme.primary;
+  return IconButton.styleFrom(
+    foregroundColor: active ? tint : scheme.onSurfaceVariant,
+    backgroundColor: active ? tint.withValues(alpha: 0.22) : null,
+    shape: const StadiumBorder(),
+  );
+}
+
 /// ReplayGain state label used by the settings screen.
 String replayGainLabel(ReplayGainMode mode) => switch (mode) {
       ReplayGainMode.off => 'Off',
       ReplayGainMode.track => 'Track',
       ReplayGainMode.album => 'Album',
     };
+
+class _SquigglyTrackShape extends RoundedRectSliderTrackShape {
+  const _SquigglyTrackShape();
+
+  @override
+  void paint(
+    PaintingContext context,
+    Offset offset, {
+    required RenderBox parentBox,
+    required SliderThemeData sliderTheme,
+    required Animation<double> enableAnimation,
+    required TextDirection textDirection,
+    required Offset thumbCenter,
+    Offset? secondaryOffset,
+    bool isDiscrete = false,
+    bool isEnabled = false,
+    double additionalActiveTrackHeight = 2,
+  }) {
+    final trackRect = getPreferredRect(
+      parentBox: parentBox,
+      offset: offset,
+      sliderTheme: sliderTheme,
+      isEnabled: isEnabled,
+      isDiscrete: isDiscrete,
+    );
+    final canvas = context.canvas;
+    final activePaint = Paint()
+      ..color = sliderTheme.activeTrackColor ?? Colors.white
+      ..strokeWidth = 2.6
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+    final inactivePaint = Paint()
+      ..color = sliderTheme.inactiveTrackColor ?? Colors.white24
+      ..strokeWidth = 2.6
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+
+    final midY = trackRect.center.dy;
+    final thumbX = thumbCenter.dx.clamp(trackRect.left, trackRect.right);
+
+    if (thumbX > trackRect.left) {
+      final path = Path()..moveTo(trackRect.left, midY);
+      const wavelength = 16.0;
+      const amplitude = 3.0;
+      for (var x = trackRect.left; x <= thumbX; x += 2.0) {
+        final y = midY +
+            math.sin((x - trackRect.left) / wavelength * 2 * math.pi) *
+                amplitude;
+        path.lineTo(x, y);
+      }
+      canvas.drawPath(path, activePaint);
+    }
+
+    if (thumbX < trackRect.right) {
+      canvas.drawLine(
+        Offset(thumbX, midY),
+        Offset(trackRect.right, midY),
+        inactivePaint,
+      );
+    }
+  }
+}
+
+class _VerticalBarThumbShape extends SliderComponentShape {
+  const _VerticalBarThumbShape();
+
+  @override
+  Size getPreferredSize(bool isEnabled, bool isDiscrete) => const Size(6, 18);
+
+  @override
+  void paint(
+    PaintingContext context,
+    Offset center, {
+    required Animation<double> activationAnimation,
+    required Animation<double> enableAnimation,
+    required bool isDiscrete,
+    required TextPainter labelPainter,
+    required RenderBox parentBox,
+    required SliderThemeData sliderTheme,
+    required TextDirection textDirection,
+    required double value,
+    required double textScaleFactor,
+    required Size sizeWithOverflow,
+  }) {
+    final paint = Paint()
+      ..color = sliderTheme.thumbColor ?? Colors.white
+      ..style = PaintingStyle.fill;
+    final rrect = RRect.fromRectAndRadius(
+      Rect.fromCenter(center: center, width: 3.5, height: 16),
+      const Radius.circular(2),
+    );
+    context.canvas.drawRRect(rrect, paint);
+  }
+}

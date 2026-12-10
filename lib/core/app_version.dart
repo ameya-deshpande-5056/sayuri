@@ -7,7 +7,7 @@ const String appVersionAsset = 'pubspec.yaml';
 
 /// Fallback used when the asset cannot be read (e.g. in unit tests that do
 /// not load the asset bundle). Keep in sync with pubspec.yaml on a bump.
-const String appVersionFallback = '0.0.6';
+const String appVersionFallback = '0.0.7';
 
 /// Strips any `+build` suffix from a pubspec version string so the UI only
 /// displays the semantic app version (e.g. `0.0.2+2` -> `0.0.2`).

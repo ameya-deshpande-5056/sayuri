@@ -39,7 +39,7 @@ void main() {
     addTearDown(db.close);
     // Opening runs the pending migration before answering the first query.
     final version = await db.customSelect('PRAGMA user_version').getSingle();
-    expect(version.data['user_version'], 3);
+    expect(version.data['user_version'], 4);
 
     final songs = await db
         .customSelect(
@@ -72,7 +72,7 @@ void main() {
     await db.customSelect('SELECT 1').get();
 
     final version = await db.customSelect('PRAGMA user_version').getSingle();
-    expect(version.data['user_version'], 3);
+    expect(version.data['user_version'], 4);
 
     final indexes = await db
         .customSelect("SELECT name FROM sqlite_master WHERE type = 'index'")

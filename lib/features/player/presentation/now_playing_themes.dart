@@ -72,6 +72,7 @@ class NowPlayingBackground extends ConsumerWidget {
         theme == 'expressive' ||
         theme == 'liquid' ||
         theme == 'mist' ||
+        theme == 'editorial' && hasArt && isSystemDark ||
         (theme == 'colored' && !isLightColored);
 
     Widget blurredArt(double sigma) {
@@ -216,10 +217,18 @@ class NowPlayingBackground extends ConsumerWidget {
       case 'materialYou':
       case 'materialYou2':
         final amount = isSystemDark
-            ? (theme == 'materialYou2' ? 0.24 : 0.14)
-            : (theme == 'materialYou2' ? 0.14 : 0.08);
+            ? (theme == 'materialYou2' ? 0.34 : 0.26)
+            : (theme == 'materialYou2' ? 0.18 : 0.12);
         backdrop = ColoredBox(color: Color.lerp(scheme.surface, dominant, amount)!);
       case 'editorial':
+        if (hasArt) {
+          final bg = isSystemDark
+              ? Color.lerp(const Color(0xFF140B0D), dominant, 0.38)!
+              : Color.lerp(scheme.surface, dominant, 0.14)!;
+          backdrop = ColoredBox(color: bg);
+        } else {
+          backdrop = ColoredBox(color: scheme.surface);
+        }
       default:
         backdrop = ColoredBox(color: scheme.surface);
     }

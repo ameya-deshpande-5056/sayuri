@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:path/path.dart' as p;
@@ -9,14 +12,15 @@ import 'package:path/path.dart' as p;
 import '../../../core/app_version.dart';
 import '../../../core/settings/app_settings.dart';
 import '../../../core/settings/settings_controller.dart';
-import '../../../core/theme/color_presets.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/widgets/common.dart';
 import '../../../l10n/l10n.dart';
 import '../../library/data/library_providers.dart';
 import '../../player/presentation/player_sheet.dart';
 import '../../tags/data/artwork_backfill_job.dart';
-import 'widgets_preview_page.dart';
+import 'customization_settings_section.dart';
+import 'now_playing_settings_section.dart';
+import 'themes_colors_section.dart';
 
 /// The top-level settings list with a live in-settings search.
 class SettingsPage extends ConsumerStatefulWidget {
@@ -28,40 +32,43 @@ class SettingsPage extends ConsumerStatefulWidget {
 
 class _SettingsPageState extends ConsumerState<SettingsPage> {
   final TextEditingController _controller = TextEditingController();
-  bool _searching = false;
+  final FocusNode _searchFocus = FocusNode();
 
   static const _entries = <(String, String, String, _Section)>[
-    ('Theme editor', 'Live preview of palette, contrast and layout', 'Appearance', _Section.appearance),
-    ('Theme mode', 'Light, dark or follow the system', 'Appearance', _Section.appearance),
-    ('Tonal variant', 'Tonal spot, vibrant, expressive and more', 'Appearance', _Section.appearance),
-    ('Contrast level', 'Standard, medium or high contrast', 'Appearance', _Section.appearance),
-    ('Accent colour', 'Hue, vibrant, monochrome or editorial', 'Appearance', _Section.appearance),
-    ('Dynamic colour', 'Match the wallpaper palette', 'Appearance', _Section.appearance),
-    ('AMOLED black', 'Pure black surfaces', 'Appearance', _Section.appearance),
-    ('Now playing theme', 'Default, blur, glow, editorial and more', 'Appearance', _Section.appearance),
-    ('Language', 'Follow the system or pick a language', 'Appearance', _Section.appearance),
-    ('Mini player controls', 'Show previous and next on the collapsed player', 'Appearance', _Section.appearance),
-    ('Lock screen artwork', 'Show or hide the cover on the lock screen', 'Appearance', _Section.appearance),
-    ('Lock screen blur', 'Blur the lock-screen cover', 'Appearance', _Section.appearance),
-    ('Grid size', 'Columns for albums and artists', 'Appearance', _Section.appearance),
-    ('Home rows', 'Choose and reorder the home feed', 'Appearance', _Section.appearance),
-    ('Shortcut categories', 'Group and order the home shortcuts', 'Appearance', _Section.appearance),
-    ('Bottom navigation', 'Show or hide library tabs', 'Appearance', _Section.appearance),
-    ('Playback engine', 'System player or FFmpeg hi-res', 'Playback', _Section.playback),
-    ('Gapless playback', 'Prepare the next track early', 'Playback', _Section.playback),
-    ('Crossfade', 'Overlap the end of each track', 'Playback', _Section.playback),
-    ('ReplayGain', 'Track or album normalisation', 'Playback', _Section.playback),
-    ('Preamp', 'Adjust the ReplayGain target', 'Playback', _Section.playback),
-    ('Preamp for untagged tracks', 'Match files without ReplayGain tags', 'Playback', _Section.playback),
-    ('Lock pitch to speed', 'Turntable-style pitch with the speed slider', 'Playback', _Section.playback),
-    ('Volume boost', 'Look-ahead limited output gain', 'Playback', _Section.playback),
-    ('Reverb', 'Room, hall and plate reverb presets', 'Playback', _Section.playback),
-    ('Keep shuffle', 'Keep the shuffle mode when a new queue starts', 'Playback', _Section.playback),
-    ('Auto-play on headset', 'Resume when headphones or Bluetooth connect', 'Playback', _Section.playback),
-    ('Pause on duck', 'Pause for notifications', 'Playback', _Section.playback),
-    ('Speed and pitch', 'Change tempo without editing files', 'Playback', _Section.playback),
-    ('Download metadata and artwork', 'Always, only on Wi-Fi or never', 'Tags', _Section.tags),
-    ('Use MediaStore provided artworks', 'Faster covers, possibly the wrong one', 'Tags', _Section.tags),
+    ('Theme editor', 'Live preview of palette, contrast and layout', 'Themes & Colors', _Section.appearance),
+    ('Theme mode', 'Light, dark or follow the system', 'Themes & Colors', _Section.appearance),
+    ('Tonal variant', 'Tonal spot, vibrant, expressive and more', 'Themes & Colors', _Section.appearance),
+    ('Contrast level', 'Standard, medium or high contrast', 'Themes & Colors', _Section.appearance),
+    ('Accent colour', 'Hue, vibrant, monochrome or editorial', 'Themes & Colors', _Section.appearance),
+    ('Dynamic colour', 'Match the wallpaper palette', 'Themes & Colors', _Section.appearance),
+    ('AMOLED black', 'Pure black surfaces', 'Themes & Colors', _Section.appearance),
+    ('Language', 'Follow the system or pick a language', 'Themes & Colors', _Section.appearance),
+    ('Now playing theme', 'Default, blur, glow, editorial and more', 'Now playing', _Section.nowPlaying),
+    ('Mini player controls', 'Show previous and next on the collapsed player', 'Now playing', _Section.nowPlaying),
+    ('Lock screen artwork', 'Show or hide the cover on the lock screen', 'Now playing', _Section.nowPlaying),
+    ('Lock screen blur', 'Blur the lock-screen cover', 'Now playing', _Section.nowPlaying),
+    ('Online lyrics', 'Look up lyrics on LRCLIB, NetEase and Kugou', 'Now playing', _Section.nowPlaying),
+    ('Lyrics size', 'Font scale for the lyrics view', 'Now playing', _Section.nowPlaying),
+    ('Home screen widgets', 'Preview all 7 styles and pin to launcher', 'Customization', _Section.customization),
+    ('Grid size', 'Columns for albums and artists', 'Customization', _Section.customization),
+    ('Home rows', 'Choose and reorder the home feed', 'Customization', _Section.customization),
+    ('Shortcut categories', 'Group and order the home shortcuts', 'Customization', _Section.customization),
+    ('Bottom navigation', 'Show or hide library tabs', 'Customization', _Section.customization),
+    ('Playback engine', 'System player or FFmpeg hi-res', 'Audio', _Section.playback),
+    ('Gapless playback', 'Prepare the next track early', 'Audio', _Section.playback),
+    ('Crossfade', 'Overlap the end of each track', 'Audio', _Section.playback),
+    ('ReplayGain', 'Track or album normalisation', 'Audio', _Section.playback),
+    ('Preamp', 'Adjust the ReplayGain target', 'Audio', _Section.playback),
+    ('Preamp for untagged tracks', 'Match files without ReplayGain tags', 'Audio', _Section.playback),
+    ('Lock pitch to speed', 'Turntable-style pitch with the speed slider', 'Audio', _Section.playback),
+    ('Volume boost', 'Look-ahead limited output gain', 'Audio', _Section.playback),
+    ('Reverb', 'Room, hall and plate reverb presets', 'Audio', _Section.playback),
+    ('Keep shuffle', 'Keep the shuffle mode when a new queue starts', 'Audio', _Section.playback),
+    ('Auto-play on headset', 'Resume when headphones or Bluetooth connect', 'Audio', _Section.playback),
+    ('Pause on duck', 'Pause for notifications', 'Audio', _Section.playback),
+    ('Speed and pitch', 'Change tempo without editing files', 'Audio', _Section.playback),
+    ('Download metadata and artwork', 'Always, only on Wi-Fi or never', 'Images', _Section.tags),
+    ('Use MediaStore provided artworks', 'Faster covers, possibly the wrong one', 'Images', _Section.tags),
     ('Crash reports', 'Store a diagnostic report for the next launch', 'About', _Section.about),
     ('Scan folders', 'Where Sayuri looks for music', 'Library', _Section.library),
     ('Excluded folders', 'Skip folders during scans', 'Library', _Section.library),
@@ -70,14 +77,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     ('Genre delimiters', 'Split combined genre tags', 'Library', _Section.library),
     ('Duration filter', 'Hide very short or very long tracks', 'Library', _Section.library),
     ('Include singles', 'Show one-track albums in the album lists', 'Library', _Section.library),
-    ('Smart playlist windows', 'How many days recently added and played cover', 'Library', _Section.library),
     ('Rescan library', 'Re-read tags and artwork', 'Library', _Section.library),
-    ('Online lyrics', 'Look up lyrics on LRCLIB, NetEase and Kugou', 'Lyrics', _Section.lyrics),
-    ('Lyrics size', 'Font scale for the lyrics view', 'Lyrics', _Section.lyrics),
-    ('Metadata providers', 'iTunes, Deezer, MusicBrainz, Cover Art, Wikidata', 'Tags', _Section.tags),
-    ('Download missing artwork', 'Fill album covers in the background', 'Tags', _Section.tags),
-    ('Last.fm key', 'Optional key for Last.fm lookups', 'Tags', _Section.tags),
-    ('Backup and restore', 'Versioned JSON backup of your library', 'Backup', _Section.backup),
+    ('Smart playlist windows', 'How many days recently added and played cover', 'Playlists', _Section.playlists),
+    ('Metadata providers', 'iTunes, Deezer, MusicBrainz, Cover Art, Wikidata', 'Images', _Section.tags),
+    ('Download missing artwork', 'Fill album covers in the background', 'Images', _Section.tags),
+    ('Last.fm key', 'Optional key for Last.fm lookups', 'Images', _Section.tags),
+    ('Backup and restore', 'Versioned JSON backup of your library', 'Backup & restore', _Section.backup),
     ('What\'s new', 'Release notes for this build', 'About', _Section.about),
     ('About Sayuri', 'Version, licences and credits', 'About', _Section.about),
   ];
@@ -85,11 +90,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   @override
   void dispose() {
     _controller.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final query = _controller.text.trim().toLowerCase();
     final filters = query.isEmpty
         ? const <(String, String, String, _Section)>[]
@@ -100,76 +107,147 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 e.$3.toLowerCase().contains(query))
             .toList();
 
+    Widget groupHeader(String title) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 22, 20, 10),
+          child: Text(
+            title,
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: scheme.primary,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1.1,
+                ),
+          ),
+        );
+
+    Widget groupCard(List<_Section> sections) => Container(
+          margin: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(24),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < sections.length; i++) ...[
+                if (i > 0)
+                  Divider(
+                    height: 1,
+                    thickness: 1,
+                    color: scheme.outlineVariant.withValues(alpha: 0.3),
+                  ),
+                _SectionTile(section: sections[i]),
+              ],
+            ],
+          ),
+        );
+
     return Scaffold(
       appBar: AppBar(
-        title: _searching
-            ? TextField(
-                controller: _controller,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  hintText: 'Search settings',
-                  border: InputBorder.none,
-                ),
-                onChanged: (_) => setState(() {}),
-              )
-            : Text(l10nFor(context).settings),
-        actions: [
-          IconButton(
-            tooltip: _searching ? 'Close search' : 'Search settings',
-            onPressed: () => setState(() {
-              _searching = !_searching;
-              if (!_searching) _controller.clear();
-            }),
-            icon: Icon(_searching ? Icons.close_rounded : Icons.search_rounded),
+        scrolledUnderElevation: 0,
+      ),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 32),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+            child: Text(
+              l10nFor(context).settings,
+              style: Theme.of(context).textTheme.headlineLarge?.copyWith(
+                    fontSize: 32,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.8,
+                  ),
+            ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+            child: Tooltip(
+              message: 'Search settings',
+              child: Material(
+                color: scheme.surfaceContainerHigh,
+                borderRadius: BorderRadius.circular(28),
+                clipBehavior: Clip.antiAlias,
+                child: TextField(
+                  controller: _controller,
+                  focusNode: _searchFocus,
+                  decoration: InputDecoration(
+                    hintText: 'Find a setting',
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    suffixIcon: query.isNotEmpty
+                        ? IconButton(
+                            tooltip: 'Close search',
+                            onPressed: () {
+                              _controller.clear();
+                              setState(() {});
+                            },
+                            icon: const Icon(Icons.close_rounded),
+                          )
+                        : null,
+                    border: InputBorder.none,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 14,
+                    ),
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+            ),
+          ),
+          if (query.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            for (final entry in filters)
+              ListTile(
+                title: Text(entry.$1),
+                subtitle: Text('${entry.$3} · ${entry.$2}'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => context.push('/settings/${entry.$4.slug}'),
+              ),
+            if (filters.isEmpty)
+              const EmptyState(
+                compact: true,
+                icon: Icons.search_off_rounded,
+                title: 'No settings match',
+                message: 'Try “crossfade”, “theme” or “scan”.',
+              ),
+          ] else ...[
+            groupHeader('LOOK & FEEL'),
+            groupCard([
+              _Section.appearance,
+              _Section.nowPlaying,
+              _Section.customization,
+            ]),
+            groupHeader('CONTENT'),
+            groupCard([
+              _Section.library,
+              _Section.playlists,
+              _Section.tags,
+            ]),
+            groupHeader('PLAYBACK'),
+            groupCard([_Section.playback]),
+            groupHeader('APP'),
+            groupCard([
+              _Section.backup,
+              _Section.about,
+            ]),
+          ],
         ],
       ),
-      body: _searching && query.isNotEmpty
-          ? ListView(
-              children: [
-                for (final entry in filters)
-                  ListTile(
-                    title: Text(entry.$1),
-                    subtitle: Text('${entry.$3} · ${entry.$2}'),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () => context.push('/settings/${entry.$4.slug}'),
-                  ),
-                if (filters.isEmpty)
-                  const EmptyState(
-                    compact: true,
-                    icon: Icons.search_off_rounded,
-                    title: 'No settings match',
-                    message: 'Try “crossfade”, “theme” or “scan”.',
-                  ),
-              ],
-            )
-          : ListView(
-              padding: const EdgeInsets.only(bottom: 32),
-              children: [
-                for (final section in _Section.values)
-                  _SectionTile(section: section),
-                const SizedBox(height: 8),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: Text(
-                    'Sayuri ${ref.watch(appVersionProvider).valueOrNull ?? appVersionFallback} · clean-room, open source',
-                    style: Theme.of(context).textTheme.labelSmall,
-                  ),
-                ),
-              ],
-            ),
     );
   }
 }
 
 enum _Section {
-  appearance('appearance', 'Appearance', 'Theme, colour and layout', Icons.palette_outlined),
-  playback('playback', 'Playback', 'Engine, crossfade and ReplayGain', Icons.play_circle_outline_rounded),
-  library('library', 'Library', 'Folders, delimiters and scanning', Icons.folder_outlined),
-  lyrics('lyrics', 'Lyrics', 'Online lookup and text size', Icons.lyrics_outlined),
-  tags('tags', 'Tags', 'Metadata providers', Icons.sell_outlined),
-  backup('backup', 'Backup', 'Export and restore your library', Icons.backup_outlined),
-  about('about', 'About', 'Version and licences', Icons.info_outline_rounded);
+  appearance('appearance', 'Themes & Colors', 'Change theme, accent color and highlight color', Icons.palette_outlined),
+  nowPlaying('now-playing', 'Now playing', 'Themes, extra controls, display content, lockscreen', Icons.play_arrow_outlined),
+  customization('customization', 'Customization', 'Home tabs, details page', Icons.tune_rounded),
+  library('library', 'Library', 'Multiple artists and genres, Filters, navigation', Icons.category_outlined),
+  playlists('playlists', 'Playlists', 'Recently added and recently played playlist duration, import and export', Icons.queue_music_rounded),
+  tags('tags', 'Images', 'Enable image caching, metadata download etc', Icons.image_outlined),
+  playback('playback', 'Audio', 'Fade audio, replay gain, gapless playback etc', Icons.music_note_outlined),
+  backup('backup', 'Backup & restore', 'Save playlists, settings and history to a file', Icons.cloud_upload_outlined),
+  about('about', 'About', 'App version, licenses and credits', Icons.info_outline_rounded);
 
   const _Section(this.slug, this.label, this.subtitle, this.icon);
   final String slug;
@@ -183,26 +261,34 @@ class _SectionTile extends StatelessWidget {
 
   final _Section section;
 
-  String _label(BuildContext context) {
-    final l10n = l10nFor(context);
-    return switch (section) {
-      _Section.appearance => l10n.sectionAppearance,
-      _Section.playback => l10n.sectionPlayback,
-      _Section.library => l10n.sectionLibrary,
-      _Section.lyrics => l10n.sectionLyrics,
-      _Section.tags => l10n.sectionTags,
-      _Section.backup => l10n.sectionBackup,
-      _Section.about => l10n.sectionAbout,
-    };
-  }
-
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return ListTile(
-      leading: Icon(section.icon),
-      title: Text(_label(context)),
-      subtitle: Text(section.subtitle),
-      trailing: const Icon(Icons.chevron_right_rounded),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      leading: Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Icon(section.icon, size: 22),
+      ),
+      title: Text(
+        section.label,
+        style: const TextStyle(fontWeight: FontWeight.w600),
+      ),
+      subtitle: Text(
+        section.subtitle,
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+      ),
+      trailing: Icon(
+        Icons.chevron_right_rounded,
+        color: scheme.onSurfaceVariant,
+      ),
       onTap: () => context.push('/settings/${section.slug}'),
     );
   }
@@ -223,186 +309,52 @@ class SettingsSectionPage extends ConsumerWidget {
 
     final children = <Widget>[];
     switch (section) {
-      case 'appearance':
+      case 'now-playing':
+        return Scaffold(
+          appBar: AppBar(scrolledUnderElevation: 0),
+          body: const NowPlayingSettingsBody(),
+        );
+      case 'customization':
+        return Scaffold(
+          appBar: AppBar(scrolledUnderElevation: 0),
+          body: const CustomizationSettingsBody(),
+        );
+      case 'playlists':
         children.addAll([
+          const _GroupHeader('Smart playlist durations'),
           ListTile(
-            leading: const Icon(Icons.palette_rounded),
-            title: const Text('Theme editor'),
-            subtitle: const Text('Preview palettes, contrast and layout live'),
+            title: const Text('Recently added window'),
+            subtitle: Text(settings.recentlyAddedCutoff.label),
             trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => context.push('/theme-editor'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.widgets_outlined),
-            title: const Text('Home screen widgets'),
-            subtitle: const Text('Preview all 7 styles and pin to launcher'),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => context.push(WidgetsPreviewPage.routeName),
-          ),
-          const _GroupHeader('Theme'),
-          SegmentedPills<ThemeMode>(
-            values: ThemeMode.values,
-            selected: settings.themeMode,
-            labelBuilder: (mode) => switch (mode) {
-              ThemeMode.system => 'System',
-              ThemeMode.light => 'Light',
-              ThemeMode.dark => 'Dark',
-            },
-            onSelected: (mode) => update((s) => s.copyWith(themeMode: mode)),
-          ),
-          const SizedBox(height: 12),
-          SwitchListTile(
-            title: const Text('Dynamic colour'),
-            subtitle: const Text('Derive the palette from your wallpaper'),
-            value: settings.dynamicColor,
-            onChanged: (value) =>
-                update((s) => s.copyWith(dynamicColor: value)),
-          ),
-          SwitchListTile(
-            title: const Text('AMOLED black'),
-            subtitle: const Text('Pure black surfaces in dark mode'),
-            value: settings.amoled,
-            onChanged: (value) => update((s) => s.copyWith(amoled: value)),
-          ),
-          const _GroupHeader('Accent preset'),
-          RadioGroup<AccentPreset>(
-            groupValue: settings.accentPreset,
-            onChanged: (value) {
-              if (value != null) {
-                update((s) => s.copyWith(accentPreset: value));
+            onTap: () async {
+              final picked = await _pickCutoff(
+                context,
+                title: 'Recently added window',
+                current: settings.recentlyAddedCutoff,
+              );
+              if (picked != null) {
+                update((s) => s.copyWith(recentlyAddedCutoff: picked));
               }
             },
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final preset in AccentPreset.values)
-                  RadioListTile<AccentPreset>(
-                    value: preset,
-                    title: Text(preset.label),
-                    subtitle: Text(preset.description),
-                  ),
-              ],
-            ),
           ),
-          const _GroupHeader('Now playing theme'),
-          RadioGroup<String>(
-            groupValue: settings.nowPlayingTheme,
-            onChanged: (value) {
-              if (value != null) {
-                update((s) => s.copyWith(nowPlayingTheme: value));
+          ListTile(
+            title: const Text('Recently played window'),
+            subtitle: Text(settings.recentlyPlayedCutoff.label),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () async {
+              final picked = await _pickCutoff(
+                context,
+                title: 'Recently played window',
+                current: settings.recentlyPlayedCutoff,
+              );
+              if (picked != null) {
+                update((s) => s.copyWith(recentlyPlayedCutoff: picked));
               }
             },
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final theme in nowPlayingThemes)
-                  RadioListTile<String>(
-                    value: theme.$1,
-                    title: Text(theme.$2),
-                  ),
-              ],
-            ),
-          ),
-          SwitchListTile(
-            title: const Text('Show volume slider'),
-            subtitle: const Text('Show volume slider in the main player'),
-            value: settings.showVolumeSlider,
-            onChanged: (value) => update(
-              (s) => s.copyWith(showVolumeSlider: value),
-            ),
-          ),
-          const _GroupHeader('Layout'),
-          ListTile(
-            leading: const Icon(Icons.language_rounded),
-            title: const Text('Language'),
-            subtitle: Text(
-              settings.localeCode.isEmpty
-                  ? 'Follow the system'
-                  : settings.localeCode,
-            ),
-            trailing: DropdownButton<String>(
-              value: settings.localeCode,
-              underline: const SizedBox.shrink(),
-              items: const [
-                DropdownMenuItem(value: '', child: Text('System')),
-                DropdownMenuItem(value: 'en', child: Text('English')),
-                DropdownMenuItem(value: 'hi', child: Text('हिन्दी')),
-                DropdownMenuItem(value: 'es', child: Text('Español')),
-              ],
-              onChanged: (value) =>
-                  update((s) => s.copyWith(localeCode: value ?? '')),
-            ),
-          ),
-          SwitchListTile(
-            title: const Text('Mini player controls'),
-            subtitle: const Text(
-              'Show previous and next buttons on the collapsed player',
-            ),
-            value: settings.miniPlayerExtraControls,
-            onChanged: (value) =>
-                update((s) => s.copyWith(miniPlayerExtraControls: value)),
-          ),
-          SwitchListTile(
-            title: const Text('Lock screen artwork'),
-            subtitle: const Text('Show the cover on the lock screen and notification'),
-            value: settings.lockscreenArtwork,
-            onChanged: (value) =>
-                update((s) => s.copyWith(lockscreenArtwork: value)),
-          ),
-          SwitchListTile(
-            title: const Text('Blur lock-screen artwork'),
-            subtitle: const Text('Blur the cover behind your controls'),
-            value: settings.lockscreenBlur,
-            onChanged: settings.lockscreenArtwork
-                ? (value) => update((s) => s.copyWith(lockscreenBlur: value))
-                : null,
-          ),
-          ListTile(
-            title: const Text('Grid size'),
-            subtitle: Text('${settings.gridCount} columns'),
-            trailing: SizedBox(
-              width: 160,
-              child: Slider(
-                value: settings.gridCount.toDouble().clamp(2, 5),
-                min: 2,
-                max: 5,
-                divisions: 3,
-                label: '${settings.gridCount}',
-                onChanged: (value) => update(
-                  (s) => s.copyWith(gridCount: value.round()),
-                ),
-              ),
-            ),
-          ),
-          ListTile(
-            title: const Text('Home rows'),
-            subtitle: Text(
-              settings.homeRows.map((row) => row.label).join(' · '),
-              maxLines: 2,
-            ),
-            trailing: const Icon(Icons.edit_rounded),
-            onTap: () => _editHomeRows(context, ref),
-          ),
-          ListTile(
-            title: const Text('Shortcut categories'),
-            subtitle: Text(
-              settings.shortcutCategories.isEmpty
-                  ? 'No rows'
-                  : settings.shortcutCategories
-                      .map((category) => category.name)
-                      .join(' · '),
-              maxLines: 2,
-            ),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => context.push('/shortcut-categories'),
-          ),
-          ListTile(
-            title: const Text('Bottom navigation'),
-            subtitle: Text(settings.bottomNavItems.join(' · ')),
-            trailing: const Icon(Icons.edit_rounded),
-            onTap: () => _editNav(context, ref),
           ),
         ]);
+      case 'appearance':
+        children.add(const ThemesColorsBody());
       case 'playback':
         children.addAll([
           const _GroupHeader('Engine'),
@@ -497,38 +449,12 @@ class SettingsSectionPage extends ConsumerWidget {
           ListTile(
             title: const Text('Preamp'),
             subtitle: Text(
-              '${settings.preampDb >= 0 ? '+' : ''}${settings.preampDb.toStringAsFixed(1)} dB',
-            ),
-            trailing: SizedBox(
-              width: 170,
-              child: Slider(
-                value: settings.preampDb.clamp(-12, 12),
-                min: -12,
-                max: 12,
-                divisions: 48,
-                onChanged: (value) =>
-                    update((s) => s.copyWith(preampDb: value)),
-              ),
-            ),
-          ),
-          ListTile(
-            title: const Text('Preamp for untagged tracks'),
-            subtitle: Text(
-              '${settings.replayGainPreampMissingDb >= 0 ? '+' : ''}'
+              'Tagged: ${settings.preampDb >= 0 ? '+' : ''}${settings.preampDb.toStringAsFixed(1)} dB · '
+              'Untagged: ${settings.replayGainPreampMissingDb >= 0 ? '+' : ''}'
               '${settings.replayGainPreampMissingDb.toStringAsFixed(1)} dB',
             ),
-            trailing: SizedBox(
-              width: 170,
-              child: Slider(
-                value: settings.replayGainPreampMissingDb.clamp(-12, 12),
-                min: -12,
-                max: 12,
-                divisions: 48,
-                onChanged: (value) => update(
-                  (s) => s.copyWith(replayGainPreampMissingDb: value),
-                ),
-              ),
-            ),
+            trailing: const Icon(Icons.tune_rounded),
+            onTap: () => _showPreampDialog(context, ref),
           ),
           const _GroupHeader('Speed, pitch and DSP'),
           SwitchListTile(
@@ -750,16 +676,23 @@ class SettingsSectionPage extends ConsumerWidget {
                 tooltip: 'Remove from blacklist',
                 icon: const Icon(Icons.close_rounded),
                 onPressed: () async {
+                  final normFolder = p.normalize(folder);
                   update(
                     (s) => s.copyWith(
-                      excludedFolders:
-                          s.excludedFolders.where((f) => f != folder).toList(),
+                      excludedFolders: s.excludedFolders
+                          .where((f) => f != folder && p.normalize(f) != normFolder)
+                          .toList(),
                     ),
                   );
-                  if (dbBlacklistedFolders.contains(folder)) {
+                  if (dbBlacklistedFolders.contains(folder) ||
+                      dbBlacklistedFolders.contains(normFolder)) {
                     await ref
                         .read(libraryActionsProvider)
                         .setFolderBlacklisted(folder, false);
+                  } else {
+                    unawaited(
+                      ref.read(scanControllerProvider.notifier).scanAll(),
+                    );
                   }
                 },
               ),
@@ -773,12 +706,16 @@ class SettingsSectionPage extends ConsumerWidget {
                   title: 'Blacklist folder',
                 );
                 if (chosen == null || chosen.isEmpty) return;
+                final normalized = p.normalize(chosen);
                 update((s) => s.copyWith(
-                      excludedFolders: {...s.excludedFolders, chosen}.toList(),
+                      excludedFolders: {
+                        ...s.excludedFolders.map(p.normalize),
+                        normalized,
+                      }.toList(),
                     ));
                 await ref
                     .read(libraryActionsProvider)
-                    .setFolderBlacklisted(chosen, true);
+                    .setFolderBlacklisted(normalized, true);
               },
               icon: const Icon(Icons.folder_off_outlined),
               label: const Text('Blacklist folder'),
@@ -1123,6 +1060,13 @@ class SettingsSectionPage extends ConsumerWidget {
         ]);
     }
 
+    if (section == 'appearance') {
+      return Scaffold(
+        appBar: AppBar(scrolledUnderElevation: 0),
+        body: const ThemesColorsBody(),
+      );
+    }
+
     return Scaffold(
       appBar: AppBar(title: Text(_titleFor(section))),
       body: ListView(
@@ -1133,12 +1077,15 @@ class SettingsSectionPage extends ConsumerWidget {
   }
 
   static String _titleFor(String section) => switch (section) {
-        'appearance' => 'Appearance',
-        'playback' => 'Playback',
+        'appearance' => 'Themes & Colors',
+        'now-playing' => 'Now playing',
+        'customization' => 'Customization',
+        'playlists' => 'Playlists',
+        'playback' => 'Audio',
         'library' => 'Library',
         'lyrics' => 'Lyrics',
-        'tags' => 'Tags',
-        'backup' => 'Backup',
+        'tags' => 'Images',
+        'backup' => 'Backup & restore',
         'about' => 'About',
         _ => 'Settings',
       };
@@ -1235,109 +1182,24 @@ Future<String?> _promptText(
   return result;
 }
 
-Future<void> _editHomeRows(BuildContext context, WidgetRef ref) async {
-  await showDialog<void>(
-    context: context,
-    builder: (context) => Consumer(
-      builder: (context, ref, _) {
-        final settings = ref.watch(settingsProvider);
-        return AlertDialog(
-          title: const Text('Home rows'),
-          content: SizedBox(
-            width: 360,
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                for (final kind in HomeRowKind.values)
-                  CheckboxListTile(
-                    dense: true,
-                    value: settings.homeRows.contains(kind),
-                    title: Text(kind.label),
-                    onChanged: (checked) {
-                      final rows = [...settings.homeRows];
-                      if (checked == true) {
-                        if (!rows.contains(kind)) rows.add(kind);
-                      } else {
-                        rows.remove(kind);
-                      }
-                      ref.read(settingsProvider.notifier).update(
-                            (s) => s.copyWith(homeRows: rows),
-                          );
-                    },
-                  ),
-              ],
-            ),
-          ),
-          actions: [
-            FilledButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Done'),
-            ),
-          ],
-        );
-      },
-    ),
-  );
-}
-
-Future<void> _editNav(BuildContext context, WidgetRef ref) async {
-  const all = ['home', 'songs', 'albums', 'artists', 'genres', 'playlists', 'folders'];
-  await showDialog<void>(
-    context: context,
-    builder: (context) => Consumer(
-      builder: (context, ref, _) {
-        final settings = ref.watch(settingsProvider);
-        return AlertDialog(
-          title: const Text('Bottom navigation'),
-          content: SizedBox(
-            width: 360,
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                for (final key in all)
-                  CheckboxListTile(
-                    dense: true,
-                    value: settings.bottomNavItems.contains(key),
-                    title: Text(key[0].toUpperCase() + key.substring(1)),
-                    onChanged: (checked) {
-                      final items = [...settings.bottomNavItems];
-                      if (checked == true) {
-                        if (!items.contains(key)) items.add(key);
-                      } else {
-                        if (items.length == 1) return;
-                        items.remove(key);
-                      }
-                      ref.read(settingsProvider.notifier).update(
-                            (s) => s.copyWith(bottomNavItems: items),
-                          );
-                    },
-                  ),
-              ],
-            ),
-          ),
-          actions: [
-            FilledButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Done'),
-            ),
-          ],
-        );
-      },
-    ),
-  );
-}
-
-Future<String?> _pickFolder(
+Future<String?> pickFolderDialog(
   BuildContext context, {
   required String title,
+  Future<List<String>> Function()? rootsLoader,
 }) async {
-  final roots = await candidateScanFolders();
+  final roots = await (rootsLoader ?? candidateScanFolders)();
   if (!context.mounted) return null;
   return showDialog<String>(
     context: context,
     builder: (_) => _FolderPickerDialog(title: title, initialRoots: roots),
   );
 }
+
+Future<String?> _pickFolder(
+  BuildContext context, {
+  required String title,
+}) =>
+    pickFolderDialog(context, title: title);
 
 class _FolderPickerDialog extends StatefulWidget {
   const _FolderPickerDialog({
@@ -1366,26 +1228,58 @@ class _FolderPickerDialogState extends State<_FolderPickerDialog> {
   }
 
   void _open(String path) {
+    final normalized = p.normalize(path);
     try {
-      final dir = Directory(path);
+      final dir = Directory(normalized);
       final children = dir
           .listSync(recursive: false, followLinks: false)
           .whereType<Directory>()
-          .map((d) => d.path)
+          .map((d) => p.normalize(d.path))
           .where((d) => !p.basename(d).startsWith('.'))
           .toList()
         ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
       setState(() {
-        _current = path;
+        _current = normalized;
         _subdirs = children;
         _error = null;
       });
+    } on FileSystemException {
+      setState(() {
+        _current = normalized;
+        _subdirs = const [];
+        _error = 'Permission denied or folder unavailable. Use System picker on Android.';
+      });
     } catch (error) {
       setState(() {
-        _current = path;
+        _current = normalized;
         _subdirs = const [];
         _error = '$error';
       });
+    }
+  }
+
+  Future<void> _openSystemPicker() async {
+    String? picked;
+    if (Platform.isAndroid) {
+      try {
+        picked = await const MethodChannel('com.sayuri/playback')
+            .invokeMethod<String>('pickDirectoryTree');
+      } catch (_) {
+        // Fall through to FilePicker if channel is unavailable (e.g. tests).
+      }
+    }
+    if (picked == null || picked.isEmpty) {
+      try {
+        final uri = await FilePicker.pickDirectory(dialogTitle: widget.title);
+        if (uri != null) {
+          picked = uri.scheme == 'file' ? uri.toFilePath() : uri.toString();
+        }
+      } catch (_) {
+        picked = null;
+      }
+    }
+    if (picked != null && picked.isNotEmpty && mounted) {
+      Navigator.pop(context, p.normalize(picked));
     }
   }
 
@@ -1408,15 +1302,14 @@ class _FolderPickerDialogState extends State<_FolderPickerDialog> {
                     IconButton(
                       tooltip: 'Up',
                       onPressed: () {
-                        if (widget.initialRoots.contains(current)) {
-                          setState(() => _current = null);
+                        final parent = p.dirname(current);
+                        if (parent == current) {
+                          setState(() {
+                            _current = null;
+                            _error = null;
+                          });
                         } else {
-                          final parent = p.dirname(current);
-                          if (parent == current) {
-                            setState(() => _current = null);
-                          } else {
-                            _open(parent);
-                          }
+                          _open(parent);
                         }
                       },
                       icon: const Icon(Icons.arrow_upward_rounded),
@@ -1458,7 +1351,7 @@ class _FolderPickerDialogState extends State<_FolderPickerDialog> {
                     )
                   : ListView(
                       children: [
-                        if (_subdirs.isEmpty)
+                        if (_subdirs.isEmpty && _error == null)
                           const ListTile(
                             title: Text('No subfolders'),
                           ),
@@ -1475,6 +1368,11 @@ class _FolderPickerDialogState extends State<_FolderPickerDialog> {
         ),
       ),
       actions: [
+        TextButton.icon(
+          onPressed: _openSystemPicker,
+          icon: const Icon(Icons.folder_open_rounded, size: 18),
+          label: const Text('System picker'),
+        ),
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancel'),
@@ -1486,5 +1384,81 @@ class _FolderPickerDialogState extends State<_FolderPickerDialog> {
       ],
     );
   }
+}
+
+/// Oto `PreampDialog` (`layout/ba`): dual seekbars for ReplayGain preamp with
+/// and without tags, from -15.0 dB to +15.0 dB in 0.2 dB steps.
+Future<void> _showPreampDialog(BuildContext context, WidgetRef ref) {
+  final initial = ref.read(settingsProvider);
+  var tagged = initial.preampDb.clamp(-15.0, 15.0);
+  var untagged = initial.replayGainPreampMissingDb.clamp(-15.0, 15.0);
+  return showDialog<void>(
+    context: context,
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (context, setState) => AlertDialog(
+        title: const Text('ReplayGain preamp'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'With ReplayGain tags: ${tagged >= 0 ? '+' : ''}${tagged.toStringAsFixed(1)} dB',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            Slider(
+              value: tagged,
+              min: -15.0,
+              max: 15.0,
+              divisions: 150,
+              onChanged: (value) {
+                setState(() => tagged = value);
+                ref
+                    .read(settingsProvider.notifier)
+                    .update((s) => s.copyWith(preampDb: value));
+              },
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Without ReplayGain tags: ${untagged >= 0 ? '+' : ''}${untagged.toStringAsFixed(1)} dB',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            Slider(
+              value: untagged,
+              min: -15.0,
+              max: 15.0,
+              divisions: 150,
+              onChanged: (value) {
+                setState(() => untagged = value);
+                ref.read(settingsProvider.notifier).update(
+                      (s) => s.copyWith(replayGainPreampMissingDb: value),
+                    );
+              },
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              setState(() {
+                tagged = 0.0;
+                untagged = 0.0;
+              });
+              ref.read(settingsProvider.notifier).update(
+                    (s) => s.copyWith(
+                      preampDb: 0.0,
+                      replayGainPreampMissingDb: 0.0,
+                    ),
+                  );
+            },
+            child: const Text('Reset'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Done'),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 

@@ -10,6 +10,7 @@ import '../../library/data/artwork_override_store.dart';
 import '../../library/data/library_providers.dart';
 import '../../player/data/player_controller.dart';
 import '../../player/data/queue.dart';
+import '../../shell/presentation/collection_menus.dart';
 import '../../shell/presentation/selection.dart';
 import '../../tags/data/metadata_providers.dart';
 import '../../tags/presentation/tag_editor_page.dart'
@@ -29,28 +30,46 @@ class ArtistDetailPage extends ConsumerWidget {
     // header renders with the local artwork until this resolves, so the screen
     // never waits on the network.
     final info = ref.watch(artistInfoProvider(name)).valueOrNull;
+    final selection = ref.watch(selectionProvider);
+    final selectionController = ref.read(selectionProvider.notifier);
+    final songList = songs.valueOrNull ?? const <Song>[];
+    final selecting = selection.isNotEmpty &&
+        songList.any((s) => selection.contains(s.id));
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
-        actions: [
-          IconButton(
-            tooltip: 'Choose artist artwork',
-            onPressed: () async {
-              final picked = await pickArtworkWithFilePicker();
-              if (picked == null || !context.mounted) return;
-              final path = await saveArtworkOverrideFile(
-                picked,
-                'artist-${name.hashCode}',
-              );
-              await ref
-                  .read(libraryActionsProvider)
-                  .setArtworkOverride('artist', name, path);
-            },
-            icon: const Icon(Icons.image_outlined),
-          ),
-        ],
-      ),
+      appBar: selecting
+          ? SelectionScopeAppBar(songs: songList)
+          : AppBar(
+              title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+              actions: [
+                IconButton(
+                  tooltip: 'Choose artist artwork',
+                  onPressed: () async {
+                    final picked = await pickArtworkWithFilePicker();
+                    if (picked == null || !context.mounted) return;
+                    final path = await saveArtworkOverrideFile(
+                      picked,
+                      'artist-${name.hashCode}',
+                    );
+                    await ref
+                        .read(libraryActionsProvider)
+                        .setArtworkOverride('artist', name, path);
+                  },
+                  icon: const Icon(Icons.image_outlined),
+                ),
+                IconButton(
+                  tooltip: 'Artist options',
+                  onPressed: () => showArtistMenuSheet(
+                    context,
+                    name: name,
+                    songCount: songList.length,
+                    artworkPath:
+                        songList.isEmpty ? null : songList.first.artworkPath,
+                  ),
+                  icon: const Icon(Icons.more_vert_rounded),
+                ),
+              ],
+            ),
       body: songs.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) => EmptyState(
@@ -124,17 +143,29 @@ class ArtistDetailPage extends ConsumerWidget {
                 itemCount: list.length,
                 itemBuilder: (context, index) {
                   final song = list[index];
+                  final selected = selection.contains(song.id);
                   return SongTile(
                     song: song,
-                    onTap: () => player.playSong(song, context: list),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.more_vert_rounded),
-                      onPressed: () => showModalBottomSheet<void>(
-                        context: context,
-                        showDragHandle: true,
-                        builder: (_) => SongMenuSheet(song: song),
-                      ),
-                    ),
+                    selectionMode: selecting,
+                    selected: selected,
+                    onLongPress: () => selectionController.toggle(song.id),
+                    onTap: () {
+                      if (selecting) {
+                        selectionController.toggle(song.id);
+                      } else {
+                        player.playSong(song, context: list);
+                      }
+                    },
+                    trailing: selecting
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.more_vert_rounded),
+                            onPressed: () => showModalBottomSheet<void>(
+                              context: context,
+                              showDragHandle: true,
+                              builder: (_) => SongMenuSheet(song: song),
+                            ),
+                          ),
                   );
                 },
               ),

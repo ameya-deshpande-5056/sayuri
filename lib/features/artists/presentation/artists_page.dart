@@ -8,6 +8,7 @@ import '../../../core/settings/settings_controller.dart';
 import '../../../core/widgets/common.dart';
 import '../../../core/widgets/fast_scroller.dart';
 import '../../library/data/library_providers.dart';
+import '../../shell/presentation/selection.dart';
 import 'album_artists_page.dart';
 
 /// A grid of artists with circular artwork.
@@ -31,6 +32,9 @@ class _ArtistsPageState extends ConsumerState<ArtistsPage> {
   Widget build(BuildContext context) {
     final artists = ref.watch(allArtistsProvider);
     final settings = ref.watch(settingsProvider);
+    final artistSelection = ref.watch(artistSelectionProvider);
+    final artistSort = ref.watch(artistSortProvider);
+    final scheme = Theme.of(context).colorScheme;
     final size = MediaQuery.sizeOf(context);
     final columns = gridColumnsFor(
       baseColumns: settings.gridCount,
@@ -63,39 +67,91 @@ class _ArtistsPageState extends ConsumerState<ArtistsPage> {
               slivers: [
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                   child: Row(
                     children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Artists',
-                              style: Theme.of(context).textTheme.headlineMedium,
-                            ),
-                            Text(
-                              '${list.length} artists',
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Album artists',
-                        onPressed: () => context.push(AlbumArtistsPage.routeName),
-                        icon: const Icon(Icons.library_music_outlined),
-                      ),
                       PopupMenuButton<CollectionSort>(
                         tooltip: 'Sort',
-                        initialValue: ref.watch(artistSortProvider),
+                        initialValue: artistSort,
                         onSelected: (value) =>
                             ref.read(sortActionsProvider).artists(value),
                         itemBuilder: (_) => [
                           for (final value in CollectionSort.values)
                             PopupMenuItem(value: value, child: Text(value.label)),
                         ],
-                        icon: const Icon(Icons.sort_rounded),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: scheme.surfaceContainerHigh,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                artistSort.label.toUpperCase(),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .labelMedium
+                                    ?.copyWith(fontWeight: FontWeight.w700),
+                              ),
+                              const SizedBox(width: 4),
+                              const Icon(Icons.arrow_upward_rounded, size: 15),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const Spacer(),
+                      IconButton(
+                        tooltip: 'Album artists',
+                        onPressed: () => context.push(AlbumArtistsPage.routeName),
+                        icon: const Icon(Icons.library_music_outlined),
+                      ),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: scheme.surfaceContainerHigh,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: 'List view',
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => ref
+                                  .read(settingsProvider.notifier)
+                                  .update((s) => s.copyWith(gridCount: 1)),
+                              icon: Icon(
+                                Icons.view_list_rounded,
+                                size: 20,
+                                color: columns == 1
+                                    ? scheme.primary
+                                    : scheme.onSurfaceVariant,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Grid view',
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => ref
+                                  .read(settingsProvider.notifier)
+                                  .update(
+                                    (s) => s.copyWith(
+                                      gridCount: s.gridCount <= 1 ? 2 : s.gridCount,
+                                    ),
+                                  ),
+                              icon: Icon(
+                                Icons.grid_view_rounded,
+                                size: 20,
+                                color: columns > 1
+                                    ? scheme.primary
+                                    : scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -109,17 +165,34 @@ class _ArtistsPageState extends ConsumerState<ArtistsPage> {
                     itemCount: list.length,
                     itemBuilder: (context, index) {
                       final artist = list[index];
+                      final selected = artistSelection.contains(artist.name);
+                      final selecting = artistSelection.isNotEmpty;
                       return ListTile(
-                        leading: ClipOval(
-                          child: SizedBox(
-                            width: 48,
-                            height: 48,
-                            child: AlbumArtwork(
-                              path: artist.artworkPath,
-                              label: artist.name,
-                              size: 48,
-                              icon: Icons.person_rounded,
-                              borderRadius: 24,
+                        selected: selected,
+                        selectedTileColor:
+                            scheme.secondaryContainer.withValues(alpha: 0.45),
+                        leading: Container(
+                          padding: selected ? const EdgeInsets.all(2) : null,
+                          decoration: selected
+                              ? BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: scheme.primary,
+                                    width: 2.5,
+                                  ),
+                                )
+                              : null,
+                          child: ClipOval(
+                            child: SizedBox(
+                              width: 48,
+                              height: 48,
+                              child: AlbumArtwork(
+                                path: artist.artworkPath,
+                                label: artist.name,
+                                size: 48,
+                                icon: Icons.person_rounded,
+                                borderRadius: 24,
+                              ),
                             ),
                           ),
                         ),
@@ -130,9 +203,20 @@ class _ArtistsPageState extends ConsumerState<ArtistsPage> {
                           style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
                         subtitle: Text('${artist.songCount} songs'),
-                        onTap: () => context.push(
-                          '/artist?name=${Uri.encodeQueryComponent(artist.name)}',
-                        ),
+                        onLongPress: () => ref
+                            .read(artistSelectionProvider.notifier)
+                            .toggle(artist.name),
+                        onTap: () {
+                          if (selecting) {
+                            ref
+                                .read(artistSelectionProvider.notifier)
+                                .toggle(artist.name);
+                          } else {
+                            context.push(
+                              '/artist?name=${Uri.encodeQueryComponent(artist.name)}',
+                            );
+                          }
+                        },
                       );
                     },
                   ),
@@ -163,28 +247,45 @@ class _ArtistsPageState extends ConsumerState<ArtistsPage> {
   }
 }
 
-class _ArtistTile extends StatelessWidget {
+class _ArtistTile extends ConsumerWidget {
   const _ArtistTile({required this.artist});
 
   final Artist artist;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
+    final artistSelection = ref.watch(artistSelectionProvider);
+    final selected = artistSelection.contains(artist.name);
+    final selecting = artistSelection.isNotEmpty;
+
     return InkWell(
       borderRadius: BorderRadius.circular(22),
-      onTap: () => context.push(
-        '/artist?name=${Uri.encodeQueryComponent(artist.name)}',
-      ),
+      onLongPress: () =>
+          ref.read(artistSelectionProvider.notifier).toggle(artist.name),
+      onTap: () {
+        if (selecting) {
+          ref.read(artistSelectionProvider.notifier).toggle(artist.name);
+        } else {
+          context.push(
+            '/artist?name=${Uri.encodeQueryComponent(artist.name)}',
+          );
+        }
+      },
       child: Column(
         children: [
           Expanded(
             child: AspectRatio(
               aspectRatio: 1,
-              child: Stack(
-              fit: StackFit.expand,
-              children: [
-                LayoutBuilder(
+              child: Container(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: selected
+                      ? Border.all(color: scheme.primary, width: 3)
+                      : null,
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: LayoutBuilder(
                   builder: (context, constraints) {
                     final size = constraints.maxWidth;
                     return ClipOval(
@@ -202,25 +303,7 @@ class _ArtistTile extends StatelessWidget {
                     );
                   },
                 ),
-                Positioned(
-                  right: 8,
-                  bottom: 8,
-                  child: Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: scheme.surfaceContainerHigh.withValues(alpha: 0.85),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Icon(
-                      Icons.play_arrow_rounded,
-                      size: 20,
-                      color: scheme.onSurface,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+              ),
             ),
           ),
           const SizedBox(height: 6),

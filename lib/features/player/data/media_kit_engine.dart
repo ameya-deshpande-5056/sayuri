@@ -130,10 +130,13 @@ class FfmpegAudioEngine implements AudioEngine {
   /// Without this, a caller that reads [duration] right after [load] (the
   /// scanner's duration probe) would see zero even though the file is fine.
   Future<void> _waitForDuration() async {
-    final deadline = DateTime.now().add(const Duration(seconds: 5));
-    while ((_duration ?? Duration.zero) <= Duration.zero &&
-        DateTime.now().isBefore(deadline)) {
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+    if ((_duration ?? Duration.zero) > Duration.zero || _disposed) return;
+    try {
+      await _player.stream.duration
+          .firstWhere((d) => d > Duration.zero || _disposed)
+          .timeout(const Duration(seconds: 3));
+    } catch (_) {
+      // Timeout or stream closed; caller falls back to the stored duration.
     }
   }
 
@@ -196,10 +199,10 @@ class FfmpegAudioEngine implements AudioEngine {
 
   @override
   Future<void> play() async {
-    await _player.play();
     _completed = false;
     _playing = true;
     _emit();
+    await _player.play();
   }
 
   @override

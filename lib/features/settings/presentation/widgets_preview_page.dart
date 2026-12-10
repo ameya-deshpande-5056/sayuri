@@ -6,59 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/widgets/common.dart';
 import '../../player/data/player_controller.dart';
-
-class _WidgetSpec {
-  const _WidgetSpec(this.id, this.name, this.sizeLabel, this.description);
-  final String id;
-  final String name;
-  final String sizeLabel;
-  final String description;
-}
-
-const _widgetSpecs = <_WidgetSpec>[
-  _WidgetSpec(
-    'card_colored',
-    'Card widget',
-    '4 × 1',
-    'Square artwork on the left with colour-matched controls on the right.',
-  ),
-  _WidgetSpec(
-    'md2',
-    'Md2 widget',
-    '4 × 2',
-    'Elevated card with rounded artwork and circular accent play button.',
-  ),
-  _WidgetSpec(
-    'md3',
-    'MD3 widget',
-    '2 × 2',
-    'Material You rounded container with circular cover and pill controls.',
-  ),
-  _WidgetSpec(
-    'md4',
-    'MD4 Widget',
-    '4 × 1',
-    'Compact Material You bar with favourite and play/pause actions.',
-  ),
-  _WidgetSpec(
-    'md5',
-    'MD5 Widget',
-    '2 × 2',
-    'Full-bleed album artwork with scrim and overlaid transport pills.',
-  ),
-  _WidgetSpec(
-    'text_only',
-    'Text Widget',
-    '3 × 1',
-    'Transparent background with crisp title, artist, and transport row.',
-  ),
-  _WidgetSpec(
-    'text_with_image',
-    'Text Widget with Image',
-    '3 × 2',
-    'Centered rounded cover art above transparent text and controls.',
-  ),
-];
+import '../data/widget_specs.dart';
 
 /// Interactive preview and Android launcher-pinning screen for all 7 home
 /// screen widget styles.
@@ -68,7 +16,7 @@ class WidgetsPreviewPage extends ConsumerWidget {
   static const routeName = '/widgets-preview';
   static const _channel = MethodChannel('com.sayuri/playback');
 
-  Future<void> _pinWidget(BuildContext context, _WidgetSpec spec) async {
+  Future<void> _pinWidget(BuildContext context, SayuriWidgetSpec spec) async {
     if (!Platform.isAndroid) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -133,7 +81,7 @@ class WidgetsPreviewPage extends ConsumerWidget {
                 ),
               ),
             ),
-          for (final spec in _widgetSpecs)
+          for (final spec in sayuriWidgetSpecs)
             Padding(
               padding: const EdgeInsets.only(bottom: 14),
               child: Card(
@@ -199,7 +147,7 @@ class _WidgetMockPreview extends StatelessWidget {
     required this.playing,
   });
 
-  final _WidgetSpec spec;
+  final SayuriWidgetSpec spec;
   final String title;
   final String artist;
   final String? artworkPath;
@@ -208,135 +156,430 @@ class _WidgetMockPreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final playIcon =
-        playing ? Icons.pause_rounded : Icons.play_arrow_rounded;
+    final playIcon = playing ? Icons.pause_rounded : Icons.play_arrow_rounded;
 
-    if (spec.id == 'md5') {
-      return Center(
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(18),
+    switch (spec.style) {
+      case SayuriWidgetStyle.cardColored:
+        final bg = scheme.primaryContainer;
+        final fg = scheme.onPrimaryContainer;
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(spec.containerRadius),
           child: SizedBox(
-            width: 170,
-            height: 170,
-            child: Stack(
-              fit: StackFit.expand,
+            height: spec.artworkSize,
+            child: Row(
               children: [
                 AlbumArtwork(
                   path: artworkPath,
                   label: title,
-                  size: 170,
-                  borderRadius: 18,
+                  size: spec.artworkSize,
+                  borderRadius: spec.artworkRadius,
                 ),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.35),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
+                Expanded(
+                  child: Container(
+                    color: bg,
+                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: fg,
+                                  fontSize: spec.titleFontSize,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                artist,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: fg.withValues(alpha: 0.75),
+                                  fontSize: spec.artistFontSize,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                      Text(
-                        artist,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 12,
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceAround,
+                          children: [
+                            Icon(Icons.favorite_border_rounded, size: 20, color: fg),
+                            Icon(Icons.skip_previous_rounded, size: 22, color: fg),
+                            Icon(playIcon, size: 24, color: fg),
+                            Icon(Icons.skip_next_rounded, size: 22, color: fg),
+                          ],
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          CircleAvatar(
-                            radius: 18,
-                            backgroundColor: scheme.primary,
-                            child: Icon(playIcon, color: scheme.onPrimary),
-                          ),
-                          const Icon(
-                            Icons.favorite_border_rounded,
-                            color: Colors.white,
-                            size: 20,
-                          ),
-                        ],
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ],
             ),
           ),
-        ),
-      );
-    }
+        );
 
-    final isTransparent =
-        spec.id == 'text_only' || spec.id == 'text_with_image';
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: isTransparent
-            ? scheme.surfaceContainerHighest.withValues(alpha: 0.4)
-            : (spec.id == 'card_colored'
-                ? scheme.primaryContainer
-                : scheme.surfaceContainerHigh),
-        borderRadius: BorderRadius.circular(spec.id == 'md2' ? 10 : 22),
-      ),
-      child: Row(
-        children: [
-          if (spec.id != 'text_only') ...[
-            AlbumArtwork(
-              path: artworkPath,
-              label: title,
-              size: 58,
-              borderRadius: spec.id == 'md3' ? 29 : 14,
+      case SayuriWidgetStyle.md2:
+        return Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(spec.containerRadius),
+          ),
+          child: Row(
+            children: [
+              AlbumArtwork(
+                path: artworkPath,
+                label: title,
+                size: spec.artworkSize,
+                borderRadius: spec.artworkRadius,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: spec.titleFontSize,
+                        fontWeight: FontWeight.w700,
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: spec.artistFontSize,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.favorite_border_rounded,
+                            size: 20, color: scheme.onSurfaceVariant),
+                        const SizedBox(width: 14),
+                        Icon(Icons.skip_previous_rounded,
+                            size: 22, color: scheme.onSurfaceVariant),
+                        const SizedBox(width: 10),
+                        CircleAvatar(
+                          radius: 22,
+                          backgroundColor: scheme.primary,
+                          child: Icon(playIcon, color: scheme.onPrimary, size: 22),
+                        ),
+                        const SizedBox(width: 10),
+                        Icon(Icons.skip_next_rounded,
+                            size: 22, color: scheme.onSurfaceVariant),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+
+      case SayuriWidgetStyle.md3:
+        return Center(
+          child: Container(
+            width: 196,
+            padding: const EdgeInsets.fromLTRB(12, 16, 12, 12),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerHigh,
+              borderRadius: BorderRadius.circular(spec.containerRadius),
             ),
-            const SizedBox(width: 12),
-          ],
-          Expanded(
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
+                AlbumArtwork(
+                  path: artworkPath,
+                  label: title,
+                  size: spec.artworkSize,
+                  borderRadius: spec.artworkRadius,
+                ),
+                const SizedBox(height: 10),
                 Text(
                   title,
-                  maxLines: 1,
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                  style: TextStyle(
+                    fontSize: spec.titleFontSize,
+                    fontWeight: FontWeight.w700,
+                    color: scheme.onSurface,
+                  ),
                 ),
                 Text(
                   artist,
                   maxLines: 1,
+                  textAlign: TextAlign.center,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall,
+                  style: TextStyle(
+                    fontSize: spec.artistFontSize,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 19,
+                      backgroundColor: scheme.secondaryContainer,
+                      child: Icon(Icons.skip_previous_rounded,
+                          size: 20, color: scheme.onSecondaryContainer),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Container(
+                        height: 48,
+                        decoration: BoxDecoration(
+                          color: scheme.primary,
+                          borderRadius: BorderRadius.circular(24),
+                        ),
+                        child: Icon(playIcon, color: scheme.onPrimary, size: 22),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    CircleAvatar(
+                      radius: 19,
+                      backgroundColor: scheme.secondaryContainer,
+                      child: Icon(Icons.skip_next_rounded,
+                          size: 20, color: scheme.onSecondaryContainer),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
-          const Icon(Icons.skip_previous_rounded, size: 22),
-          const SizedBox(width: 4),
-          CircleAvatar(
-            radius: 18,
-            backgroundColor: scheme.primary,
-            child: Icon(playIcon, color: scheme.onPrimary, size: 20),
+        );
+
+      case SayuriWidgetStyle.md4:
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(spec.containerRadius),
           ),
-          const SizedBox(width: 4),
-          const Icon(Icons.skip_next_rounded, size: 22),
-        ],
-      ),
-    );
+          child: Row(
+            children: [
+              AlbumArtwork(
+                path: artworkPath,
+                label: title,
+                size: spec.artworkSize,
+                borderRadius: spec.artworkRadius,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: spec.titleFontSize,
+                        fontWeight: FontWeight.w700,
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                    Text(
+                      artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: spec.artistFontSize,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                width: 44,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: scheme.secondaryContainer,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Icon(Icons.favorite_border_rounded,
+                    color: scheme.onSecondaryContainer, size: 20),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                width: 72,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: scheme.primary,
+                  borderRadius: BorderRadius.circular(28),
+                ),
+                child: Icon(playIcon, color: scheme.onPrimary, size: 24),
+              ),
+            ],
+          ),
+        );
+
+      case SayuriWidgetStyle.md5:
+        return Center(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(spec.containerRadius),
+            child: SizedBox(
+              width: spec.artworkSize,
+              height: spec.artworkSize,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  AlbumArtwork(
+                    path: artworkPath,
+                    label: title,
+                    size: spec.artworkSize,
+                    borderRadius: spec.artworkRadius,
+                  ),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.28),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: spec.titleFontSize,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white70,
+                            fontSize: spec.artistFontSize,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Container(
+                                height: 36,
+                                decoration: BoxDecoration(
+                                  color: scheme.primary,
+                                  borderRadius: BorderRadius.circular(18),
+                                ),
+                                child: Icon(playIcon,
+                                    color: scheme.onPrimary, size: 20),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                color: scheme.secondaryContainer,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(Icons.favorite_border_rounded,
+                                  color: scheme.onSecondaryContainer, size: 18),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+      case SayuriWidgetStyle.textOnly:
+      case SayuriWidgetStyle.textWithImage:
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerHighest.withValues(alpha: 0.25),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: scheme.outlineVariant.withValues(alpha: 0.4),
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (spec.hasArtwork) ...[
+                AlbumArtwork(
+                  path: artworkPath,
+                  label: title,
+                  size: spec.artworkSize,
+                  borderRadius: spec.artworkRadius,
+                ),
+                const SizedBox(height: 8),
+              ],
+              Text(
+                title,
+                maxLines: 2,
+                textAlign: TextAlign.center,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: spec.titleFontSize,
+                  fontWeight: FontWeight.w700,
+                  color: scheme.onSurface,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                artist,
+                maxLines: 1,
+                textAlign: TextAlign.center,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: spec.artistFontSize,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.skip_previous_rounded,
+                      size: 24, color: scheme.onSurface),
+                  const SizedBox(width: 20),
+                  Icon(playIcon, size: 28, color: scheme.onSurface),
+                  const SizedBox(width: 20),
+                  Icon(Icons.skip_next_rounded,
+                      size: 24, color: scheme.onSurface),
+                ],
+              ),
+            ],
+          ),
+        );
+    }
   }
 }

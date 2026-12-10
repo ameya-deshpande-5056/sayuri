@@ -431,7 +431,7 @@ class _CollapsedMiniPlayer extends ConsumerWidget {
             children: [
               Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 4, 8, 4),
+                  padding: const EdgeInsets.fromLTRB(10, 2, 8, 2),
                   child: Row(
                     children: [
                       Expanded(
@@ -452,23 +452,32 @@ class _CollapsedMiniPlayer extends ConsumerWidget {
                                   child: Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
+                                    mainAxisAlignment: MainAxisAlignment.center,
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      MarqueeText(
-                                        song.title,
-                                        fadeColor: scheme.surfaceContainerHigh,
-                                        style: const TextStyle(
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.w600,
+                                      Flexible(
+                                        child: MarqueeText(
+                                          song.title,
+                                          fadeColor:
+                                              scheme.surfaceContainerHigh,
+                                          style: const TextStyle(
+                                            fontSize: 15,
+                                            height: 1.15,
+                                            fontWeight: FontWeight.w600,
+                                          ),
                                         ),
                                       ),
-                                      MarqueeText(
-                                        song.displayArtist,
-                                        fadeColor: scheme.surfaceContainerHigh,
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w500,
-                                          color: scheme.onSurfaceVariant,
+                                      Flexible(
+                                        child: MarqueeText(
+                                          song.displayArtist,
+                                          fadeColor:
+                                              scheme.surfaceContainerHigh,
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            height: 1.15,
+                                            fontWeight: FontWeight.w500,
+                                            color: scheme.onSurfaceVariant,
+                                          ),
                                         ),
                                       ),
                                     ],

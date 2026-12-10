@@ -40,7 +40,7 @@ comparison needs checking again.
 export PATH="$HOME/develop/flutter/bin:$PATH"   # this host
 flutter pub get
 flutter analyze                                  # 0 errors, 0 warnings expected
-flutter test                                     # 363 tests
+flutter test                                     # 391 tests
 flutter build linux --debug
 flutter build apk --debug
 flutter build apk --release --target-platform android-arm64

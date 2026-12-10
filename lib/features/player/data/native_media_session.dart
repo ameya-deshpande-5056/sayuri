@@ -135,10 +135,14 @@ void _bind(Ref ref, MethodChannel channel, {required bool withLibrary}) {
           '${arguments['action'] ?? ''}',
           arguments['argument'],
         );
+      case 'systemVolumeChanged':
+        final vol = (arguments['volume'] as num?)?.toDouble();
+        if (vol != null) {
+          ref.read(playerControllerProvider.notifier).syncSystemVolume(vol);
+        }
       case 'requestLibrary':
         if (!withLibrary) break;
-        final songs =
-            (await ref.read(allSongsProvider.future)).take(500).toList();
+        final songs = await ref.read(allSongsProvider.future);
         await channel.invokeMethod<void>('library', {
           'items': [
             for (final song in songs)
@@ -157,6 +161,16 @@ void _bind(Ref ref, MethodChannel channel, {required bool withLibrary}) {
 
   if (withLibrary) {
     unawaited(
+      channel.invokeMethod<double>('getSystemVolume').then(
+        (vol) {
+          if (vol != null) {
+            ref.read(playerControllerProvider.notifier).syncSystemVolume(vol);
+          }
+        },
+        onError: (_) {},
+      ),
+    );
+    unawaited(
       channel.invokeMethod<Map<Object?, Object?>>('consumePendingHandoff').then(
         (pending) async {
           if (pending != null) {
@@ -168,7 +182,34 @@ void _bind(Ref ref, MethodChannel channel, {required bool withLibrary}) {
     );
   }
 
+  var lastKey = '';
+  var lastPlaying = false;
+  var lastFavorite = false;
+  var lastHasSong = false;
+  var lastPositionSec = -1;
+
   ref.listen(playerControllerProvider, (previous, next) {
+    final song = next.current;
+    final hasSong = song != null;
+    final key = song == null
+        ? ''
+        : '${song.id}|${song.title}|${song.displayArtist}|${song.album}|${song.artworkPath}';
+    final isFavorite = song?.isFavorite ?? false;
+    final posSec = next.position.inSeconds;
+
+    final metadataChanged = hasSong != lastHasSong ||
+        key != lastKey ||
+        next.playing != lastPlaying ||
+        isFavorite != lastFavorite;
+    final positionTick = next.playing && posSec != lastPositionSec;
+
+    if (!metadataChanged && !positionTick) return;
+
+    lastHasSong = hasSong;
+    lastKey = key;
+    lastPlaying = next.playing;
+    lastFavorite = isFavorite;
+    lastPositionSec = posSec;
     channel.invokeMethod<void>('state', mediaStatePayload(next));
   }, fireImmediately: true);
 

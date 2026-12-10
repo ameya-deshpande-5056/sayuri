@@ -52,6 +52,9 @@ class PlaybackService : MediaBrowserServiceCompat() {
     )
 
     private var widgetSignature: WidgetSignature? = null
+    private var isForeground = false
+    private var notificationDismissed = false
+    private var lastNotifiedPlaying: Boolean? = null
     private val main = Handler(Looper.getMainLooper())
 
     /**
@@ -117,6 +120,21 @@ class PlaybackService : MediaBrowserServiceCompat() {
                 IntentFilter(Intent.ACTION_HEADSET_PLUG),
             )
         }
+        val pendingState = pendingInitialState
+        val pendingMeta = pendingInitialMetadata
+        pendingInitialState = null
+        pendingInitialMetadata = null
+        if (pendingState != null) {
+            update(pendingState, pendingMeta)
+        }
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (latestState?.state != PlaybackStateCompat.STATE_PLAYING) {
+            getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
+            stopSelf()
+        }
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onGetRoot(
@@ -152,6 +170,9 @@ class PlaybackService : MediaBrowserServiceCompat() {
             ACTION_NEXT -> PlaybackBridge.send("next")
             ACTION_PREVIOUS -> PlaybackBridge.send("previous")
             ACTION_STOP -> {
+                notificationDismissed = true
+                isForeground = false
+                lastNotifiedPlaying = null
                 PlaybackBridge.send("pause")
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
@@ -163,38 +184,54 @@ class PlaybackService : MediaBrowserServiceCompat() {
     /** Pushes the newest state and metadata into the MediaSession + widget. */
     fun update(state: PlaybackStateCompat, metadata: MediaMetadataCompat?) {
         session.setPlaybackState(state)
+        val trackChanged = metadata != null && metadataChanged(metadata)
         if (metadata != null) {
             // The cover bitmap travels with the metadata, and the player reports
-            // position four times a second, so only a real track change is
-            // handed to the MediaSession.
-            if (metadataChanged(metadata)) session.setMetadata(metadata)
+            // position once a second, so only a real track change is handed to
+            // the MediaSession.
+            if (trackChanged) session.setMetadata(metadata)
             latestMetadata = metadata
         }
         latestState = state
         updateWidgets(metadata ?: latestMetadata, state)
-        val notification = if (state.state == PlaybackStateCompat.STATE_PLAYING ||
-            state.state == PlaybackStateCompat.STATE_PAUSED
-        ) {
-            buildNotification(state, metadata)
-        } else {
-            null
+
+        if (state.state == PlaybackStateCompat.STATE_PLAYING || trackChanged) {
+            notificationDismissed = false
         }
-        if (state.state == PlaybackStateCompat.STATE_PLAYING && notification != null) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(
-                    NOTIFICATION_ID,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
-                )
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
+
+        val playing = state.state == PlaybackStateCompat.STATE_PLAYING
+        val paused = state.state == PlaybackStateCompat.STATE_PAUSED
+        if (playing) {
+            val shouldNotify = !isForeground || trackChanged || lastNotifiedPlaying != true
+            if (shouldNotify) {
+                val notification = buildNotification(state, metadata ?: latestMetadata)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(
+                        NOTIFICATION_ID,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+                    )
+                } else {
+                    startForeground(NOTIFICATION_ID, notification)
+                }
+                isForeground = true
+                lastNotifiedPlaying = true
             }
-        } else if (state.state == PlaybackStateCompat.STATE_PAUSED && notification != null) {
-            // Demote keeping notification so it remains visible and swipeable when paused.
-            stopForeground(STOP_FOREGROUND_DETACH)
-            getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification)
+        } else if (paused) {
+            if (isForeground) {
+                stopForeground(STOP_FOREGROUND_DETACH)
+                isForeground = false
+            }
+            if (!notificationDismissed && (trackChanged || lastNotifiedPlaying != false)) {
+                val notification = buildNotification(state, metadata ?: latestMetadata)
+                getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification)
+                lastNotifiedPlaying = false
+            }
         } else if (state.state == PlaybackStateCompat.STATE_STOPPED) {
             latestMetadata = null
+            isForeground = false
+            lastNotifiedPlaying = null
+            notificationDismissed = false
             session.setMetadata(null)
             stopForeground(STOP_FOREGROUND_REMOVE)
             getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
@@ -210,7 +247,9 @@ class PlaybackService : MediaBrowserServiceCompat() {
             !same(MediaMetadataCompat.METADATA_KEY_ALBUM) ||
             // Identity, not equality: artwork decoding is cached per path.
             current.getBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART) !==
-            next.getBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART)
+            next.getBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART) ||
+            current.getBitmap(MediaMetadataCompat.METADATA_KEY_ART) !==
+            next.getBitmap(MediaMetadataCompat.METADATA_KEY_ART)
     }
 
     /**
@@ -239,7 +278,10 @@ class PlaybackService : MediaBrowserServiceCompat() {
 
     fun updateLibrary(items: List<MediaDescriptionCompat>) {
         library = items
-        main.post { session.sendSessionEvent("libraryChanged", null) }
+        main.post {
+            notifyChildrenChanged(ROOT_ID)
+            session.sendSessionEvent("libraryChanged", null)
+        }
     }
 
     private fun createChannel() {
@@ -268,11 +310,13 @@ class PlaybackService : MediaBrowserServiceCompat() {
         val toggle: PendingIntent =
             if (playing) PlaybackBridge.pendingIntent(this, "pause", 1)
             else PlaybackBridge.pendingIntent(this, "play", 2)
+        val notificationArt = metadata?.getBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART)
+            ?: metadata?.getBitmap(MediaMetadataCompat.METADATA_KEY_ART)
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_sayuri)
             .setContentTitle(title)
             .setContentText(artist)
-            .setLargeIcon(metadata?.getBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART))
+            .setLargeIcon(notificationArt)
             .setContentIntent(PlaybackBridge.openAppIntent(this))
             .setDeleteIntent(PlaybackBridge.pendingIntent(this, "stop", 5))
             .setShowWhen(false)
@@ -332,6 +376,8 @@ class PlaybackService : MediaBrowserServiceCompat() {
 
         var instance: PlaybackService? = null
             private set
+        var pendingInitialState: PlaybackStateCompat? = null
+        var pendingInitialMetadata: MediaMetadataCompat? = null
         var latestMetadata: MediaMetadataCompat? = null
         var latestState: PlaybackStateCompat? = null
         var latestIsFavorite: Boolean = false

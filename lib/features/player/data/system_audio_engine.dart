@@ -104,7 +104,10 @@ class SystemAudioEngine implements AudioEngine {
   }
 
   @override
-  Future<void> play() => _player.play();
+  Future<void> play() async {
+    // just_audio's play() future completes only when playback pauses/ends.
+    unawaited(_player.play());
+  }
 
   @override
   Future<void> pause() => _player.pause();

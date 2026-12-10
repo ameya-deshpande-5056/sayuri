@@ -186,7 +186,7 @@ class MediaScanner {
               final path = entity.path;
               if (excludedSongs.contains(path)) continue;
               if (_isExcludedDir(p.dirname(path), normalizedExcluded)) continue;
-              if (!AudioFormat.isSupported(path)) continue;
+              if (!AudioFormat.isSupportedAudioFile(entity)) continue;
               if (p.basename(path).startsWith('.')) continue;
               files.add(entity);
             }
@@ -443,6 +443,11 @@ class MediaScanner {
       final path = entry['path'] as String?;
       if (path == null || path.isEmpty) continue;
       if (excludedSongs.contains(path)) continue;
+      final mimeType = entry['mimeType'] as String?;
+      if (mimeType != null &&
+          mimeType.toLowerCase().startsWith('video/')) {
+        continue;
+      }
       if (!AudioFormat.isSupported(path)) continue;
       if (p.basename(path).startsWith('.')) continue;
 

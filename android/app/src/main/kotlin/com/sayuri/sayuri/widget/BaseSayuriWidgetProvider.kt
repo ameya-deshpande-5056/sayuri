@@ -82,6 +82,7 @@ abstract class BaseSayuriWidgetProvider(
         views.setTextViewText(R.id.widget_artist, artist)
         if (hasArtwork) {
             val artwork = metadata?.getBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART)
+                ?: metadata?.getBitmap(MediaMetadataCompat.METADATA_KEY_ART)
             if (artwork != null) {
                 views.setImageViewBitmap(R.id.widget_artwork, artwork)
             } else {

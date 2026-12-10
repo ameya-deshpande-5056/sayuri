@@ -1,6 +1,6 @@
 # Sayuri implementation status
 
-Last verified: 2026-12-08, on the owner's Linux machine
+Last verified: 2026-12-10, on the owner's Linux machine
 (`/home/ameya/sayuri`, Flutter from `$HOME/develop/flutter/bin`).
 
 ## Verification snapshot
@@ -8,7 +8,7 @@ Last verified: 2026-12-08, on the owner's Linux machine
 | Check | Command | Result |
 | --- | --- | --- |
 | Static analysis | `flutter analyze` | 0 issues |
-| Unit/widget tests | `flutter test` | 349 / 349 pass |
+| Unit/widget tests | `flutter test` | 391 / 391 pass |
 | Release surface | `python3 tool/validate_release_surface.py` | 324 checks pass across the release workflow, nfpm, Flatpak (including the manifest↔workflow runtime pin), Inno Setup, packaging scripts, pubspec pins, the iOS appiconset, macOS, the Android manifest and monochrome icons, and the iOS/macOS/Windows now-playing surfaces (App Group store, channel agreement, widget extension point, deep-link scheme, CMake/SMTC wiring, the artwork path and thumbnail construction, CI compile steps). Database migrations are not checked here; `database_migration_test.dart` covers them under `flutter test`. |
 | Workflow lint | `actionlint` 1.7.12 | clean on every workflow |
 | Script lint | `shellcheck -x packaging/*/*.sh` 0.10.0 | clean |
@@ -41,7 +41,7 @@ Last verified: 2026-12-08, on the owner's Linux machine
 | iOS/macOS WidgetKit widgets and Windows transport controls | Implemented, unverified (compiled in CI); the iOS embed phase is forced ahead of Flutter's "Thin Binary" by the single shared guard `tool/check_ios_widget_phases.py` (which `tool/configure_widget_targets.rb` now delegates to instead of carrying its own xcodeproj phase logic), which also drops Thin Binary's Info.plist input — the two changes that stopped Xcode's "Cycle inside Runner" failure, and the iOS IPA job has since built and uploaded the IPA on CI (careful: Flutter's own thin-binary migration re-adds that input during each `flutter build ios`, so the phase order is what must hold) | shared App Group snapshot store, `com.sayuri/now-playing` channel, all seven SwiftUI widget styles (`SayuriWidgetBundle` matching Android's seven styles: artwork, title/artist, transport Links), MPNowPlayingInfoCenter + remote commands on macOS, Windows System Media Transport Controls with the cover opened and decoded on a thread-pool thread (the class is agile/MTA), never on the Flutter platform thread, and with the flyout cleared rather than showing the previous track's art when that cover file cannot be read; WidgetKit extension targets injected by `tool/configure_widget_targets.rb` in CI; not built on this host. **Widget parity gap:** Windows exposes SMTC only and Linux has no home-screen widget; Android, iOS, and macOS ship all seven styles. |
 | iOS target (audio session, Now Playing + remote commands, Documents library, Cast entitlements) | Generated and wired | not built (no Xcode on this host) |
 | Release workflow for Android/iOS/Linux/Windows/macOS with in-place upgrades | Implemented; iOS IPA proven on CI | run [47930906036](https://github.com/ameya-deshpande-5056/sayuri/actions/runs/47930906036) at `3a8dc77`: "iOS IPA (unsigned)" green, `Sayuri-0.0.4-ios-unsigned.ipa` (18.5 MB, sha256 `859ec659…`) attached to the v0.0.4 release, and publish green. The first attempt left "macOS arm64" cancelled after 15 min with zero steps (no runner was ever assigned); `gh run rerun --failed` gave it a runner, it built, and the whole run is now green with every release asset rebuilt |
-| Database (songs, playlists, play events, pinned items, impressions, folder rules; schema v3 with versioned migrations, raw SQL) | Implemented (G23) | database tests; `database_migration_test.dart` upgrades a real v1 file through v2 and v3 in place; `library_data_test.dart` covers the v3 composer/release-type columns, artwork overrides, dedupe and album artists |
+| Database (songs, playlists, play events, pinned items, impressions, folder rules; schema v4 with versioned migrations, raw SQL) | Implemented (G23, Sec 21.2) | database tests; `database_migration_test.dart` upgrades a real v1 file through v2, v3, and v4 in place; `audio_only_indexing_test.dart` verifies `purgeNonAudioSongs()` and audio-only scanning |
 | Localisation (English, Hindi, Spanish; per-app language) | Implemented (G16) | `flutter_localizations` + `l10n.yaml` + `lib/l10n/*.arb`; `localization_test.dart` (locales, translations, plural, delegate support) |
 | TTML timed lyrics with background vocals (G32) | Implemented | `ttml.dart`, `LyricsFileStore` `.ttml` sidecars, `KaraokeLine` background line; `ttml_lyrics_test.dart` |
 | Playlist duplicate removal + save queue as playlist (G33) | Implemented | `removeDuplicatePlaylistSongs`, `PlaylistMenu`, `QueueSheet`; `library_data_test.dart` |

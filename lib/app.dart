@@ -14,6 +14,7 @@ import 'core/theme/app_theme.dart';
 import 'l10n/generated/app_localizations.dart';
 import 'features/backup/data/scheduled_backup.dart';
 import 'features/home/data/recommendation_jobs.dart';
+import 'features/library/data/library_providers.dart';
 import 'features/library/data/startup_scan.dart';
 import 'features/player/data/engine_registry.dart';
 import 'features/player/data/native_media_session.dart';
@@ -148,6 +149,12 @@ class _SayuriAppState extends ConsumerState<SayuriApp>
       // Mirror the player into Android's MediaSession, Android Auto, Wear OS
       // and the home-screen widget.
       ref.watch(nativeMediaSessionProvider);
+      // Keep the active queue in sync with tag edits, favourites and deletes.
+      ref.listen<int>(libraryRevisionProvider, (_, __) {
+        unawaited(
+          ref.read(playerControllerProvider.notifier).refreshQueueFromDatabase(),
+        );
+      });
     }
 
     return DynamicColorBuilder(

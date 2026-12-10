@@ -10,6 +10,7 @@ import '../../library/data/library_providers.dart';
 import '../../player/data/player_controller.dart';
 import '../../player/data/queue.dart';
 import '../../library/data/artwork_override_store.dart';
+import '../../shell/presentation/collection_menus.dart';
 import '../../shell/presentation/selection.dart';
 import '../../tags/presentation/tag_editor_page.dart'
     show pickArtworkWithFilePicker;
@@ -520,49 +521,62 @@ class AlbumDetailPage extends ConsumerWidget {
     final pinned = ref.watch(pinnedItemsProvider).valueOrNull ?? const [];
     final isPinned =
         pinned.any((p) => p.type == 'album' && p.itemId == name);
+    final selection = ref.watch(selectionProvider);
+    final selectionController = ref.read(selectionProvider.notifier);
+    final songList = songs.valueOrNull ?? const <Song>[];
+    final selecting = selection.isNotEmpty &&
+        songList.any((s) => selection.contains(s.id));
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
-        actions: [
-          IconButton(
-            tooltip: 'Choose album artwork',
-            onPressed: () async {
-              final picked = await pickArtworkWithFilePicker();
-              if (picked == null || !context.mounted) return;
-              final path = await saveArtworkOverrideFile(
-                picked,
-                'album-${name.hashCode}-${artist.hashCode}',
-              );
-              await ref.read(libraryActionsProvider).setArtworkOverride(
-                    'album',
-                    '$name\u0000$artist',
-                    path,
-                  );
-            },
-            icon: const Icon(Icons.image_outlined),
-          ),
-          IconButton(
-            tooltip: 'Go to artist',
-            onPressed: () => openArtistPicker(context, ref, artist),
-            icon: const Icon(Icons.person_rounded),
-          ),
-          IconButton(
-            tooltip: isPinned ? 'Unpin' : 'Pin to home',
-            onPressed: () {
-              final actions = ref.read(libraryActionsProvider);
-              if (isPinned) {
-                actions.unpin('album', name);
-              } else {
-                actions.pin('album', name);
-              }
-            },
-            icon: Icon(
-              isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+      appBar: selecting
+          ? SelectionScopeAppBar(songs: songList)
+          : AppBar(
+              title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+              actions: [
+                IconButton(
+                  tooltip: 'Choose album artwork',
+                  onPressed: () async {
+                    final picked = await pickArtworkWithFilePicker();
+                    if (picked == null || !context.mounted) return;
+                    final path = await saveArtworkOverrideFile(
+                      picked,
+                      'album-${name.hashCode}-${artist.hashCode}',
+                    );
+                    await ref.read(libraryActionsProvider).setArtworkOverride(
+                          'album',
+                          '$name\u0000$artist',
+                          path,
+                        );
+                  },
+                  icon: const Icon(Icons.image_outlined),
+                ),
+                IconButton(
+                  tooltip: 'Go to artist',
+                  onPressed: () => openArtistPicker(context, ref, artist),
+                  icon: const Icon(Icons.person_rounded),
+                ),
+                IconButton(
+                  tooltip: isPinned ? 'Unpin' : 'Pin to home',
+                  onPressed: () {
+                    final actions = ref.read(libraryActionsProvider);
+                    if (isPinned) {
+                      actions.unpin('album', name);
+                    } else {
+                      actions.pin('album', name);
+                    }
+                  },
+                  icon: Icon(
+                    isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+                  ),
+                ),
+                if (summary != null)
+                  IconButton(
+                    tooltip: 'Album options',
+                    onPressed: () => showAlbumMenuSheet(context, summary),
+                    icon: const Icon(Icons.more_vert_rounded),
+                  ),
+              ],
             ),
-          ),
-        ],
-      ),
       body: songs.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) => EmptyState(
@@ -605,19 +619,31 @@ class AlbumDetailPage extends ConsumerWidget {
                 itemCount: list.length,
                 itemBuilder: (context, index) {
                   final song = list[index];
+                  final selected = selection.contains(song.id);
                   return SongTile(
                     song: song,
                     index: index,
                     showAlbum: false,
-                    onTap: () => player.playSong(song, context: list),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.more_vert_rounded),
-                      onPressed: () => showModalBottomSheet<void>(
-                        context: context,
-                        showDragHandle: true,
-                        builder: (_) => SongMenuSheet(song: song),
-                      ),
-                    ),
+                    selectionMode: selecting,
+                    selected: selected,
+                    onLongPress: () => selectionController.toggle(song.id),
+                    onTap: () {
+                      if (selecting) {
+                        selectionController.toggle(song.id);
+                      } else {
+                        player.playSong(song, context: list);
+                      }
+                    },
+                    trailing: selecting
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.more_vert_rounded),
+                            onPressed: () => showModalBottomSheet<void>(
+                              context: context,
+                              showDragHandle: true,
+                              builder: (_) => SongMenuSheet(song: song),
+                            ),
+                          ),
                   );
                 },
               ),

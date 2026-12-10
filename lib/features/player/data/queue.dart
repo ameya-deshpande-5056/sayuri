@@ -241,4 +241,31 @@ class PlayQueue {
 
   /// Moves the current track to [songId], used by "jump to current track".
   PlayQueue moveCursorTo(int songId) => jumpToSong(songId);
+
+  /// Updates song metadata/favourites from [byId] and drops removed songs.
+  PlayQueue refreshSongs(Map<int, Song> byId) {
+    if (songs.isEmpty) return this;
+    final currentId = current?.id;
+    final nextSongs = <Song>[];
+    final nextOrder = <int>[];
+    for (final song in songs) {
+      final updated = byId[song.id];
+      if (updated != null) {
+        nextSongs.add(updated);
+      }
+    }
+    for (final id in _sourceOrder) {
+      if (byId.containsKey(id)) nextOrder.add(id);
+    }
+    if (nextSongs.isEmpty) {
+      return _copy(songs: const [], index: -1, sourceOrder: const []);
+    }
+    var nextIndex = currentId == null
+        ? 0
+        : nextSongs.indexWhere((s) => s.id == currentId);
+    if (nextIndex < 0) {
+      nextIndex = _index.clamp(0, nextSongs.length - 1);
+    }
+    return _copy(songs: nextSongs, index: nextIndex, sourceOrder: nextOrder);
+  }
 }
