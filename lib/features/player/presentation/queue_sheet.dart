@@ -33,8 +33,19 @@ class QueueSheet extends ConsumerWidget {
           clipBehavior: Clip.antiAlias,
           child: Column(
             children: [
+              const SizedBox(height: 10),
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: scheme.outlineVariant.withValues(alpha: 0.5),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
                 child: Row(
                   children: [
                     IconButton(
@@ -296,8 +307,20 @@ class QueueSheet extends ConsumerWidget {
                         flex: 2,
                         child: FilledButton.icon(
                           onPressed: () {
-                            controller.jumpToCurrent();
-                            Navigator.pop(context);
+                            if (scrollController.hasClients && currentIndex >= 0) {
+                              final target = (currentIndex * 72.0).clamp(
+                                0.0,
+                                scrollController.position.maxScrollExtent,
+                              );
+                              scrollController.animateTo(
+                                target,
+                                duration: const Duration(milliseconds: 320),
+                                curve: Curves.easeOutCubic,
+                              );
+                            } else {
+                              controller.jumpToCurrent();
+                              Navigator.pop(context);
+                            }
                           },
                           icon: const Icon(Icons.my_location_rounded),
                           label: const Text('Jump to current'),
@@ -321,6 +344,12 @@ Future<void> showQueueSheet(BuildContext context) => showModalBottomSheet<void>(
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
+      sheetAnimationStyle: const AnimationStyle(
+        duration: Duration(milliseconds: 340),
+        reverseDuration: Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      ),
       builder: (_) => const QueueSheet(),
     );
 

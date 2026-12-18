@@ -230,6 +230,9 @@ class _TagEditorPageState extends ConsumerState<TagEditorPage> {
           final delimiters = TagDelimiters(
             artists: settings.delimiters.artists,
             genres: settings.delimiters.genres,
+            artistWords: settings.delimiters.artistWords,
+            multipleArtists: settings.multipleArtistsSupport,
+            multipleGenres: settings.multipleGenresSupport,
           );
           final artists = splitArtists(_artist.text, delimiters: delimiters);
           final genres = splitGenres(_genre.text, delimiters: delimiters);

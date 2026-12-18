@@ -41,8 +41,14 @@ Future<File?> runScheduledBackup() async {
   final database = await SayuriDatabase.openDefault();
   try {
     final bundle = await BackupService(database: database).export(settings);
-    final documents = await getApplicationDocumentsDirectory();
-    final directory = Directory('${documents.path}/$backupFolderName');
+    final customDir = settings.backupFolder;
+    final Directory directory;
+    if (customDir != null && customDir.isNotEmpty) {
+      directory = Directory(customDir);
+    } else {
+      final documents = await getApplicationDocumentsDirectory();
+      directory = Directory('${documents.path}/$backupFolderName');
+    }
     if (!directory.existsSync()) directory.createSync(recursive: true);
     final stamp = DateTime.now()
         .toIso8601String()

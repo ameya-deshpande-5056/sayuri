@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -57,7 +59,6 @@ class HomePage extends ConsumerWidget {
       child: ScrollAware(
         child: CustomScrollView(
           slivers: [
-            const SliverToBoxAdapter(child: _Greeting()),
             if (songs.valueOrNull?.isEmpty ?? false)
               SliverFillRemaining(
                 hasScrollBody: false,
@@ -76,7 +77,6 @@ class HomePage extends ConsumerWidget {
                 ),
               )
             else ...[
-              const SliverToBoxAdapter(child: _OtoQuickActionsRow()),
               ...rows.when(
                 data: (list) => [
                   for (final row in list)
@@ -109,40 +109,405 @@ class HomePage extends ConsumerWidget {
   }
 }
 
-class _Greeting extends StatelessWidget {
-  const _Greeting();
+class _ForYouRediscoverRow extends ConsumerWidget {
+  const _ForYouRediscoverRow();
+
+  static String _timeOfDayTitle(int hour) {
+    if (hour >= 5 && hour < 12) return 'Morning\nMix';
+    if (hour >= 12 && hour < 17) return 'Afternoon\nMix';
+    if (hour >= 17 && hour < 21) return 'Evening\nMix';
+    return 'Night\nMix';
+  }
 
   @override
-  Widget build(BuildContext context) {
-    final hour = DateTime.now().hour;
-    final greeting = hour < 12
-        ? 'Good morning'
-        : hour < 18
-            ? 'Good afternoon'
-            : 'Good evening';
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+  Widget build(BuildContext context, WidgetRef ref) {
+    final now = DateTime.now();
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final hourGradient = isDark
+        ? const [Color(0xFF3E2924), Color(0xFF241816)]
+        : const [Color(0xFFF5DBD4), Color(0xFFEAC2B8)];
+    final forYouGradient = isDark
+        ? const [Color(0xFF2A3242), Color(0xFF191E28)]
+        : const [Color(0xFFD5E1F3), Color(0xFFB8CBE7)];
+    final rediscoverGradient = isDark
+        ? const [Color(0xFF37283A), Color(0xFF211723)]
+        : const [Color(0xFFEBD6F0), Color(0xFFD8B8E0)];
+
+    final hourAccent =
+        isDark ? const Color(0xFFF4CEC6) : const Color(0xFF8E4335);
+    final forYouAccent =
+        isDark ? const Color(0xFF8AA8D6) : const Color(0xFF2B528C);
+    final rediscoverAccent =
+        isDark ? const Color(0xFFDCAEE8) : const Color(0xFF6B3278);
+
+    final textColor = isDark ? Colors.white : const Color(0xFF1F1A1A);
+    final subColor = isDark ? Colors.white70 : const Color(0xFF4A4040);
+    final hourTitle = _timeOfDayTitle(now.hour);
+
+    return SizedBox(
+      height: 238,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
         children: [
-          Text(
-            greeting,
-            style: Theme.of(context).textTheme.displaySmall?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -1.2,
-                ),
+          SizedBox(
+            width: 170,
+            child: _HeroMixCard(
+              height: 220,
+              gradient: hourGradient,
+              dotColor: hourAccent,
+              eyebrow: 'FOR THIS HOUR',
+              title: hourTitle,
+              textColor: textColor,
+              subColor: subColor,
+              artworkPainter: _ClockDialPainter(
+                hour: now.hour,
+                minute: now.minute,
+                dialColor: hourAccent,
+                handColor: isDark
+                    ? const Color(0xFF241816)
+                    : const Color(0xFF3B2420),
+              ),
+              onTap: () async {
+                final songs = await ref.read(allSongsProvider.future);
+                if (songs.isEmpty) return;
+                final picked = List<Song>.of(songs)..shuffle();
+                await ref.read(playerControllerProvider.notifier).playQueue(
+                      picked.take(25).toList(),
+                      source: PlaybackSource(
+                        hourTitle.replaceAll('\n', ' '),
+                        icon: 'mix',
+                      ),
+                      shuffle: ShuffleMode.songs,
+                    );
+              },
+            ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            'Fresh from your own library',
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
+          const SizedBox(width: 12),
+          SizedBox(
+            width: 170,
+            child: _HeroMixCard(
+              height: 220,
+              gradient: forYouGradient,
+              dotColor: forYouAccent,
+              eyebrow: 'TUNED TO RIGHT NOW',
+              title: 'For You\nNow',
+              textColor: textColor,
+              subColor: subColor,
+              artworkPainter: _RippleOrbPainter(
+                orbColor: forYouAccent,
+                ringColor:
+                    Colors.white.withValues(alpha: isDark ? 0.14 : 0.35),
+              ),
+              onTap: () async {
+                final songs = await ref.read(allSongsProvider.future);
+                if (songs.isEmpty) return;
+                final sorted = List<Song>.of(songs)
+                  ..sort((a, b) => b.playCount.compareTo(a.playCount));
+                final top = sorted.take(25).toList()..shuffle();
+                await ref.read(playerControllerProvider.notifier).playQueue(
+                      top,
+                      source: const PlaybackSource('For You Now', icon: 'mix'),
+                      shuffle: ShuffleMode.songs,
+                    );
+              },
+            ),
+          ),
+          const SizedBox(width: 12),
+          SizedBox(
+            width: 170,
+            child: _HeroMixCard(
+              height: 220,
+              gradient: rediscoverGradient,
+              dotColor: rediscoverAccent,
+              eyebrow: 'FROM YOUR PAST',
+              title: 'Rediscover',
+              textColor: textColor,
+              subColor: subColor,
+              artworkPainter: _VinylDiscPainter(
+                discColor: isDark
+                    ? const Color(0xFFE3C2EE)
+                    : const Color(0xFFB586C4),
+                grooveColor: isDark
+                    ? Colors.black.withValues(alpha: 0.12)
+                    : Colors.black.withValues(alpha: 0.16),
+                centerColor: isDark
+                    ? const Color(0xFF211723)
+                    : const Color(0xFF472552),
+              ),
+              onTap: () async {
+                final songs = await ref.read(allSongsProvider.future);
+                if (songs.isEmpty) return;
+                final cutoff = DateTime.now().subtract(const Duration(days: 30));
+                var past = songs
+                    .where((s) =>
+                        s.lastPlayed == null || s.lastPlayed!.isBefore(cutoff))
+                    .toList();
+                if (past.isEmpty) past = List<Song>.of(songs);
+                past.shuffle();
+                await ref.read(playerControllerProvider.notifier).playQueue(
+                      past.take(25).toList(),
+                      source: const PlaybackSource('Rediscover', icon: 'mix'),
+                      shuffle: ShuffleMode.songs,
+                    );
+              },
+            ),
           ),
         ],
       ),
     );
   }
+}
+
+class _ClockDialPainter extends CustomPainter {
+  const _ClockDialPainter({
+    required this.hour,
+    required this.minute,
+    required this.dialColor,
+    required this.handColor,
+  });
+
+  final int hour;
+  final int minute;
+  final Color dialColor;
+  final Color handColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width * 0.82, size.height * 0.42);
+    final radius = size.width * 0.36;
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(-0.35, -0.35),
+          colors: [
+            dialColor,
+            dialColor.withValues(alpha: 0.72),
+          ],
+        ).createShader(Rect.fromCircle(center: center, radius: radius)),
+    );
+
+    // Subtle 12, 3, 6, 9 dots
+    final dotPaint = Paint()..color = handColor.withValues(alpha: 0.28);
+    for (var i = 0; i < 4; i++) {
+      final angle = i * math.pi / 2;
+      final p = Offset(
+        center.dx + (radius - 8) * math.cos(angle),
+        center.dy + (radius - 8) * math.sin(angle),
+      );
+      canvas.drawCircle(p, 1.5, dotPaint);
+    }
+
+    // Hour & minute hands
+    final minuteAngle = (minute / 60.0) * 2 * math.pi - math.pi / 2;
+    final hourAngle =
+        (((hour % 12) + minute / 60.0) / 12.0) * 2 * math.pi - math.pi / 2;
+
+    final handPaint = Paint()
+      ..color = handColor
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 2.0;
+
+    canvas.drawLine(
+      center,
+      Offset(
+        center.dx + radius * 0.48 * math.cos(hourAngle),
+        center.dy + radius * 0.48 * math.sin(hourAngle),
+      ),
+      handPaint,
+    );
+    canvas.drawLine(
+      center,
+      Offset(
+        center.dx + radius * 0.72 * math.cos(minuteAngle),
+        center.dy + radius * 0.72 * math.sin(minuteAngle),
+      ),
+      handPaint..strokeWidth = 1.6,
+    );
+    canvas.drawCircle(center, 2.5, Paint()..color = handColor);
+  }
+
+  @override
+  bool shouldRepaint(_ClockDialPainter oldDelegate) =>
+      oldDelegate.hour != hour ||
+      oldDelegate.minute != minute ||
+      oldDelegate.dialColor != dialColor;
+}
+
+class _HeroMixCard extends StatelessWidget {
+  const _HeroMixCard({
+    required this.height,
+    required this.gradient,
+    required this.dotColor,
+    required this.eyebrow,
+    required this.title,
+    required this.textColor,
+    required this.subColor,
+    required this.artworkPainter,
+    required this.onTap,
+  });
+
+  final double height;
+  final List<Color> gradient;
+  final Color dotColor;
+  final String eyebrow;
+  final String title;
+  final Color textColor;
+  final Color subColor;
+  final CustomPainter artworkPainter;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: height,
+      child: Material(
+        borderRadius: BorderRadius.circular(24),
+        clipBehavior: Clip.antiAlias,
+        child: Ink(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: gradient,
+            ),
+          ),
+          child: InkWell(
+            onTap: onTap,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: CustomPaint(painter: artworkPainter),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              color: dotColor,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              eyebrow,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 1.0,
+                                color: subColor,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 22,
+                          height: 1.12,
+                          fontWeight: FontWeight.w700,
+                          color: textColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RippleOrbPainter extends CustomPainter {
+  const _RippleOrbPainter({required this.orbColor, required this.ringColor});
+
+  final Color orbColor;
+  final Color ringColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width * 0.72, size.height * 0.44);
+    final ringPaint = Paint()
+      ..color = ringColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2;
+    for (final r in [46.0, 66.0, 86.0, 108.0]) {
+      canvas.drawCircle(center, r, ringPaint);
+    }
+    final orbRect = Rect.fromCircle(center: center, radius: 34);
+    final orbPaint = Paint()
+      ..shader = RadialGradient(
+        center: const Alignment(-0.35, -0.35),
+        colors: [
+          Colors.white.withValues(alpha: 0.75),
+          orbColor.withValues(alpha: 0.85),
+          orbColor.withValues(alpha: 0.45),
+        ],
+      ).createShader(orbRect);
+    canvas.drawCircle(center, 34, orbPaint);
+  }
+
+  @override
+  bool shouldRepaint(_RippleOrbPainter oldDelegate) =>
+      oldDelegate.orbColor != orbColor || oldDelegate.ringColor != ringColor;
+}
+
+class _VinylDiscPainter extends CustomPainter {
+  const _VinylDiscPainter({
+    required this.discColor,
+    required this.grooveColor,
+    required this.centerColor,
+  });
+
+  final Color discColor;
+  final Color grooveColor;
+  final Color centerColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width * 0.92, size.height * 0.44);
+    final radius = size.width * 0.56;
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [discColor, discColor.withValues(alpha: 0.7)],
+        ).createShader(Rect.fromCircle(center: center, radius: radius)),
+    );
+    final groovePaint = Paint()
+      ..color = grooveColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0;
+    for (var r = radius * 0.34; r < radius * 0.95; r += 6) {
+      canvas.drawCircle(center, r, groovePaint);
+    }
+    canvas.drawCircle(center, radius * 0.24, Paint()..color = centerColor);
+    canvas.drawCircle(center, 3.5, Paint()..color = discColor);
+  }
+
+  @override
+  bool shouldRepaint(_VinylDiscPainter oldDelegate) =>
+      oldDelegate.discColor != discColor;
 }
 
 /// One titled row of home shortcuts per category (G14).
@@ -467,10 +832,10 @@ class _HomeRowSection extends ConsumerWidget {
     final scheme = Theme.of(context).colorScheme;
     final settings = ref.watch(settingsProvider);
     if (row.kind == HomeRowKind.shortcuts) {
-      return HomeShortcutSection(
-        categories: settings.shortcutCategories,
-        onSelected: (shortcut) => _ShortcutActions(ref).run(shortcut, context),
-      );
+      return const _OtoQuickActionsRow();
+    }
+    if (row.kind == HomeRowKind.forYou) {
+      return const _ForYouRediscoverRow();
     }
     if (row.kind == HomeRowKind.pinned) {
       return ref.watch(pinnedItemsProvider).maybeWhen(
@@ -498,6 +863,9 @@ class _HomeRowSection extends ConsumerWidget {
         onTapArtist: (artist) => context.push(
           '/artist?name=${Uri.encodeQueryComponent(artist.name)}',
         ),
+        onSeeAll: settings.showSeeAllButton
+            ? () => context.push('/home-section?kind=${row.kind.name}')
+            : null,
       );
     }
     return Padding(
@@ -506,13 +874,9 @@ class _HomeRowSection extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           InkWell(
-            onTap: () async {
-              await ref.read(playerControllerProvider.notifier).playQueue(
-                    List<Song>.of(row.songs)..shuffle(),
-                    source: PlaybackSource(row.kind.label),
-                    shuffle: ShuffleMode.songs,
-                  );
-            },
+            onTap: settings.showSeeAllButton
+                ? () => context.push('/home-section?kind=${row.kind.name}')
+                : null,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 13, 16, 0),
               child: Row(
@@ -541,20 +905,15 @@ class _HomeRowSection extends ConsumerWidget {
               ),
             ),
           ),
-          const SizedBox(height: 21),
-          if (row.kind == HomeRowKind.recentSongs)
-            SizedBox(
-              height: 72,
-              child: ListView.builder(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                itemCount: row.songs.length,
-                itemBuilder: (context, index) => _RecentSongPill(
-                  song: row.songs[index],
-                  context_: row.songs,
-                ),
-              ),
-            )
+          const SizedBox(height: 16),
+          if (row.kind == HomeRowKind.topAlbums)
+            _TopAlbumsCoverflow(songs: row.songs)
+          else if (row.kind == HomeRowKind.recentAlbums)
+            _RecentlyPlayedAlbumsRow(songs: row.songs)
+          else if (row.kind == HomeRowKind.recentSongs ||
+              row.kind == HomeRowKind.onRepeatSongs ||
+              row.kind == HomeRowKind.topSongs)
+            _TwoRowSongGrid(songs: row.songs)
           else
             SizedBox(
               height: 170,
@@ -574,29 +933,346 @@ class _HomeRowSection extends ConsumerWidget {
   }
 }
 
+/// 2-row horizontal scrolling grid of compact song pills (On repeat, Top tracks, Recently added).
+class _TwoRowSongGrid extends StatelessWidget {
+  const _TwoRowSongGrid({required this.songs});
+
+  final List<Song> songs;
+
+  @override
+  Widget build(BuildContext context) {
+    final columns = (songs.length / 2).ceil();
+    return SizedBox(
+      height: 146,
+      child: ListView.builder(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        itemCount: columns,
+        itemBuilder: (context, col) {
+          final topIndex = col * 2;
+          final bottomIndex = topIndex + 1;
+          return Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: SizedBox(
+              width: 212,
+              child: Column(
+                children: [
+                  _RecentSongPill(
+                    song: songs[topIndex],
+                    context_: songs,
+                    fullWidth: true,
+                  ),
+                  if (bottomIndex < songs.length) ...[
+                    const SizedBox(height: 10),
+                    _RecentSongPill(
+                      song: songs[bottomIndex],
+                      context_: songs,
+                      fullWidth: true,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Coverflow-style horizontal album carousel for Oto's "Top albums" section.
+class _TopAlbumsCoverflow extends ConsumerStatefulWidget {
+  const _TopAlbumsCoverflow({required this.songs});
+
+  final List<Song> songs;
+
+  @override
+  ConsumerState<_TopAlbumsCoverflow> createState() =>
+      _TopAlbumsCoverflowState();
+}
+
+class _TopAlbumsCoverflowState extends ConsumerState<_TopAlbumsCoverflow> {
+  late final PageController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = PageController(viewportFraction: 0.74);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final albums = _uniqueAlbumSongs(widget.songs);
+    if (albums.isEmpty) return const SizedBox.shrink();
+
+    return SizedBox(
+      height: 248,
+      child: PageView.builder(
+        controller: _controller,
+        padEnds: false,
+        itemCount: albums.length,
+        itemBuilder: (context, index) {
+          final song = albums[index];
+          return AnimatedBuilder(
+            animation: _controller,
+            builder: (context, child) {
+              var page = 0.0;
+              if (_controller.hasClients &&
+                  _controller.position.haveDimensions) {
+                page = _controller.page ?? _controller.initialPage.toDouble();
+              }
+              final delta = (index - page).clamp(-1.5, 1.5);
+              final absDelta = delta.abs();
+              final scale = (1.0 - absDelta * 0.12).clamp(0.84, 1.0);
+              final opacity = (1.0 - absDelta * 0.28).clamp(0.65, 1.0);
+              final matrix = Matrix4.identity()
+                ..setEntry(3, 2, 0.0012)
+                ..rotateY(delta * -0.18)
+                ..scaleByDouble(scale, scale, 1.0, 1.0);
+
+              return Opacity(
+                opacity: opacity,
+                child: Transform(
+                  alignment: Alignment.center,
+                  transform: matrix,
+                  child: child,
+                ),
+              );
+            },
+            child: Padding(
+              padding: EdgeInsets.only(
+                left: index == 0 ? 16 : 4,
+                right: 10,
+                top: 4,
+                bottom: 4,
+              ),
+              child: Material(
+                borderRadius: BorderRadius.circular(24),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () => context.push(
+                    '/album?name=${Uri.encodeQueryComponent(song.displayAlbum)}'
+                    '&artist=${Uri.encodeQueryComponent(song.displayArtist)}',
+                  ),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      AlbumArtwork(
+                        path: song.artworkPath,
+                        label: song.displayAlbum,
+                        size: 240,
+                        borderRadius: 24,
+                      ),
+                      const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Colors.transparent,
+                              Colors.transparent,
+                              Color(0xAA000000),
+                            ],
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        left: 16,
+                        right: 16,
+                        bottom: 14,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              song.displayAlbum,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              song.displayArtist,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Horizontal row of square album cards with a bottom-left play button overlay.
+class _RecentlyPlayedAlbumsRow extends ConsumerWidget {
+  const _RecentlyPlayedAlbumsRow({required this.songs});
+
+  final List<Song> songs;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final albums = _uniqueAlbumSongs(songs);
+    final scheme = Theme.of(context).colorScheme;
+    return SizedBox(
+      height: 186,
+      child: ListView.builder(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        itemCount: albums.length,
+        itemBuilder: (context, index) {
+          final song = albums[index];
+          return Padding(
+            padding: const EdgeInsets.only(right: 14),
+            child: SizedBox(
+              width: 140,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(18),
+                onTap: () => context.push(
+                  '/album?name=${Uri.encodeQueryComponent(song.displayAlbum)}'
+                  '&artist=${Uri.encodeQueryComponent(song.displayArtist)}',
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Stack(
+                      children: [
+                        AlbumArtwork(
+                          path: song.artworkPath,
+                          label: song.displayAlbum,
+                          size: 140,
+                          borderRadius: 18,
+                        ),
+                        Positioned(
+                          left: 8,
+                          bottom: 8,
+                          child: Material(
+                            color: Colors.black.withValues(alpha: 0.55),
+                            shape: const CircleBorder(),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              onTap: () {
+                                final albumTracks = songs
+                                    .where((s) =>
+                                        s.displayAlbum == song.displayAlbum)
+                                    .toList();
+                                ref
+                                    .read(playerControllerProvider.notifier)
+                                    .playQueue(
+                                      albumTracks.isEmpty
+                                          ? [song]
+                                          : albumTracks,
+                                      source: PlaybackSource(
+                                        song.displayAlbum,
+                                        icon: 'album',
+                                      ),
+                                    );
+                              },
+                              child: const SizedBox(
+                                width: 32,
+                                height: 32,
+                                child: Icon(
+                                  Icons.play_arrow_rounded,
+                                  color: Colors.white,
+                                  size: 18,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      song.displayAlbum,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      song.displayArtist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+List<Song> _uniqueAlbumSongs(List<Song> songs) {
+  final seen = <String>{};
+  final out = <Song>[];
+  for (final song in songs) {
+    final key = '${song.displayAlbum.toLowerCase()}\u0000${song.displayArtist.toLowerCase()}';
+    if (seen.add(key)) out.add(song);
+  }
+  return out;
+}
+
 class _RecentSongPill extends ConsumerWidget {
-  const _RecentSongPill({required this.song, required this.context_});
+  const _RecentSongPill({
+    required this.song,
+    required this.context_,
+    this.fullWidth = false,
+  });
 
   final Song song;
   final List<Song> context_;
+  final bool fullWidth;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.only(right: 16),
+      padding: EdgeInsets.only(right: fullWidth ? 0 : 16),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minWidth: 150, maxWidth: 220),
+        constraints: BoxConstraints(
+          minWidth: fullWidth ? 212 : 150,
+          maxWidth: fullWidth ? 212 : 220,
+        ),
         child: Material(
           color: scheme.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(18),
           child: InkWell(
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(18),
             onTap: () => ref
                 .read(playerControllerProvider.notifier)
                 .playSong(song, context: context_),
             child: SizedBox(
-              height: 72,
+              height: 68,
               child: Padding(
                 padding: const EdgeInsets.only(right: 16),
                 child: Row(
@@ -746,7 +1422,7 @@ class _DailyMixes extends ConsumerWidget {
       children: [
         const SectionHeader(
           title: 'Daily mixes',
-          subtitle: 'Built from what you actually play',
+          subtitle: 'From your routines',
         ),
         SizedBox(
           height: 178,
@@ -760,56 +1436,62 @@ class _DailyMixes extends ConsumerWidget {
               return Padding(
                 padding: const EdgeInsets.only(right: 12),
                 child: SizedBox(
-                  width: 240,
+                  width: 172,
                   child: Material(
-                    color: cardBg,
-                    borderRadius: BorderRadius.circular(22),
+                    borderRadius: BorderRadius.circular(24),
                     clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: () async {
-                        await ref
-                            .read(playerControllerProvider.notifier)
-                            .playQueue(
-                              mix.songs,
-                              source: PlaybackSource(mix.title, icon: 'mix'),
-                              shuffle: ShuffleMode.songs,
-                            );
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                    child: Ink(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            cardBg,
+                            Color.lerp(cardBg, Colors.black, 0.25) ?? cardBg,
+                          ],
+                        ),
+                      ),
+                      child: InkWell(
+                        onTap: () async {
+                          await ref
+                              .read(playerControllerProvider.notifier)
+                              .playQueue(
+                                mix.songs,
+                                source: PlaybackSource(mix.title, icon: 'mix'),
+                                shuffle: ShuffleMode.songs,
+                              );
+                        },
+                        child: Stack(
                           children: [
-                            Row(
-                              children: [
-                                Icon(Icons.auto_awesome_rounded, color: cardFg),
-                                const Spacer(),
-                                Icon(Icons.play_circle_fill_rounded,
-                                    color: cardFg),
-                              ],
+                            Positioned.fill(
+                              child: CustomPaint(
+                                painter: _OrbitalLoopPainter(
+                                  color: Colors.white.withValues(alpha: 0.45),
+                                  phase: index * 0.85,
+                                ),
+                              ),
                             ),
-                            const Spacer(),
-                            Text(
-                              mix.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .titleMedium
-                                  ?.copyWith(
-                                    color: cardFg,
-                                    fontWeight: FontWeight.w700,
+                            Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  Text(
+                                    mix.title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleLarge
+                                        ?.copyWith(
+                                          color: cardFg,
+                                          fontWeight: FontWeight.w700,
+                                          height: 1.15,
+                                        ),
                                   ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '${mix.songs.length} tracks',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodySmall
-                                  ?.copyWith(
-                                    color: cardFg.withValues(alpha: 0.8),
-                                  ),
+                                ],
+                              ),
                             ),
                           ],
                         ),
@@ -825,6 +1507,53 @@ class _DailyMixes extends ConsumerWidget {
       ],
     );
   }
+}
+
+class _OrbitalLoopPainter extends CustomPainter {
+  const _OrbitalLoopPainter({required this.color, required this.phase});
+
+  final Color color;
+  final double phase;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cx = size.width * 0.72;
+    final cy = size.height * 0.36;
+    final rx = size.width * 0.32;
+    final ry = size.height * 0.28;
+
+    final path = Path();
+    const steps = 80;
+    for (var i = 0; i <= steps; i++) {
+      final t = (i / steps) * math.pi * 2;
+      final x = cx + rx * math.sin(2 * t + phase);
+      final y = cy + ry * math.sin(3 * t);
+      if (i == 0) {
+        path.moveTo(x, y);
+      } else {
+        path.lineTo(x, y);
+      }
+    }
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color.withValues(alpha: 0.25)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 6
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+    );
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_OrbitalLoopPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.phase != phase;
 }
 
 class _StatsCard extends ConsumerWidget {
@@ -913,9 +1642,10 @@ class _StatsCard extends ConsumerWidget {
                             const SizedBox(width: 8),
                             Expanded(
                               child: _StatMetric(
-                                value: CountUpText(
-                                  value: total.inMinutes,
-                                  suffix: ' min',
+                                value: Text(
+                                  total.inHours > 0
+                                      ? '${total.inHours}h ${total.inMinutes.remainder(60)}m'
+                                      : '${total.inMinutes}m',
                                   style: TextStyle(
                                     fontSize: 22,
                                     fontWeight: FontWeight.w600,
@@ -1176,11 +1906,13 @@ class HomeArtistSection extends StatelessWidget {
     required this.title,
     required this.artists,
     required this.onTapArtist,
+    this.onSeeAll,
   });
 
   final String title;
   final List<HomeArtist> artists;
   final ValueChanged<HomeArtist> onTapArtist;
+  final VoidCallback? onSeeAll;
 
   @override
   Widget build(BuildContext context) {
@@ -1189,12 +1921,42 @@ class HomeArtistSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SectionHeader(
-          title: title,
-          subtitle: artists.length == 1
-              ? '1 artist'
-              : '${artists.length} artists',
-        ),
+        if (onSeeAll != null)
+          InkWell(
+            onTap: onSeeAll,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 13, 16, 16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w600,
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Icon(
+                    Icons.arrow_forward_rounded,
+                    size: 20,
+                    color: scheme.primary,
+                  ),
+                ],
+              ),
+            ),
+          )
+        else
+          SectionHeader(
+            title: title,
+            subtitle: artists.length == 1
+                ? '1 artist'
+                : '${artists.length} artists',
+          ),
         SizedBox(
           height: 176,
           child: ListView.builder(

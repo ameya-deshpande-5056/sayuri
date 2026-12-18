@@ -50,7 +50,7 @@ void main() {
     controller.dispose();
   });
 
-  testWidgets('EqualizerPage supports 5-band mode and rotary Bass boost knob',
+  testWidgets('EqualizerPage renders Oto layout, AutoEq sheet, and DSP sliders',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
@@ -63,37 +63,38 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('5 band'), findsOneWidget);
-    await tester.tap(find.text('5 band'));
-    await tester.pumpAndSettle();
+    expect(find.text('Equalizer'), findsOneWidget);
+    expect(find.text('10 BANDS  ·  ±15 DB'), findsOneWidget);
+    expect(find.text('Flat'), findsOneWidget);
 
-    final mainScrollable = find.byType(Scrollable).first;
-    await tester.scrollUntilVisible(
-      find.text('Surround'),
-      200,
-      scrollable: mainScrollable,
-    );
-    expect(find.text('Bass boost'), findsWidgets);
-    expect(find.text('Surround'), findsOneWidget);
-
-    // Enable EQ and drag Bass boost knob upward.
-    await tester.scrollUntilVisible(
-      find.byType(Switch),
-      -200,
-      scrollable: mainScrollable,
-    );
+    // Enable EQ via the top-right Switch.
     await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
 
+    // Open Select headphones AutoEq sheet.
+    final mainScrollable = find.byType(Scrollable).first;
     await tester.scrollUntilVisible(
-      find.text('Surround'),
+      find.text('Select'),
       200,
       scrollable: mainScrollable,
     );
-    await tester.drag(find.text('0%').first, const Offset(0, -70));
+    await tester.ensureVisible(find.text('Select'));
     await tester.pumpAndSettle();
-    // Only the Surround knob remains at 0%; Bass boost moved above 0%.
-    expect(find.text('0%'), findsOneWidget);
+    await tester.tap(find.text('Select'));
+    await tester.pumpAndSettle();
+    expect(find.text('Select\nheadphones'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    // Scroll to Bass boost, Surround sound, and Volume boost.
+    await tester.scrollUntilVisible(
+      find.text('Volume boost'),
+      200,
+      scrollable: mainScrollable,
+    );
+    expect(find.text('Bass boost'), findsOneWidget);
+    expect(find.text('Surround sound'), findsOneWidget);
+    expect(find.text('Volume boost'), findsOneWidget);
   });
 
   testWidgets('SearchPage renders filter chips', (tester) async {

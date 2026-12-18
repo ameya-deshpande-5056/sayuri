@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/widgets/common.dart';
 import '../data/player_controller.dart';
 import 'player_sheet.dart';
+import 'queue_sheet.dart';
 
 /// Tracks route depth, modal popup depth, and drawer state so
 /// [SlidingPlayerOverlay] sits above the navigation bar on the shell, drops to
@@ -82,6 +83,7 @@ class SlidingPlayerOverlayState extends ConsumerState<SlidingPlayerOverlay>
   double _dragStartExpandValue = 0.0;
   bool _isDraggingDownToDismiss = false;
   double _dismissDragOffset = 0.0;
+  double _expandedUpDragDistance = 0.0;
   double _horizontalDragOffset = 0.0;
 
   bool get isExpanded => _expandController.value > 0.5;
@@ -120,10 +122,14 @@ class SlidingPlayerOverlayState extends ConsumerState<SlidingPlayerOverlay>
   void _onVerticalDragStart(DragStartDetails details) {
     _dragStartExpandValue = _expandController.value;
     _isDraggingDownToDismiss = false;
+    _expandedUpDragDistance = 0.0;
   }
 
   void _onVerticalDragUpdate(DragUpdateDetails details, double screenH) {
     final dy = details.delta.dy;
+    if (_dragStartExpandValue >= 0.95 && dy < 0 && _expandController.value >= 0.99) {
+      _expandedUpDragDistance += -dy;
+    }
     if (_expandController.value <= 0.01 &&
         (_isDraggingDownToDismiss || dy > 0)) {
       final nextOffset = _dismissDragOffset + dy;
@@ -158,6 +164,14 @@ class SlidingPlayerOverlayState extends ConsumerState<SlidingPlayerOverlay>
         _isDraggingDownToDismiss = false;
         _dismissDragOffset = 0.0;
       });
+      return;
+    }
+
+    if (_dragStartExpandValue >= 0.95 &&
+        _expandController.value >= 0.95 &&
+        (vy < -280.0 || _expandedUpDragDistance > 48.0)) {
+      _expandedUpDragDistance = 0.0;
+      showQueueSheet(context);
       return;
     }
 

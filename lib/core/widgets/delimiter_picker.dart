@@ -19,6 +19,9 @@ Future<void> openArtistPicker(
   final delimiters = TagDelimiters(
     artists: settings.delimiters.artists,
     genres: settings.delimiters.genres,
+    artistWords: settings.delimiters.artistWords,
+    multipleArtists: settings.multipleArtistsSupport,
+    multipleGenres: settings.multipleGenresSupport,
   );
   final artists = splitArtists(rawArtist, delimiters: delimiters);
   final candidates = artists.isEmpty
@@ -75,6 +78,9 @@ Future<void> openGenrePicker(
   final delimiters = TagDelimiters(
     artists: settings.delimiters.artists,
     genres: settings.delimiters.genres,
+    artistWords: settings.delimiters.artistWords,
+    multipleArtists: settings.multipleArtistsSupport,
+    multipleGenres: settings.multipleGenresSupport,
   );
   final genres = splitGenres(rawGenre, delimiters: delimiters);
   if (genres.isEmpty) return;

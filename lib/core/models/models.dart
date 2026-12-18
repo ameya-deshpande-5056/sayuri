@@ -281,10 +281,19 @@ enum SmartPlaylist {
 
 /// Default delimiters used when splitting multi-value artist and genre tags.
 class TagDelimiters {
-  const TagDelimiters({this.artists = ',;', this.genres = ',;'});
+  const TagDelimiters({
+    this.artists = ',;',
+    this.genres = ',;',
+    this.artistWords = const [],
+    this.multipleArtists = true,
+    this.multipleGenres = true,
+  });
 
   final String artists;
   final String genres;
+  final List<String> artistWords;
+  final bool multipleArtists;
+  final bool multipleGenres;
 
   List<String> get artistTokens => _tokens(artists);
   List<String> get genreTokens => _tokens(genres);
@@ -298,15 +307,98 @@ class TagDelimiters {
 
 /// Split a raw artist tag into individual artists using [TagDelimiters].
 List<String> splitArtists(String? raw, {TagDelimiters delimiters = const TagDelimiters()}) {
-  return _split(raw, delimiters.artistTokens);
+  if (!delimiters.multipleArtists) {
+    final trimmed = raw?.trim() ?? '';
+    return trimmed.isEmpty ? const [] : [trimmed];
+  }
+  return _split(raw, delimiters.artistTokens, words: delimiters.artistWords);
 }
 
 /// Split a raw genre tag into individual genres using [TagDelimiters].
 List<String> splitGenres(String? raw, {TagDelimiters delimiters = const TagDelimiters()}) {
+  if (!delimiters.multipleGenres) {
+    final trimmed = raw?.trim() ?? '';
+    return trimmed.isEmpty ? const [] : [trimmed];
+  }
   return _split(raw, delimiters.genreTokens);
 }
 
-List<String> _split(String? raw, List<String> tokens) {
+/// Splits [raw] into `(text, trailingSeparator)` segments for live previews.
+List<({String text, String? separator})> splitWithSeparators(
+  String? raw, {
+  required List<String> tokens,
+  List<String> words = const [],
+  bool enabled = true,
+}) {
+  if (raw == null || raw.trim().isEmpty) return const [];
+  if (!enabled) return [(text: raw.trim(), separator: null)];
+
+  var working = raw;
+  final placeholders = <String, String>{};
+  var index = 0;
+
+  working = working.replaceAllMapped(RegExp(r'\\(.)'), (m) {
+    final key = '\u0000${index++}\u0000';
+    placeholders[key] = m[1]!;
+    return key;
+  });
+
+  final patterns = <String>[
+    for (final token in tokens)
+      if (token == '&') r'\s+&\s+' else RegExp.escape(token),
+    for (final word in words)
+      if (word.trim().isNotEmpty)
+        '(?<!\\S)${RegExp.escape(word.trim())}(?!\\S)',
+  ];
+
+  if (patterns.isEmpty) {
+    var restored = working;
+    placeholders.forEach((k, v) => restored = restored.replaceAll(k, v));
+    final trimmed = restored.trim();
+    return trimmed.isEmpty ? const [] : [(text: trimmed, separator: null)];
+  }
+
+  final regex = RegExp(patterns.join('|'), caseSensitive: false);
+  final matches = regex.allMatches(working).toList();
+  if (matches.isEmpty) {
+    var restored = working;
+    placeholders.forEach((k, v) => restored = restored.replaceAll(k, v));
+    final trimmed = restored.trim();
+    return trimmed.isEmpty ? const [] : [(text: trimmed, separator: null)];
+  }
+
+  final rawSegments = <({String text, String? separator})>[];
+  var cursor = 0;
+  for (final match in matches) {
+    final part = working.substring(cursor, match.start);
+    final sep = working.substring(match.start, match.end).trim();
+    rawSegments.add((text: part, separator: sep));
+    cursor = match.end;
+  }
+  rawSegments.add((text: working.substring(cursor), separator: null));
+
+  final out = <({String text, String? separator})>[];
+  final seen = <String>{};
+  for (var i = 0; i < rawSegments.length; i++) {
+    var restored = rawSegments[i].text;
+    placeholders.forEach((k, v) => restored = restored.replaceAll(k, v));
+    final trimmed = restored.trim();
+    if (trimmed.isEmpty) continue;
+    if (seen.add(trimmed.toLowerCase())) {
+      out.add((text: trimmed, separator: rawSegments[i].separator));
+    }
+  }
+  if (out.isNotEmpty && out.last.separator != null) {
+    out[out.length - 1] = (text: out.last.text, separator: null);
+  }
+  return out;
+}
+
+List<String> _split(
+  String? raw,
+  List<String> tokens, {
+  List<String> words = const [],
+}) {
   if (raw == null) return const [];
   if (raw.trim().isEmpty) return const [];
   var working = raw;
@@ -331,6 +423,19 @@ List<String> _split(String? raw, List<String> tokens) {
       } else {
         next.addAll(part.split(token));
       }
+    }
+    parts = next;
+  }
+  for (final word in words) {
+    final trimmedWord = word.trim();
+    if (trimmedWord.isEmpty) continue;
+    final wordRegex = RegExp(
+      '(?<!\\S)${RegExp.escape(trimmedWord)}(?!\\S)',
+      caseSensitive: false,
+    );
+    final next = <String>[];
+    for (final part in parts) {
+      next.addAll(part.split(wordRegex));
     }
     parts = next;
   }

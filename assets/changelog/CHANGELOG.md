@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.8 — 2026-12-18
+
+- **Oto Music Settings 1:1 parity:** Redesigned `Library` (`Multiple artists/genres support`, interactive *Where do we split?* symbol & word delimiter sheets with live preview, `Hidden folders` blacklist sheet, and bar-thumb `Duration range` slider), `Playlists` (`Playlist export path` and `Last added` / `Recently played` interval sheets), `Images` (`Cache images`, `Use MediaStore provided artwork`, `Auto download metadata` sheet, `Lockscreen album art` / `Blur album cover`), `Audio` (`Fade music on play / pause`, `Crossfade`, `Playback engine`, `EQ Band Count`, `ReplayGain` mode & preamp dialog), `Backup & restore` (manual export/restore + automatic frequency & folder), and `Equalizer` (dashed dB grid, stadium preset pills, `AUTO EQ` `Select headphones` sheet, and DSP bar sliders).
+- **Home screen & navigation:** Added the 3-card scrollable hero row (`Morning/Afternoon/Evening/Night Mix` clock dial, `For You Now` ripple orb, `Rediscover` vinyl), `Daily mixes` orbital artwork, 2-row song pill grids (`On repeat`, `Top tracks`, `Recently added songs`), coverflow-style `Top albums` carousel, `Recently played albums` play overlays, `Listening stats` `Xh Ym` formatting, `/home-section` list/grid views on header `→` taps, and full `Manage home rows` order/visibility wiring (`HomeRowKind.forYou`, `HomeRowKind.shortcuts`, and `AppSettings.fromJson` order preservation).
+- **What's new & Queue:** Added block and inline Markdown parsing (`**bold**`, `*italic*`, `` `code` ``, `[links](url)`, subheadings, prose, wrapped bullets) to `ChangelogPage`, and wired swipe-up from the expanded Now Playing screen to `QueueSheet` with smooth sheet transitions and `Jump to current` scrolling.
+
 ## 0.0.7 — 2026-12-10
 
 - **Playback & Android media session:** Fixed `PlayerController._syncFromEngine` latching `playing = false` during track load/buffering, throttled Android `MethodChannel` state pushes to event-driven + 1 Hz position ticks, cached blurred artwork and dominant color in `MainActivity`, fixed `PlaybackService` startup race and notification swipe-away dismissal, and added `notifyChildrenChanged` for Android Auto / Wear OS.

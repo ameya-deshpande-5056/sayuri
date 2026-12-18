@@ -77,19 +77,39 @@ enum PaletteVariant {
 }
 
 class DelimiterConfig {
-  const DelimiterConfig({this.artists = ',;', this.genres = ',;'});
+  const DelimiterConfig({
+    this.artists = ';/&,',
+    this.genres = ';/&,',
+    this.artistWords = const ['feat.', 'ft.'],
+  });
   final String artists, genres;
-  DelimiterConfig copyWith({String? artists, String? genres}) =>
-      DelimiterConfig(artists: artists ?? this.artists, genres: genres ?? this.genres);
-  Map<String, Object?> toJson() => {'artists': artists, 'genres': genres};
+  final List<String> artistWords;
+  DelimiterConfig copyWith({
+    String? artists,
+    String? genres,
+    List<String>? artistWords,
+  }) =>
+      DelimiterConfig(
+        artists: artists ?? this.artists,
+        genres: genres ?? this.genres,
+        artistWords: artistWords ?? this.artistWords,
+      );
+  Map<String, Object?> toJson() => {
+        'artists': artists,
+        'genres': genres,
+        'artistWords': artistWords,
+      };
   factory DelimiterConfig.fromJson(Map<String, Object?> json) => DelimiterConfig(
-        artists: json['artists'] as String? ?? ',;',
-        genres: json['genres'] as String? ?? ',;',
+        artists: json['artists'] as String? ?? ';/&,',
+        genres: json['genres'] as String? ?? ';/&,',
+        artistWords: json['artistWords'] is List
+            ? (json['artistWords'] as List).whereType<String>().toList()
+            : const ['feat.', 'ft.'],
       );
 }
 
 enum HomeRowKind {
-  shortcuts('Shortcuts'), dailyMixes('Daily mixes'),
+  shortcuts('Shortcuts'), forYou('For you'), dailyMixes('Daily mixes'),
   recentSongs('Recent songs'), recentAlbums('Recent albums'),
   onRepeatSongs('On repeat songs'), onRepeatAlbums('On repeat albums'),
   onRepeatArtists('On repeat artists'),
@@ -116,7 +136,23 @@ class AppSettings {
     this.amoled = false,
     this.edgeToEdge = true,
     this.bottomNavItems = const ['home', 'albums', 'songs', 'playlists', 'artists'],
-    this.homeRows = const [HomeRowKind.shortcuts, HomeRowKind.dailyMixes, HomeRowKind.recentAlbums, HomeRowKind.recentSongs, HomeRowKind.onRepeatSongs, HomeRowKind.topArtists, HomeRowKind.forgotten, HomeRowKind.hiddenGems, HomeRowKind.trendingSongs, HomeRowKind.listeningStats, HomeRowKind.pinned],
+    this.homeRows = const [
+      HomeRowKind.shortcuts,
+      HomeRowKind.forYou,
+      HomeRowKind.pinned,
+      HomeRowKind.dailyMixes,
+      HomeRowKind.hiddenGems,
+      HomeRowKind.onRepeatSongs,
+      HomeRowKind.topSongs,
+      HomeRowKind.forgotten,
+      HomeRowKind.topAlbums,
+      HomeRowKind.topArtists,
+      HomeRowKind.recentSongs,
+      HomeRowKind.recentAlbums,
+      HomeRowKind.artists,
+      HomeRowKind.favorites,
+      HomeRowKind.listeningStats,
+    ],
     this.gridCount = 2,
     this.engine = PlaybackEngine.ffmpeg,
     this.gapless = true,
@@ -143,10 +179,13 @@ class AppSettings {
     this.virtualizer = 0.0,
     this.autoEqProfileId,
     this.delimiters = const DelimiterConfig(),
+    this.multipleArtistsSupport = true,
+    this.multipleGenresSupport = true,
     this.alwaysNavigateToFirstArtist = false,
     this.scanFolders = const [],
     this.excludedFolders = const [],
     this.backupInterval = 'off',
+    this.backupFolder,
     this.showScanProgress = true,
     this.lastBackupAt,
     this.metadataProviders = const ['itunes','deezer','musicbrainz','coverart'],
@@ -167,8 +206,10 @@ class AppSettings {
     this.includeSingles = true,
     this.recentlyAddedCutoff = LibraryCutOff.thisMonth,
     this.recentlyPlayedCutoff = LibraryCutOff.thisMonth,
+    this.playlistExportPath,
     this.metadataDownloadMode = MetadataDownloadMode.always,
     this.useMediaStoreArtwork = true,
+    this.cacheImages = true,
     this.crashReporting = false,
     this.shortcutCategories = defaultShortcutCategories,
     this.songsSort = SongsSort.title,
@@ -213,9 +254,12 @@ class AppSettings {
   final double bassBoost, virtualizer;
   final String? autoEqProfileId;
   final DelimiterConfig delimiters;
+  final bool multipleArtistsSupport;
+  final bool multipleGenresSupport;
   final bool alwaysNavigateToFirstArtist;
   final List<String> scanFolders, excludedFolders;
   final String backupInterval;
+  final String? backupFolder;
   final DateTime? lastBackupAt;
   final bool showScanProgress;
   final List<String> metadataProviders;
@@ -264,6 +308,7 @@ class AppSettings {
   /// arbitrary number of days.
   final LibraryCutOff recentlyAddedCutoff;
   final LibraryCutOff recentlyPlayedCutoff;
+  final String? playlistExportPath;
 
   /// When Oto fetches metadata/artwork automatically (G44). Oto's
   /// `MetadataDownloadOptions` has exactly these three values
@@ -275,6 +320,7 @@ class AppSettings {
   /// embedded/folder cover (G43). Oto exposes this as "Use MediaStore provided
   /// artworks" — faster, but it can show the wrong cover.
   final bool useMediaStoreArtwork;
+  final bool cacheImages;
 
   /// True when automatic downloads are enabled in any form.
   bool get autoDownloadMetadata =>
@@ -307,8 +353,9 @@ class AppSettings {
     String? equalizerPreset, List<double>? equalizerGains,
     double? bassBoost, double? virtualizer,     String? autoEqProfileId,
     bool clearAutoEqProfile = false,
-    DelimiterConfig? delimiters, bool? alwaysNavigateToFirstArtist, List<String>? scanFolders, List<String>? excludedFolders,
-    String? backupInterval, DateTime? lastBackupAt, bool? showScanProgress,
+    DelimiterConfig? delimiters, bool? multipleArtistsSupport, bool? multipleGenresSupport, bool? alwaysNavigateToFirstArtist, List<String>? scanFolders, List<String>? excludedFolders,
+    String? backupInterval, String? backupFolder, bool clearBackupFolder = false,
+    DateTime? lastBackupAt, bool? showScanProgress,
     List<String>? metadataProviders, String? lastfmApiKey, bool? onlineLyricsEnabled,
     String? localeCode, bool? lockPitchToSpeed, double? replayGainPreampMissingDb,
     double? volumeBoostDb, ReverbPreset? reverbPreset, bool? keepShuffle,
@@ -316,7 +363,9 @@ class AppSettings {
     bool? lockscreenArtwork, bool? lockscreenBlur,
     int? minDurationMs, int? maxDurationMs, bool? includeSingles,
     LibraryCutOff? recentlyAddedCutoff, LibraryCutOff? recentlyPlayedCutoff,
+    String? playlistExportPath, bool clearPlaylistExportPath = false,
     MetadataDownloadMode? metadataDownloadMode, bool? useMediaStoreArtwork,
+    bool? cacheImages,
     bool? crashReporting,
     List<ShortcutCategory>? shortcutCategories,
     SongsSort? songsSort, CollectionSort? albumSort, CollectionSort? artistSort,
@@ -351,11 +400,18 @@ class AppSettings {
         bassBoost: bassBoost ?? this.bassBoost, virtualizer: virtualizer ?? this.virtualizer,
         autoEqProfileId: clearAutoEqProfile ? null : (autoEqProfileId ?? this.autoEqProfileId),
         delimiters: delimiters ?? this.delimiters,
+        multipleArtistsSupport:
+            multipleArtistsSupport ?? this.multipleArtistsSupport,
+        multipleGenresSupport:
+            multipleGenresSupport ?? this.multipleGenresSupport,
         alwaysNavigateToFirstArtist:
             alwaysNavigateToFirstArtist ?? this.alwaysNavigateToFirstArtist,
         scanFolders: scanFolders ?? this.scanFolders,
         excludedFolders: excludedFolders ?? this.excludedFolders,
         backupInterval: backupInterval ?? this.backupInterval,
+        backupFolder: clearBackupFolder
+            ? null
+            : (backupFolder ?? this.backupFolder),
         lastBackupAt: lastBackupAt ?? this.lastBackupAt,
         showScanProgress: showScanProgress ?? this.showScanProgress,
         metadataProviders: metadataProviders ?? this.metadataProviders,
@@ -380,10 +436,14 @@ class AppSettings {
             recentlyAddedCutoff ?? this.recentlyAddedCutoff,
         recentlyPlayedCutoff:
             recentlyPlayedCutoff ?? this.recentlyPlayedCutoff,
+        playlistExportPath: clearPlaylistExportPath
+            ? null
+            : (playlistExportPath ?? this.playlistExportPath),
         metadataDownloadMode:
             metadataDownloadMode ?? this.metadataDownloadMode,
         useMediaStoreArtwork:
             useMediaStoreArtwork ?? this.useMediaStoreArtwork,
+        cacheImages: cacheImages ?? this.cacheImages,
         crashReporting: crashReporting ?? this.crashReporting,
         shortcutCategories: shortcutCategories ?? this.shortcutCategories,
         songsSort: songsSort ?? this.songsSort,
@@ -413,9 +473,12 @@ class AppSettings {
     'equalizerPreset': equalizerPreset, 'equalizerGains': equalizerGains,
     'bassBoost': bassBoost, 'virtualizer': virtualizer, 'autoEqProfileId': autoEqProfileId,
     'delimiters': delimiters.toJson(),
+    'multipleArtistsSupport': multipleArtistsSupport,
+    'multipleGenresSupport': multipleGenresSupport,
     'alwaysNavigateToFirstArtist': alwaysNavigateToFirstArtist,
     'scanFolders': scanFolders,
     'excludedFolders': excludedFolders, 'backupInterval': backupInterval,
+    'backupFolder': backupFolder,
     'lastBackupAt': lastBackupAt?.toIso8601String(), 'showScanProgress': showScanProgress,
     'metadataProviders': metadataProviders, 'lastfmApiKey': lastfmApiKey,
     'onlineLyricsEnabled': onlineLyricsEnabled,
@@ -434,8 +497,10 @@ class AppSettings {
     'includeSingles': includeSingles,
     'recentlyAddedCutoff': recentlyAddedCutoff.name,
     'recentlyPlayedCutoff': recentlyPlayedCutoff.name,
+    'playlistExportPath': playlistExportPath,
     'metadataDownloadMode': metadataDownloadMode.name,
     'useMediaStoreArtwork': useMediaStoreArtwork,
+    'cacheImages': cacheImages,
     'crashReporting': crashReporting,
     // Kept for backups made before the three-way mode existed.
     'autoDownloadMetadata': autoDownloadMetadata,
@@ -496,7 +561,13 @@ class AppSettings {
       amoled: pick<bool>('amoled') ?? d.amoled,
       edgeToEdge: pick<bool>('edgeToEdge') ?? d.edgeToEdge,
       bottomNavItems: strs('bottomNavItems').isEmpty ? d.bottomNavItems : strs('bottomNavItems'),
-      homeRows: strs('homeRows').isEmpty ? d.homeRows : HomeRowKind.values.where((e) => strs('homeRows').contains(e.name)).toList(),
+      homeRows: strs('homeRows').isEmpty
+          ? d.homeRows
+          : [
+              for (final name in strs('homeRows'))
+                if (HomeRowKind.values.any((e) => e.name == name))
+                  HomeRowKind.values.firstWhere((e) => e.name == name),
+            ],
       gridCount: pick<int>('gridCount') ?? d.gridCount,
       engine: PlaybackEngine.values.firstWhere((e) => e.name == pick<String>('engine'), orElse: () => d.engine),
       gapless: pick<bool>('gapless') ?? d.gapless,
@@ -523,10 +594,13 @@ class AppSettings {
       virtualizer: (pick<num>('virtualizer') ?? d.virtualizer).toDouble(),
       autoEqProfileId: pick<String>('autoEqProfileId'),
       delimiters: json['delimiters'] is Map ? DelimiterConfig.fromJson((json['delimiters'] as Map).cast<String, Object?>()) : d.delimiters,
+      multipleArtistsSupport: pick<bool>('multipleArtistsSupport') ?? d.multipleArtistsSupport,
+      multipleGenresSupport: pick<bool>('multipleGenresSupport') ?? d.multipleGenresSupport,
       alwaysNavigateToFirstArtist: pick<bool>('alwaysNavigateToFirstArtist') ?? d.alwaysNavigateToFirstArtist,
       scanFolders: strs('scanFolders'),
       excludedFolders: strs('excludedFolders'),
       backupInterval: pick<String>('backupInterval') ?? d.backupInterval,
+      backupFolder: pick<String>('backupFolder'),
       lastBackupAt: DateTime.tryParse(pick<String>('lastBackupAt') ?? ''),
       showScanProgress: pick<bool>('showScanProgress') ?? d.showScanProgress,
       metadataProviders: strs('metadataProviders').isEmpty ? d.metadataProviders : strs('metadataProviders'),
@@ -552,9 +626,11 @@ class AppSettings {
       recentlyAddedCutoff: _cutoff(json, 'recentlyAddedCutoff', d.recentlyAddedCutoff),
       recentlyPlayedCutoff:
           _cutoff(json, 'recentlyPlayedCutoff', d.recentlyPlayedCutoff),
+      playlistExportPath: pick<String>('playlistExportPath'),
       metadataDownloadMode: _metadataMode(json, d),
       useMediaStoreArtwork:
           pick<bool>('useMediaStoreArtwork') ?? d.useMediaStoreArtwork,
+      cacheImages: pick<bool>('cacheImages') ?? d.cacheImages,
       crashReporting: pick<bool>('crashReporting') ?? d.crashReporting,
       // Old flat lists upgrade into one category, so nothing pinned is lost.
       shortcutCategories: readShortcutCategories(json),

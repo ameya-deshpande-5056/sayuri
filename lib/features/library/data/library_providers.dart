@@ -162,9 +162,16 @@ final albumArtistsProvider = FutureProvider<List<AlbumArtist>>((ref) async {
 
 final tagDelimitersProvider = Provider<TagDelimiters>((ref) {
   final delimiters = ref.watch(settingsProvider.select((s) => s.delimiters));
+  final multipleArtists =
+      ref.watch(settingsProvider.select((s) => s.multipleArtistsSupport));
+  final multipleGenres =
+      ref.watch(settingsProvider.select((s) => s.multipleGenresSupport));
   return TagDelimiters(
     artists: delimiters.artists,
     genres: delimiters.genres,
+    artistWords: delimiters.artistWords,
+    multipleArtists: multipleArtists,
+    multipleGenres: multipleGenres,
   );
 });
 

@@ -22,7 +22,12 @@ class HomeRow {
       songs.isEmpty &&
       mixes.isEmpty &&
       artists.isEmpty &&
-      kind != HomeRowKind.folders;
+      kind != HomeRowKind.folders &&
+      kind != HomeRowKind.listeningStats &&
+      kind != HomeRowKind.shortcuts &&
+      kind != HomeRowKind.forYou &&
+      kind != HomeRowKind.pinned &&
+      kind != HomeRowKind.smartPlaylists;
 }
 
 /// An artist as it appears in a generated home row (G21).
@@ -466,6 +471,7 @@ class RecommendationEngine {
         HomeRowKind.dailyMixes =>
           HomeRow(kind: kind, songs: const [], mixes: allMixes()),
         HomeRowKind.shortcuts => const HomeRow(kind: HomeRowKind.shortcuts, songs: []),
+        HomeRowKind.forYou => const HomeRow(kind: HomeRowKind.forYou, songs: []),
         HomeRowKind.pinned => const HomeRow(kind: HomeRowKind.pinned, songs: []),
         HomeRowKind.folders => const HomeRow(kind: HomeRowKind.folders, songs: []),
         HomeRowKind.listeningStats => const HomeRow(kind: HomeRowKind.listeningStats, songs: []),

@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,14 +11,16 @@ import 'package:path/path.dart' as p;
 import '../../../core/app_version.dart';
 import '../../../core/settings/app_settings.dart';
 import '../../../core/settings/settings_controller.dart';
-import '../../../core/utils/format.dart';
 import '../../../core/widgets/common.dart';
 import '../../../l10n/l10n.dart';
 import '../../library/data/library_providers.dart';
-import '../../player/presentation/player_sheet.dart';
-import '../../tags/data/artwork_backfill_job.dart';
+import 'audio_settings_section.dart';
+import 'backup_settings_section.dart';
 import 'customization_settings_section.dart';
+import 'images_settings_section.dart';
+import 'library_settings_section.dart';
 import 'now_playing_settings_section.dart';
+import 'playlists_settings_section.dart';
 import 'themes_colors_section.dart';
 
 /// The top-level settings list with a live in-settings search.
@@ -320,518 +321,22 @@ class SettingsSectionPage extends ConsumerWidget {
           body: const CustomizationSettingsBody(),
         );
       case 'playlists':
-        children.addAll([
-          const _GroupHeader('Smart playlist durations'),
-          ListTile(
-            title: const Text('Recently added window'),
-            subtitle: Text(settings.recentlyAddedCutoff.label),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () async {
-              final picked = await _pickCutoff(
-                context,
-                title: 'Recently added window',
-                current: settings.recentlyAddedCutoff,
-              );
-              if (picked != null) {
-                update((s) => s.copyWith(recentlyAddedCutoff: picked));
-              }
-            },
-          ),
-          ListTile(
-            title: const Text('Recently played window'),
-            subtitle: Text(settings.recentlyPlayedCutoff.label),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () async {
-              final picked = await _pickCutoff(
-                context,
-                title: 'Recently played window',
-                current: settings.recentlyPlayedCutoff,
-              );
-              if (picked != null) {
-                update((s) => s.copyWith(recentlyPlayedCutoff: picked));
-              }
-            },
-          ),
-        ]);
+        return Scaffold(
+          appBar: AppBar(scrolledUnderElevation: 0),
+          body: const PlaylistsSettingsBody(),
+        );
       case 'appearance':
         children.add(const ThemesColorsBody());
       case 'playback':
-        children.addAll([
-          const _GroupHeader('Engine'),
-          RadioGroup<PlaybackEngine>(
-            groupValue: settings.engine,
-            onChanged: (value) {
-              if (value != null) {
-                update((s) => s.copyWith(engine: value));
-              }
-            },
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final engine in PlaybackEngine.values)
-                  RadioListTile<PlaybackEngine>(
-                    value: engine,
-                    enabled: engine != PlaybackEngine.system || _mobile,
-                    title: Text(engine == PlaybackEngine.system
-                        ? 'System player'
-                        : 'Universal (FFmpeg)'),
-                    subtitle: Text(_engineDescription(engine)),
-                  ),
-              ],
-            ),
-          ),
-          const _GroupHeader('Transitions'),
-          SwitchListTile(
-            title: const Text('Gapless playback'),
-            subtitle: const Text('Prepare the next track in advance'),
-            value: settings.gapless,
-            onChanged: (value) => update((s) => s.copyWith(gapless: value)),
-          ),
-          ListTile(
-            title: const Text('Crossfade'),
-            subtitle: Text(
-              settings.crossfadeMs == 0
-                  ? 'Off'
-                  : '${(settings.crossfadeMs / 1000).toStringAsFixed(1)} s',
-            ),
-            trailing: SizedBox(
-              width: 170,
-              child: Slider(
-                value: (settings.crossfadeMs / 1000).clamp(0, 12),
-                min: 0,
-                max: 12,
-                divisions: 24,
-                onChanged: (value) => update(
-                  (s) => s.copyWith(crossfadeMs: (value * 1000).round()),
-                ),
-              ),
-            ),
-          ),
-          ListTile(
-            title: const Text('Pause / resume fade'),
-            subtitle: Text(
-              settings.fadeDurationMs == 0
-                  ? 'Off'
-                  : '${(settings.fadeDurationMs / 1000).toStringAsFixed(2)} s',
-            ),
-            trailing: SizedBox(
-              width: 170,
-              child: Slider(
-                value: (settings.fadeDurationMs / 1000).clamp(0, 1.0),
-                min: 0,
-                max: 1.0,
-                divisions: 20,
-                onChanged: (value) => update(
-                  (s) => s.copyWith(fadeDurationMs: (value * 1000).round()),
-                ),
-              ),
-            ),
-          ),
-          const _GroupHeader('ReplayGain'),
-          RadioGroup<ReplayGainMode>(
-            groupValue: settings.replayGainMode,
-            onChanged: (value) {
-              if (value != null) {
-                update((s) => s.copyWith(replayGainMode: value));
-              }
-            },
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final mode in ReplayGainMode.values)
-                  RadioListTile<ReplayGainMode>(
-                    value: mode,
-                    title: Text(replayGainLabel(mode)),
-                  ),
-              ],
-            ),
-          ),
-          ListTile(
-            title: const Text('Preamp'),
-            subtitle: Text(
-              'Tagged: ${settings.preampDb >= 0 ? '+' : ''}${settings.preampDb.toStringAsFixed(1)} dB · '
-              'Untagged: ${settings.replayGainPreampMissingDb >= 0 ? '+' : ''}'
-              '${settings.replayGainPreampMissingDb.toStringAsFixed(1)} dB',
-            ),
-            trailing: const Icon(Icons.tune_rounded),
-            onTap: () => _showPreampDialog(context, ref),
-          ),
-          const _GroupHeader('Speed, pitch and DSP'),
-          SwitchListTile(
-            title: const Text('Lock pitch to speed'),
-            subtitle: const Text(
-              'Slowing a track lowers its pitch like a turntable',
-            ),
-            value: settings.lockPitchToSpeed,
-            onChanged: (value) =>
-                update((s) => s.copyWith(lockPitchToSpeed: value)),
-          ),
-          ListTile(
-            title: const Text('Volume boost'),
-            subtitle: Text(
-              settings.volumeBoostDb < 0.05
-                  ? 'Off. A look-ahead limiter prevents hard clipping; very '
-                      'high values may still distort.'
-                  : '+${settings.volumeBoostDb.toStringAsFixed(0)} dB. A '
-                      'look-ahead limiter prevents hard clipping; very high '
-                      'values may still distort.',
-            ),
-            trailing: SizedBox(
-              width: 170,
-              // Oto's slider range is 0–12 dB in 1 dB steps
-              // (`audiofx.volume_boost.row` in EqualizerFragment).
-              child: Slider(
-                value: settings.volumeBoostDb.clamp(0, 12),
-                min: 0,
-                max: 12,
-                divisions: 12,
-                onChanged: (value) =>
-                    update((s) => s.copyWith(volumeBoostDb: value)),
-              ),
-            ),
-          ),
-          ListTile(
-            title: const Text('Reverb'),
-            subtitle: Text(settings.reverbPreset.label),
-            trailing: DropdownButton<ReverbPreset>(
-              value: settings.reverbPreset,
-              underline: const SizedBox.shrink(),
-              items: [
-                for (final preset in ReverbPreset.values)
-                  DropdownMenuItem(value: preset, child: Text(preset.label)),
-              ],
-              onChanged: (value) => update(
-                (s) => s.copyWith(reverbPreset: value ?? ReverbPreset.off),
-              ),
-            ),
-          ),
-          SwitchListTile(
-            title: const Text('Keep shuffle'),
-            subtitle: const Text(
-              'Starting a new queue keeps the shuffle mode',
-            ),
-            value: settings.keepShuffle,
-            onChanged: (value) => update((s) => s.copyWith(keepShuffle: value)),
-          ),
-          SwitchListTile(
-            title: const Text('Auto-play on headset connect'),
-            subtitle: const Text(
-              'Resume when wired headphones or Bluetooth connect',
-            ),
-            value: settings.autoPlayOnHeadset,
-            onChanged: (value) =>
-                update((s) => s.copyWith(autoPlayOnHeadset: value)),
-          ),
-          SwitchListTile(
-            title: const Text('Pause on duck'),
-            subtitle: const Text(
-              'Stop for a notification instead of lowering the volume',
-            ),
-            value: settings.pauseOnDuck,
-            onChanged: (value) => update((s) => s.copyWith(pauseOnDuck: value)),
-          ),
-          const _GroupHeader('Speed and pitch'),
-          ListTile(
-            title: const Text('Playback speed'),
-            subtitle: Text('${settings.speed.toStringAsFixed(2)}×'),
-            trailing: SizedBox(
-              width: 170,
-              child: Slider(
-                value: settings.speed.clamp(0.5, 2.0),
-                min: 0.5,
-                max: 2.0,
-                divisions: 30,
-                onChanged: (value) => update((s) => s.copyWith(speed: value)),
-              ),
-            ),
-          ),
-          ListTile(
-            title: const Text('Pitch'),
-            subtitle: Text('${settings.pitch.toStringAsFixed(2)}×'),
-            trailing: SizedBox(
-              width: 170,
-              child: Slider(
-                value: settings.pitch.clamp(0.5, 2.0),
-                min: 0.5,
-                max: 2.0,
-                divisions: 30,
-                onChanged: (value) => update((s) => s.copyWith(pitch: value)),
-              ),
-            ),
-          ),
-        ]);
+        return Scaffold(
+          appBar: AppBar(scrolledUnderElevation: 0),
+          body: const AudioSettingsBody(),
+        );
       case 'library':
-        final folderRules = ref.watch(folderRulesProvider).valueOrNull ?? const {};
-        final dbBlacklistedFolders = {
-          for (final entry in folderRules.entries)
-            if (entry.value) entry.key,
-        };
-        final allExcludedFolders = {
-          ...settings.excludedFolders,
-          ...dbBlacklistedFolders,
-        }.toList()
-          ..sort();
-        final blacklistedSongs =
-            (ref.watch(blacklistedSongsProvider).valueOrNull ?? const <String>{})
-                .toList()
-              ..sort();
-
-        children.addAll([
-          const _GroupHeader('Scan folders'),
-          if (settings.scanFolders.isEmpty)
-            const ListTile(
-              leading: Icon(Icons.storage_rounded),
-              title: Text('All internal & external storage (default)'),
-              subtitle: Text('Scans every accessible folder recursively'),
-            ),
-          for (final folder in settings.scanFolders)
-            ListTile(
-              leading: const Icon(Icons.folder_rounded),
-              title: Text(folder),
-              trailing: IconButton(
-                tooltip: 'Remove',
-                icon: const Icon(Icons.close_rounded),
-                onPressed: () => update(
-                  (s) => s.copyWith(
-                    scanFolders: s.scanFolders.where((f) => f != folder).toList(),
-                  ),
-                ),
-              ),
-            ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: OutlinedButton.icon(
-              onPressed: () async {
-                final chosen = await _pickFolder(
-                  context,
-                  title: 'Add a scan folder',
-                );
-                if (chosen == null || chosen.isEmpty) return;
-                update((s) => s.copyWith(
-                      scanFolders: {...s.scanFolders, chosen}.toList(),
-                    ));
-              },
-              icon: const Icon(Icons.create_new_folder_outlined),
-              label: const Text('Browse & add folder'),
-            ),
-          ),
-          const _GroupHeader('Tag delimiters'),
-          ListTile(
-            title: const Text('Artist delimiters'),
-            subtitle: Text(settings.delimiters.artists),
-            trailing: IconButton(
-              icon: const Icon(Icons.edit_rounded),
-              onPressed: () async {
-                final value = await _promptText(
-                  context,
-                  title: 'Artist delimiters',
-                  initial: settings.delimiters.artists,
-                );
-                if (value == null) return;
-                update((s) => s.copyWith(
-                      delimiters: s.delimiters.copyWith(artists: value),
-                    ));
-              },
-            ),
-          ),
-          ListTile(
-            title: const Text('Genre delimiters'),
-            subtitle: Text(settings.delimiters.genres),
-            trailing: IconButton(
-              icon: const Icon(Icons.edit_rounded),
-              onPressed: () async {
-                final value = await _promptText(
-                  context,
-                  title: 'Genre delimiters',
-                  initial: settings.delimiters.genres,
-                );
-                if (value == null) return;
-                update((s) => s.copyWith(
-                      delimiters: s.delimiters.copyWith(genres: value),
-                    ));
-              },
-            ),
-          ),
-          SwitchListTile(
-            title: const Text('Always navigate to first artist'),
-            subtitle: const Text(
-              'Skip the artist picker when a song credits multiple artists',
-            ),
-            value: settings.alwaysNavigateToFirstArtist,
-            onChanged: (value) =>
-                update((s) => s.copyWith(alwaysNavigateToFirstArtist: value)),
-          ),
-          const _GroupHeader('Excluded / blacklisted folders'),
-          if (allExcludedFolders.isEmpty)
-            const ListTile(
-              leading: Icon(Icons.visibility_off_outlined),
-              title: Text('No excluded folders'),
-              subtitle: Text('Blacklist any directory to hide it from the library'),
-            ),
-          for (final folder in allExcludedFolders)
-            ListTile(
-              leading: const Icon(Icons.visibility_off_rounded),
-              title: Text(folder),
-              trailing: IconButton(
-                tooltip: 'Remove from blacklist',
-                icon: const Icon(Icons.close_rounded),
-                onPressed: () async {
-                  final normFolder = p.normalize(folder);
-                  update(
-                    (s) => s.copyWith(
-                      excludedFolders: s.excludedFolders
-                          .where((f) => f != folder && p.normalize(f) != normFolder)
-                          .toList(),
-                    ),
-                  );
-                  if (dbBlacklistedFolders.contains(folder) ||
-                      dbBlacklistedFolders.contains(normFolder)) {
-                    await ref
-                        .read(libraryActionsProvider)
-                        .setFolderBlacklisted(folder, false);
-                  } else {
-                    unawaited(
-                      ref.read(scanControllerProvider.notifier).scanAll(),
-                    );
-                  }
-                },
-              ),
-            ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: OutlinedButton.icon(
-              onPressed: () async {
-                final chosen = await _pickFolder(
-                  context,
-                  title: 'Blacklist folder',
-                );
-                if (chosen == null || chosen.isEmpty) return;
-                final normalized = p.normalize(chosen);
-                update((s) => s.copyWith(
-                      excludedFolders: {
-                        ...s.excludedFolders.map(p.normalize),
-                        normalized,
-                      }.toList(),
-                    ));
-                await ref
-                    .read(libraryActionsProvider)
-                    .setFolderBlacklisted(normalized, true);
-              },
-              icon: const Icon(Icons.folder_off_outlined),
-              label: const Text('Blacklist folder'),
-            ),
-          ),
-          const _GroupHeader('Blacklisted songs'),
-          if (blacklistedSongs.isEmpty)
-            const ListTile(
-              leading: Icon(Icons.block_rounded),
-              title: Text('No blacklisted songs'),
-              subtitle: Text('Use a song’s menu to hide it from the library'),
-            ),
-          for (final songPath in blacklistedSongs)
-            ListTile(
-              leading: const Icon(Icons.music_off_rounded),
-              title: Text(p.basename(songPath)),
-              subtitle: Text(
-                p.dirname(songPath),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              trailing: IconButton(
-                tooltip: 'Restore song',
-                icon: const Icon(Icons.close_rounded),
-                onPressed: () => ref
-                    .read(libraryActionsProvider)
-                    .setSongBlacklisted(songPath, false),
-              ),
-            ),
-          const _GroupHeader('Filters'),
-          ListTile(
-            title: const Text('Minimum duration'),
-            subtitle: Text(
-              settings.minDurationMs == 0
-                  ? 'No minimum'
-                  : '${(settings.minDurationMs / 1000).round()} s',
-            ),
-            trailing: SizedBox(
-              width: 170,
-              child: Slider(
-                value: (settings.minDurationMs / 1000).clamp(0, 120),
-                min: 0,
-                max: 120,
-                divisions: 60,
-                onChanged: (value) => update(
-                  (s) => s.copyWith(minDurationMs: (value * 1000).round()),
-                ),
-              ),
-            ),
-          ),
-          ListTile(
-            title: const Text('Maximum duration'),
-            subtitle: Text(
-              settings.maxDurationMs == 0
-                  ? 'No maximum'
-                  : '${(settings.maxDurationMs / 60000).toStringAsFixed(0)} min',
-            ),
-            trailing: SizedBox(
-              width: 170,
-              child: Slider(
-                value: (settings.maxDurationMs / 60000).clamp(0, 120),
-                min: 0,
-                max: 120,
-                divisions: 60,
-                onChanged: (value) => update(
-                  (s) => s.copyWith(maxDurationMs: (value * 60000).round()),
-                ),
-              ),
-            ),
-          ),
-          SwitchListTile(
-            title: const Text('Include singles'),
-            subtitle: const Text(
-              'Show one-track albums in the Albums and Album artists lists',
-            ),
-            value: settings.includeSingles,
-            onChanged: (value) =>
-                update((s) => s.copyWith(includeSingles: value)),
-          ),
-          ListTile(
-            title: const Text('Recently added window'),
-            subtitle: Text(settings.recentlyAddedCutoff.label),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () async {
-              final picked = await _pickCutoff(
-                context,
-                title: 'Recently added window',
-                current: settings.recentlyAddedCutoff,
-              );
-              if (picked != null) {
-                update((s) => s.copyWith(recentlyAddedCutoff: picked));
-              }
-            },
-          ),
-          ListTile(
-            title: const Text('Recently played window'),
-            subtitle: Text(settings.recentlyPlayedCutoff.label),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () async {
-              final picked = await _pickCutoff(
-                context,
-                title: 'Recently played window',
-                current: settings.recentlyPlayedCutoff,
-              );
-              if (picked != null) {
-                update((s) => s.copyWith(recentlyPlayedCutoff: picked));
-              }
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.search_rounded),
-            title: const Text('Rescan everything'),
-            subtitle: const Text('Re-read tags, durations and artwork'),
-            onTap: () => ref.read(scanControllerProvider.notifier).scanAll(),
-          ),
-        ]);
+        return Scaffold(
+          appBar: AppBar(scrolledUnderElevation: 0),
+          body: const LibrarySettingsBody(),
+        );
       case 'lyrics':
         children.addAll([
           SwitchListTile(
@@ -879,150 +384,15 @@ class SettingsSectionPage extends ConsumerWidget {
           ),
         ]);
       case 'tags':
-        const providers = [
-          ('itunes', 'iTunes Search', 'Free artwork and metadata search'),
-          ('deezer', 'Deezer', 'Cover art and album data'),
-          ('musicbrainz', 'MusicBrainz', 'Open release and recording database'),
-          ('coverart', 'Cover Art Archive', 'Front covers from MusicBrainz IDs'),
-          ('wikidata', 'Wikidata', 'Artist descriptions via SPARQL'),
-          ('lastfm', 'Last.fm', 'Needs a personal API key'),
-        ];
-        children.addAll([
-          const _GroupHeader('Metadata providers'),
-          for (final provider in providers)
-            CheckboxListTile(
-              value: settings.metadataProviders.contains(provider.$1),
-              title: Text(provider.$2),
-              subtitle: Text(provider.$3),
-              onChanged: (checked) => update((s) {
-                final list = [...s.metadataProviders];
-                if (checked == true) {
-                  if (!list.contains(provider.$1)) list.add(provider.$1);
-                } else {
-                  list.remove(provider.$1);
-                }
-                return s.copyWith(metadataProviders: list);
-              }),
-            ),
-          ListTile(
-            leading: const Icon(Icons.download_rounded),
-            title: const Text('Download metadata and artwork'),
-            subtitle: Text(settings.metadataDownloadMode.label),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () async {
-              // Oto's MetadataDownloadOptions: Always / Only Wi-Fi / Never.
-              final picked = await showDialog<MetadataDownloadMode>(
-                context: context,
-                builder: (dialogContext) => SimpleDialog(
-                  title: const Text('Download metadata and artwork'),
-                  children: [
-                    for (final mode in MetadataDownloadMode.values)
-                      ListTile(
-                        title: Text(mode.label),
-                        trailing: mode == settings.metadataDownloadMode
-                            ? const Icon(Icons.check_rounded)
-                            : null,
-                        onTap: () => Navigator.pop(dialogContext, mode),
-                      ),
-                  ],
-                ),
-              );
-              if (picked != null) {
-                update((s) => s.copyWith(metadataDownloadMode: picked));
-              }
-            },
-          ),
-          SwitchListTile(
-            secondary: const Icon(Icons.photo_library_outlined),
-            title: const Text('Use MediaStore provided artworks'),
-            subtitle: const Text(
-              'Faster artwork loading, but it can show the wrong cover',
-            ),
-            value: settings.useMediaStoreArtwork,
-            onChanged: (value) =>
-                update((s) => s.copyWith(useMediaStoreArtwork: value)),
-          ),
-          ListTile(
-            leading: const Icon(Icons.cloud_download_outlined),
-            title: const Text('Download missing artwork now'),
-            subtitle: const Text('Look up covers for albums that have none'),
-            onTap: () async {
-              final messenger = ScaffoldMessenger.of(context);
-              final filled =
-                  await ref.read(artworkBackfillProvider).fillMissingArtwork();
-              ref.read(libraryRevisionProvider.notifier).state++;
-              messenger.showSnackBar(
-                SnackBar(
-                  content: Text(
-                    filled == 0
-                        ? 'No missing artwork could be filled'
-                        : 'Filled $filled album cover'
-                            '${filled == 1 ? '' : 's'}',
-                  ),
-                ),
-              );
-            },
-          ),
-          ListTile(
-            title: const Text('Last.fm API key'),
-            subtitle: Text(
-              settings.lastfmApiKey.isEmpty ? 'Not set' : 'Saved on this device',
-            ),
-            trailing: const Icon(Icons.edit_rounded),
-            onTap: () async {
-              final value = await _promptText(
-                context,
-                title: 'Last.fm API key',
-                initial: settings.lastfmApiKey,
-                obscure: true,
-              );
-              if (value != null) {
-                update((s) => s.copyWith(lastfmApiKey: value));
-              }
-            },
-          ),
-        ]);
-      case 'backup':
-        children.addAll([
-          const _GroupHeader('Backups'),
-          ListTile(
-            leading: const Icon(Icons.backup_rounded),
-            title: const Text('Open backup and restore'),
-            subtitle: const Text('Export or import a versioned JSON backup'),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => context.push('/backup'),
-          ),
-        ]);
-        children.add(
-          ListTile(
-            title: const Text('Backup interval'),
-            trailing: SizedBox(
-              width: 150,
-              child: DropdownButton<String>(
-                isExpanded: true,
-                value: settings.backupInterval,
-                items: const [
-                  DropdownMenuItem(value: 'off', child: Text('Off')),
-                  DropdownMenuItem(value: 'daily', child: Text('Daily')),
-                  DropdownMenuItem(value: 'weekly', child: Text('Weekly')),
-                ],
-                onChanged: (value) {
-                  if (value != null) {
-                    update((s) => s.copyWith(backupInterval: value));
-                  }
-                },
-              ),
-            ),
-          ),
+        return Scaffold(
+          appBar: AppBar(scrolledUnderElevation: 0),
+          body: const ImagesSettingsBody(),
         );
-        if (settings.lastBackupAt != null) {
-          children.add(
-            ListTile(
-              title: const Text('Last backup'),
-              subtitle: Text(formatRelativeDate(settings.lastBackupAt)),
-            ),
-          );
-        }
+      case 'backup':
+        return Scaffold(
+          appBar: AppBar(scrolledUnderElevation: 0),
+          body: const BackupSettingsBody(),
+        );
       case 'about':
         children.addAll([
           const _GroupHeader('Sayuri'),
@@ -1090,22 +460,6 @@ class SettingsSectionPage extends ConsumerWidget {
         _ => 'Settings',
       };
 
-  static bool get _mobile =>
-      defaultTargetPlatform == TargetPlatform.android ||
-      defaultTargetPlatform == TargetPlatform.iOS;
-
-  static String _engineDescription(PlaybackEngine engine) {
-    if (engine == PlaybackEngine.system) {
-      if (!_mobile) {
-        return 'Mobile only. Desktop builds always use the universal engine.';
-      }
-      return 'Lowest latency and the best battery life. Uses the platform '
-          'decoder, so exotic formats depend on the device.';
-    }
-    return 'The default on every platform: libmpv + FFmpeg decode E-AC-3/'
-        'Dolby Digital Plus, ALAC, APE, WavPack, TTA, DSD and every other '
-        'container FFmpeg supports, with the equalizer applied live.';
-  }
 }
 
 class _GroupHeader extends StatelessWidget {
@@ -1127,61 +481,6 @@ class _GroupHeader extends StatelessWidget {
   }
 }
 
-/// Picks one of Oto's five `CutOff` values.
-Future<LibraryCutOff?> _pickCutoff(
-  BuildContext context, {
-  required String title,
-  required LibraryCutOff current,
-}) =>
-    showDialog<LibraryCutOff>(
-      context: context,
-      builder: (dialogContext) => SimpleDialog(
-        title: Text(title),
-        children: [
-          for (final cutoff in LibraryCutOff.values)
-            ListTile(
-              title: Text(cutoff.label),
-              trailing: cutoff == current
-                  ? const Icon(Icons.check_rounded)
-                  : null,
-              onTap: () => Navigator.pop(dialogContext, cutoff),
-            ),
-        ],
-      ),
-    );
-
-Future<String?> _promptText(
-  BuildContext context, {
-  required String title,
-  required String initial,
-  bool obscure = false,
-}) async {
-  final controller = TextEditingController(text: initial);
-  final result = await showDialog<String>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: Text(title),
-      content: TextField(
-        controller: controller,
-        autofocus: true,
-        obscureText: obscure,
-        decoration: const InputDecoration(labelText: 'Value'),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(context, controller.text),
-          child: const Text('Save'),
-        ),
-      ],
-    ),
-  );
-  return result;
-}
-
 Future<String?> pickFolderDialog(
   BuildContext context, {
   required String title,
@@ -1194,12 +493,6 @@ Future<String?> pickFolderDialog(
     builder: (_) => _FolderPickerDialog(title: title, initialRoots: roots),
   );
 }
-
-Future<String?> _pickFolder(
-  BuildContext context, {
-  required String title,
-}) =>
-    pickFolderDialog(context, title: title);
 
 class _FolderPickerDialog extends StatefulWidget {
   const _FolderPickerDialog({
@@ -1386,79 +679,5 @@ class _FolderPickerDialogState extends State<_FolderPickerDialog> {
   }
 }
 
-/// Oto `PreampDialog` (`layout/ba`): dual seekbars for ReplayGain preamp with
-/// and without tags, from -15.0 dB to +15.0 dB in 0.2 dB steps.
-Future<void> _showPreampDialog(BuildContext context, WidgetRef ref) {
-  final initial = ref.read(settingsProvider);
-  var tagged = initial.preampDb.clamp(-15.0, 15.0);
-  var untagged = initial.replayGainPreampMissingDb.clamp(-15.0, 15.0);
-  return showDialog<void>(
-    context: context,
-    builder: (dialogContext) => StatefulBuilder(
-      builder: (context, setState) => AlertDialog(
-        title: const Text('ReplayGain preamp'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'With ReplayGain tags: ${tagged >= 0 ? '+' : ''}${tagged.toStringAsFixed(1)} dB',
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
-            Slider(
-              value: tagged,
-              min: -15.0,
-              max: 15.0,
-              divisions: 150,
-              onChanged: (value) {
-                setState(() => tagged = value);
-                ref
-                    .read(settingsProvider.notifier)
-                    .update((s) => s.copyWith(preampDb: value));
-              },
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Without ReplayGain tags: ${untagged >= 0 ? '+' : ''}${untagged.toStringAsFixed(1)} dB',
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
-            Slider(
-              value: untagged,
-              min: -15.0,
-              max: 15.0,
-              divisions: 150,
-              onChanged: (value) {
-                setState(() => untagged = value);
-                ref.read(settingsProvider.notifier).update(
-                      (s) => s.copyWith(replayGainPreampMissingDb: value),
-                    );
-              },
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              setState(() {
-                tagged = 0.0;
-                untagged = 0.0;
-              });
-              ref.read(settingsProvider.notifier).update(
-                    (s) => s.copyWith(
-                      preampDb: 0.0,
-                      replayGainPreampMissingDb: 0.0,
-                    ),
-                  );
-            },
-            child: const Text('Reset'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Done'),
-          ),
-        ],
-      ),
-    ),
-  );
-}
+
 

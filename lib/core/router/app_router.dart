@@ -15,6 +15,7 @@ import '../../features/external/presentation/external_player_page.dart';
 import '../../features/folders/presentation/folders_page.dart';
 import '../../features/genres/presentation/genres_page.dart';
 import '../../features/home/presentation/home_page.dart';
+import '../../features/home/presentation/home_section_page.dart';
 import '../../features/lyrics/presentation/lyrics_editor_page.dart';
 import '../../features/player/presentation/sliding_player_overlay.dart';
 import '../../features/playlists/presentation/playlist_detail_page.dart';
@@ -29,6 +30,7 @@ import '../../features/songs/presentation/songs_page.dart';
 import '../../features/stats/presentation/stats_page.dart';
 import '../../features/tags/presentation/tag_editor_page.dart';
 import '../models/models.dart';
+import '../settings/app_settings.dart';
 
 /// Honours the route Android forwarded from an intent, if any.
 String _initialLocation() {
@@ -68,6 +70,17 @@ final GoRouter appRouter = GoRouter(
           GoRoute(path: '/folders', builder: (context, state) => const FoldersPage()),
         ]),
       ],
+    ),
+    GoRoute(
+      path: '/home-section',
+      builder: (context, state) {
+        final kindName = state.uri.queryParameters['kind'];
+        final kind = HomeRowKind.values.firstWhere(
+          (k) => k.name == kindName,
+          orElse: () => HomeRowKind.topSongs,
+        );
+        return HomeSectionPage(kind: kind);
+      },
     ),
     GoRoute(
       path: '/album',

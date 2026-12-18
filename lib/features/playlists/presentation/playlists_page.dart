@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/models/models.dart';
+import '../../../core/settings/settings_controller.dart';
 import '../../../core/widgets/common.dart';
 import '../../../core/widgets/fast_scroller.dart';
 import '../../library/data/artwork_override_store.dart';
@@ -472,6 +473,7 @@ class PlaylistMenu extends ConsumerWidget {
               await FilePicker.saveFile(
                 dialogTitle: 'Export playlist',
                 fileName: '$safeName.m3u8',
+                initialDirectory: ref.read(settingsProvider).playlistExportPath,
                 bytes: utf8.encode(text),
                 mimeType: 'audio/x-mpegurl',
               );
@@ -489,6 +491,7 @@ class PlaylistMenu extends ConsumerWidget {
               await FilePicker.saveFile(
                 dialogTitle: 'Export playlist',
                 fileName: '$safeName.pls',
+                initialDirectory: ref.read(settingsProvider).playlistExportPath,
                 bytes: utf8.encode(text),
                 mimeType: 'audio/x-scpls',
               );
