@@ -973,6 +973,11 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        PlaybackService.instance?.retryForegroundIfPlaying()
+    }
+
     override fun onDestroy() {
         volumeReceiver?.let {
             runCatching { unregisterReceiver(it) }

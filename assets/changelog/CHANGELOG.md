@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.9 — 2026-12-26
+
+- **Android 12+ foreground service crash fix:** Guarded `PlaybackService.startForeground()` against `ForegroundServiceStartNotAllowedException` (`mAllowStartForeground == false`) when playback starts or resumes from the background, falling back to `NotificationManager.notify()`, avoiding per-second retry spam, retrying promotion on `MainActivity.onResume()`, and handling transient errors on fire-and-forget `state` channel pushes.
+- **libmpv isolate-teardown abort fix (media-kit#1477):** Added `SyncShutdownEngine` and synchronous `EngineRegistry.shutdownNow()`, wired to `AppLifecycleListener.onDetach`, so `FfmpegAudioEngine` immediately clears libmpv's wakeup callback (`mpv_set_wakeup_callback(ctx, nullptr, nullptr)`) and sends `quit` before the Dart VM deletes FFI callback trampolines.
+
 ## 0.0.8 — 2026-12-18
 
 - **Oto Music Settings 1:1 parity:** Redesigned `Library` (`Multiple artists/genres support`, interactive *Where do we split?* symbol & word delimiter sheets with live preview, `Hidden folders` blacklist sheet, and bar-thumb `Duration range` slider), `Playlists` (`Playlist export path` and `Last added` / `Recently played` interval sheets), `Images` (`Cache images`, `Use MediaStore provided artwork`, `Auto download metadata` sheet, `Lockscreen album art` / `Blur album cover`), `Audio` (`Fade music on play / pause`, `Crossfade`, `Playback engine`, `EQ Band Count`, `ReplayGain` mode & preamp dialog), `Backup & restore` (manual export/restore + automatic frequency & folder), and `Equalizer` (dashed dB grid, stadium preset pills, `AUTO EQ` `Select headphones` sheet, and DSP bar sliders).

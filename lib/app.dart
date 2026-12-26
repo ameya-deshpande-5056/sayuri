@@ -56,7 +56,9 @@ class _SayuriAppState extends ConsumerState<SayuriApp>
     _lifecycle = AppLifecycleListener(
       onDetach: () {
         unawaited(ref.read(crashReporterProvider).markCleanExit());
-        unawaited(EngineRegistry.disposeAll());
+        // Synchronously disarm libmpv wakeup callbacks before the isolate
+        // tears down its FFI callback trampolines (media-kit#1477).
+        EngineRegistry.shutdownNow();
       },
       onExitRequested: () async {
         await ref.read(crashReporterProvider).markCleanExit();

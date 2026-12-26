@@ -20,7 +20,40 @@ class _FakeEngine implements AudioEngine {
       super.noSuchMethod(invocation);
 }
 
+class _SyncFakeEngine extends _FakeEngine implements SyncShutdownEngine {
+  _SyncFakeEngine({super.fails});
+
+  int shutdownCalls = 0;
+
+  @override
+  void shutdownNow() {
+    shutdownCalls++;
+    if (fails) throw StateError('cannot disarm');
+  }
+}
+
 void main() {
+  test('shutdownNow disarms SyncShutdownEngine synchronously', () {
+    final syncFailing = _SyncFakeEngine(fails: true);
+    final syncHealthy = _SyncFakeEngine();
+    final plain = _FakeEngine();
+    EngineRegistry.register(syncFailing);
+    EngineRegistry.register(syncHealthy);
+    EngineRegistry.register(plain);
+
+    EngineRegistry.shutdownNow();
+
+    expect(syncFailing.shutdownCalls, 1);
+    expect(syncFailing.disposeCalls, 0);
+    expect(syncHealthy.shutdownCalls, 1);
+    expect(syncHealthy.disposeCalls, 0);
+    expect(plain.disposeCalls, 1);
+
+    // The set was emptied, so a second shutdownNow is a no-op.
+    EngineRegistry.shutdownNow();
+    expect(syncHealthy.shutdownCalls, 1);
+  });
+
   test('disposeAll closes every registered engine exactly once', () async {
     final first = _FakeEngine();
     final second = _FakeEngine();

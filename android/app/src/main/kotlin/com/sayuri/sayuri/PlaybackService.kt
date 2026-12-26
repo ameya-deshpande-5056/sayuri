@@ -53,6 +53,7 @@ class PlaybackService : MediaBrowserServiceCompat() {
 
     private var widgetSignature: WidgetSignature? = null
     private var isForeground = false
+    private var foregroundStartBlocked = false
     private var notificationDismissed = false
     private var lastNotifiedPlaying: Boolean? = null
     private val main = Handler(Looper.getMainLooper())
@@ -172,6 +173,7 @@ class PlaybackService : MediaBrowserServiceCompat() {
             ACTION_STOP -> {
                 notificationDismissed = true
                 isForeground = false
+                foregroundStartBlocked = false
                 lastNotifiedPlaying = null
                 PlaybackBridge.send("pause")
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -202,19 +204,21 @@ class PlaybackService : MediaBrowserServiceCompat() {
         val playing = state.state == PlaybackStateCompat.STATE_PLAYING
         val paused = state.state == PlaybackStateCompat.STATE_PAUSED
         if (playing) {
-            val shouldNotify = !isForeground || trackChanged || lastNotifiedPlaying != true
+            val shouldNotify =
+                (!isForeground && !foregroundStartBlocked) ||
+                    trackChanged ||
+                    lastNotifiedPlaying != true
             if (shouldNotify) {
                 val notification = buildNotification(state, metadata ?: latestMetadata)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    startForeground(
-                        NOTIFICATION_ID,
-                        notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
-                    )
+                if (promoteToForeground(notification)) {
+                    isForeground = true
+                    foregroundStartBlocked = false
                 } else {
-                    startForeground(NOTIFICATION_ID, notification)
+                    isForeground = false
+                    foregroundStartBlocked = true
+                    getSystemService(NotificationManager::class.java)
+                        ?.notify(NOTIFICATION_ID, notification)
                 }
-                isForeground = true
                 lastNotifiedPlaying = true
             }
         } else if (paused) {
@@ -222,6 +226,7 @@ class PlaybackService : MediaBrowserServiceCompat() {
                 stopForeground(STOP_FOREGROUND_DETACH)
                 isForeground = false
             }
+            foregroundStartBlocked = false
             if (!notificationDismissed && (trackChanged || lastNotifiedPlaying != false)) {
                 val notification = buildNotification(state, metadata ?: latestMetadata)
                 getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification)
@@ -230,11 +235,55 @@ class PlaybackService : MediaBrowserServiceCompat() {
         } else if (state.state == PlaybackStateCompat.STATE_STOPPED) {
             latestMetadata = null
             isForeground = false
+            foregroundStartBlocked = false
             lastNotifiedPlaying = null
             notificationDismissed = false
             session.setMetadata(null)
             stopForeground(STOP_FOREGROUND_REMOVE)
             getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
+        }
+    }
+
+    /**
+     * Retries foreground promotion once the app returns to the foreground,
+     * after a background play transition was denied by Android 12+ FGS rules.
+     */
+    fun retryForegroundIfPlaying() {
+        if (isForeground || !foregroundStartBlocked) return
+        val state = latestState ?: return
+        if (state.state != PlaybackStateCompat.STATE_PLAYING) return
+        val notification = buildNotification(state, latestMetadata)
+        if (promoteToForeground(notification)) {
+            isForeground = true
+            foregroundStartBlocked = false
+        }
+    }
+
+    private fun promoteToForeground(notification: android.app.Notification): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            true
+        } catch (e: RuntimeException) {
+            // Android 12+ throws ForegroundServiceStartNotAllowedException
+            // when startForeground() is called while mAllowStartForeground is
+            // false (e.g. playback started or resumed from the background).
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                e is android.app.ForegroundServiceStartNotAllowedException
+            ) {
+                false
+            } else if (e is SecurityException || e is IllegalStateException) {
+                false
+            } else {
+                throw e
+            }
         }
     }
 

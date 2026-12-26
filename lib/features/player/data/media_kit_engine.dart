@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:ffi' as ffi;
 
+import 'package:media_kit/ffi/ffi.dart' as mk_ffi;
 import 'package:media_kit/media_kit.dart' as mk;
 
 import 'audio_engine.dart';
@@ -15,7 +17,7 @@ import 'equalizer_filters.dart';
 ///
 /// The equalizer is applied through mpv's `af` filter chain, so tone controls
 /// and AutoEq correction affect playback, not just the meters in the UI.
-class FfmpegAudioEngine implements AudioEngine {
+class FfmpegAudioEngine implements AudioEngine, SyncShutdownEngine {
   FfmpegAudioEngine() {
     // Closed with the rest before the Dart isolate dies; see [EngineRegistry].
     EngineRegistry.register(this);
@@ -248,15 +250,39 @@ class FfmpegAudioEngine implements AudioEngine {
   }
 
   @override
+  void shutdownNow() {
+    if (_disposed) return;
+    _disposed = true;
+    EngineRegistry.forget(this);
+    final platform = _player.platform;
+    if (platform is mk.NativePlayer && !platform.disposed) {
+      final ctx = platform.ctx;
+      if (ctx != ffi.nullptr) {
+        // Clear libmpv's wakeup callback synchronously before the Dart VM
+        // tears down FFI callback trampolines (media-kit#1477), then ask mpv
+        // to quit without awaiting an async command reply.
+        platform.mpv.mpv_set_wakeup_callback(ctx, ffi.nullptr, ffi.nullptr);
+        final cmd = mk_ffi.StringUtf8Pointer('quit').toNativeUtf8();
+        try {
+          platform.mpv.mpv_command_string(ctx, cmd.cast());
+        } finally {
+          mk_ffi.calloc.free(cmd);
+        }
+      }
+    }
+    for (final subscription in _subscriptions) {
+      unawaited(subscription.cancel());
+    }
+    unawaited(_states.close());
+    unawaited(_errors.close());
+  }
+
+  @override
   Future<void> dispose() async {
     // The exit path and the controller may both dispose the same engine.
     if (_disposed) return;
     _disposed = true;
     EngineRegistry.forget(this);
-    // Start native player disposal FIRST so media_kit clears its libmpv wakeup
-    // callback synchronously before any async stream-cancellation gaps;
-    // otherwise onDetach can tear down the isolate while mpv is still calling
-    // the deleted FFI callback (media-kit#1477).
     final playerDispose = _player.dispose();
     for (final subscription in _subscriptions) {
       await subscription.cancel();

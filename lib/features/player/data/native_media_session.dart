@@ -210,7 +210,12 @@ void _bind(Ref ref, MethodChannel channel, {required bool withLibrary}) {
     lastPlaying = next.playing;
     lastFavorite = isFavorite;
     lastPositionSec = posSec;
-    channel.invokeMethod<void>('state', mediaStatePayload(next));
+    unawaited(
+      channel.invokeMethod<void>('state', mediaStatePayload(next)).then(
+        (_) {},
+        onError: (_) {},
+      ),
+    );
   }, fireImmediately: true);
 
   if (withLibrary) {
