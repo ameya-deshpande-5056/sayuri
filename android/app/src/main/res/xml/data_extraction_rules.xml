@@ -7,18 +7,16 @@
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <exclude domain="database" path="sayuri.sqlite" />
-        <exclude domain="database" path="sayuri.sqlite-wal" />
-        <exclude domain="database" path="sayuri.sqlite-shm" />
+        <!-- getApplicationSupportDirectory() resolves to Context.getFilesDir()
+             (domain="file") on Android, not domain="database". -->
+        <exclude domain="file" path="sayuri.sqlite" />
+        <exclude domain="file" path="sayuri.sqlite-wal" />
+        <exclude domain="file" path="sayuri.sqlite-shm" />
         <exclude domain="file" path="artwork" />
     </cloud-backup>
     <device-transfer>
-        <include domain="database" path="sayuri.sqlite" />
-        <!--
-          A device transfer has to include the file domain before it can
-          exclude the artwork cache from it; lint rejects an exclude that is
-          not inside an included path.
-        -->
+        <!-- Includes files/ (including sayuri.sqlite) while skipping the
+             regenerable artwork cache. -->
         <include domain="file" path="." />
         <exclude domain="file" path="artwork" />
     </device-transfer>

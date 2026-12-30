@@ -22,6 +22,10 @@
 /// C++/WinRT include order is a single implementation detail.
 class NowPlayingController {
  public:
+  // Posted to the host HWND from WinRT callback threads so MethodChannel calls
+  // always run on the Win32/Flutter platform thread.
+  static constexpr UINT kCommandMessage = WM_APP + 0x42;
+
   static std::unique_ptr<NowPlayingController> Create(
       HWND window,
       flutter::BinaryMessenger* messenger);
@@ -29,6 +33,10 @@ class NowPlayingController {
 
   NowPlayingController(const NowPlayingController&) = delete;
   NowPlayingController& operator=(const NowPlayingController&) = delete;
+
+  // Drains commands queued from WinRT callback threads. Must be called on the
+  // Win32 main thread in response to kCommandMessage.
+  void DispatchPendingCommands();
 
  private:
   struct Impl;

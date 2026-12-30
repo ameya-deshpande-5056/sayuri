@@ -5,8 +5,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -22,6 +24,7 @@ import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import androidx.media.MediaBrowserServiceCompat
 import androidx.media.session.MediaButtonReceiver
 import com.sayuri.sayuri.widget.WidgetCardColoredProvider
@@ -56,7 +59,68 @@ class PlaybackService : MediaBrowserServiceCompat() {
     private var foregroundStartBlocked = false
     private var notificationDismissed = false
     private var lastNotifiedPlaying: Boolean? = null
+    private var hasAudioFocus = false
     private val main = Handler(Looper.getMainLooper())
+
+    private val audioManager: AudioManager?
+        get() = getSystemService(AudioManager::class.java)
+
+    private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                hasAudioFocus = false
+                PlaybackBridge.send("audioFocusLost")
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                hasAudioFocus = false
+                PlaybackBridge.send("audioFocusLostTransient")
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                PlaybackBridge.send("audioFocusDuck")
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                hasAudioFocus = true
+                PlaybackBridge.send("audioFocusGain")
+            }
+        }
+    }
+
+    private val audioFocusRequest: AudioFocusRequest by lazy {
+        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build(),
+            )
+            .setAcceptsDelayedFocusGain(true)
+            .setWillPauseWhenDucked(false)
+            .setOnAudioFocusChangeListener(focusChangeListener, main)
+            .build()
+    }
+
+    private val becomingNoisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                PlaybackBridge.send("audioBecomingNoisy")
+            }
+        }
+    }
+
+    private fun requestAudioFocus(): Boolean {
+        if (hasAudioFocus) return true
+        val am = audioManager ?: return false
+        val result = am.requestAudioFocus(audioFocusRequest)
+        hasAudioFocus = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        return hasAudioFocus
+    }
+
+    private fun abandonAudioFocus() {
+        hasAudioFocus = false
+        runCatching {
+            audioManager?.abandonAudioFocusRequest(audioFocusRequest)
+        }
+    }
 
     /**
      * Auto-play on connect (G40): a headset plug or a Bluetooth audio device
@@ -114,11 +178,18 @@ class PlaybackService : MediaBrowserServiceCompat() {
         sessionToken = session.sessionToken
         createChannel()
         runCatching {
-            getSystemService(AudioManager::class.java)
-                ?.registerAudioDeviceCallback(audioDevices, main)
-            registerReceiver(
+            audioManager?.registerAudioDeviceCallback(audioDevices, main)
+            ContextCompat.registerReceiver(
+                this,
                 headsetReceiver,
                 IntentFilter(Intent.ACTION_HEADSET_PLUG),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            ContextCompat.registerReceiver(
+                this,
+                becomingNoisyReceiver,
+                IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
             )
         }
         val pendingState = pendingInitialState
@@ -175,12 +246,20 @@ class PlaybackService : MediaBrowserServiceCompat() {
                 isForeground = false
                 foregroundStartBlocked = false
                 lastNotifiedPlaying = null
+                abandonAudioFocus()
                 PlaybackBridge.send("pause")
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
             }
         }
         return START_STICKY
+    }
+
+    private fun isNotificationVisible(): Boolean {
+        val manager = getSystemService(NotificationManager::class.java) ?: return false
+        return runCatching {
+            manager.activeNotifications.any { it.id == NOTIFICATION_ID }
+        }.getOrDefault(false)
     }
 
     /** Pushes the newest state and metadata into the MediaSession + widget. */
@@ -204,11 +283,15 @@ class PlaybackService : MediaBrowserServiceCompat() {
         val playing = state.state == PlaybackStateCompat.STATE_PLAYING
         val paused = state.state == PlaybackStateCompat.STATE_PAUSED
         if (playing) {
+            requestAudioFocus()
+            val visible = isNotificationVisible()
             val shouldNotify =
-                (!isForeground && !foregroundStartBlocked) ||
+                !visible ||
+                    (!isForeground && !foregroundStartBlocked) ||
                     trackChanged ||
                     lastNotifiedPlaying != true
             if (shouldNotify) {
+                notificationDismissed = false
                 val notification = buildNotification(state, metadata ?: latestMetadata)
                 if (promoteToForeground(notification)) {
                     isForeground = true
@@ -222,17 +305,28 @@ class PlaybackService : MediaBrowserServiceCompat() {
                 lastNotifiedPlaying = true
             }
         } else if (paused) {
-            if (isForeground) {
-                stopForeground(STOP_FOREGROUND_DETACH)
-                isForeground = false
-            }
-            foregroundStartBlocked = false
-            if (!notificationDismissed && (trackChanged || lastNotifiedPlaying != false)) {
+            // Keep the service promoted in foreground while paused so resuming
+            // playback from the background (Bluetooth, notification, call end)
+            // never trips Android 12+ ForegroundServiceStartNotAllowedException.
+            // Foreground is dropped only on STATE_STOPPED or explicit ACTION_STOP.
+            if (!notificationDismissed &&
+                (trackChanged || lastNotifiedPlaying != false || !isNotificationVisible())
+            ) {
                 val notification = buildNotification(state, metadata ?: latestMetadata)
-                getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification)
+                if (isForeground) {
+                    getSystemService(NotificationManager::class.java)
+                        ?.notify(NOTIFICATION_ID, notification)
+                } else if (promoteToForeground(notification)) {
+                    isForeground = true
+                    foregroundStartBlocked = false
+                } else {
+                    getSystemService(NotificationManager::class.java)
+                        ?.notify(NOTIFICATION_ID, notification)
+                }
                 lastNotifiedPlaying = false
             }
         } else if (state.state == PlaybackStateCompat.STATE_STOPPED) {
+            abandonAudioFocus()
             latestMetadata = null
             isForeground = false
             foregroundStartBlocked = false
@@ -245,17 +339,46 @@ class PlaybackService : MediaBrowserServiceCompat() {
     }
 
     /**
-     * Retries foreground promotion once the app returns to the foreground,
-     * after a background play transition was denied by Android 12+ FGS rules.
+     * Re-posts the media notification after POST_NOTIFICATIONS is granted or
+     * if the system dropped it while playback was already active.
      */
-    fun retryForegroundIfPlaying() {
-        if (isForeground || !foregroundStartBlocked) return
+    fun repostNotification() {
         val state = latestState ?: return
-        if (state.state != PlaybackStateCompat.STATE_PLAYING) return
+        if (state.state != PlaybackStateCompat.STATE_PLAYING &&
+            state.state != PlaybackStateCompat.STATE_PAUSED
+        ) {
+            return
+        }
+        notificationDismissed = false
+        lastNotifiedPlaying = null
+        foregroundStartBlocked = false
         val notification = buildNotification(state, latestMetadata)
         if (promoteToForeground(notification)) {
             isForeground = true
             foregroundStartBlocked = false
+        } else {
+            getSystemService(NotificationManager::class.java)
+                ?.notify(NOTIFICATION_ID, notification)
+        }
+        lastNotifiedPlaying = state.state == PlaybackStateCompat.STATE_PLAYING
+    }
+
+    /**
+     * Retries foreground promotion once the app returns to the foreground,
+     * after a background play transition was denied by Android 12+ FGS rules.
+     */
+    fun retryForegroundIfPlaying() {
+        val state = latestState ?: return
+        if (state.state != PlaybackStateCompat.STATE_PLAYING) return
+        if (isForeground && isNotificationVisible()) return
+        val notification = buildNotification(state, latestMetadata)
+        if (promoteToForeground(notification)) {
+            isForeground = true
+            foregroundStartBlocked = false
+            lastNotifiedPlaying = true
+        } else {
+            getSystemService(NotificationManager::class.java)
+                ?.notify(NOTIFICATION_ID, notification)
         }
     }
 
@@ -402,10 +525,11 @@ class PlaybackService : MediaBrowserServiceCompat() {
     }
 
     override fun onDestroy() {
+        abandonAudioFocus()
         runCatching {
-            getSystemService(AudioManager::class.java)
-                ?.unregisterAudioDeviceCallback(audioDevices)
+            audioManager?.unregisterAudioDeviceCallback(audioDevices)
             unregisterReceiver(headsetReceiver)
+            unregisterReceiver(becomingNoisyReceiver)
         }
         session.release()
         instance = null

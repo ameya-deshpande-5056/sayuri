@@ -63,4 +63,25 @@ void main() {
     expect(await db.songs(), isEmpty);
     expect(await db.blacklistedFolders(), {'/music/a'});
   });
+
+  test('scanning /music never prunes sibling /music2 entries', () async {
+    final tmp = Directory.systemTemp.createTempSync('sayuri_prune_prefix');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+
+    final musicDir = Directory('${tmp.path}/music')..createSync();
+    final music2Dir = Directory('${tmp.path}/music2')..createSync();
+
+    final db = SayuriDatabase.memory();
+    addTearDown(db.close);
+    await db.upsertSong(
+      SongDraft(path: '${music2Dir.path}/ghost.mp3', title: 'Ghost'),
+    );
+
+    final scanner = MediaScanner(database: db, probeDurations: false);
+    final result = await scanner.scan([musicDir.path]);
+
+    expect(result.removed, 0);
+    final remaining = await db.songs();
+    expect(remaining.map((s) => s.path).toList(), ['${music2Dir.path}/ghost.mp3']);
+  });
 }

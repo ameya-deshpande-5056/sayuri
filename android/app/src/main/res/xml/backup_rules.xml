@@ -7,8 +7,10 @@
   (Sayuri also has its own versioned JSON backup for library data).
 -->
 <full-backup-content>
-    <exclude domain="database" path="sayuri.sqlite" />
-    <exclude domain="database" path="sayuri.sqlite-wal" />
-    <exclude domain="database" path="sayuri.sqlite-shm" />
+    <!-- getApplicationSupportDirectory() resolves to Context.getFilesDir()
+         (domain="file") on Android, not domain="database". -->
+    <exclude domain="file" path="sayuri.sqlite" />
+    <exclude domain="file" path="sayuri.sqlite-wal" />
+    <exclude domain="file" path="sayuri.sqlite-shm" />
     <exclude domain="file" path="artwork" />
 </full-backup-content>

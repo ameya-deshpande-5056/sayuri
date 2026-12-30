@@ -189,6 +189,7 @@ class AppSettings {
     this.showScanProgress = true,
     this.lastBackupAt,
     this.metadataProviders = const ['itunes','deezer','musicbrainz','coverart'],
+    this.lyricsProviders = const ['lrclib', 'netease', 'kugou'],
     this.lastfmApiKey = '',
     this.onlineLyricsEnabled = true,
     this.localeCode = '',
@@ -263,6 +264,7 @@ class AppSettings {
   final DateTime? lastBackupAt;
   final bool showScanProgress;
   final List<String> metadataProviders;
+  final List<String> lyricsProviders;
   final String lastfmApiKey;
   final bool onlineLyricsEnabled;
 
@@ -356,7 +358,7 @@ class AppSettings {
     DelimiterConfig? delimiters, bool? multipleArtistsSupport, bool? multipleGenresSupport, bool? alwaysNavigateToFirstArtist, List<String>? scanFolders, List<String>? excludedFolders,
     String? backupInterval, String? backupFolder, bool clearBackupFolder = false,
     DateTime? lastBackupAt, bool? showScanProgress,
-    List<String>? metadataProviders, String? lastfmApiKey, bool? onlineLyricsEnabled,
+    List<String>? metadataProviders, List<String>? lyricsProviders, String? lastfmApiKey, bool? onlineLyricsEnabled,
     String? localeCode, bool? lockPitchToSpeed, double? replayGainPreampMissingDb,
     double? volumeBoostDb, ReverbPreset? reverbPreset, bool? keepShuffle,
     bool? autoPlayOnHeadset, bool? miniPlayerExtraControls,
@@ -415,6 +417,7 @@ class AppSettings {
         lastBackupAt: lastBackupAt ?? this.lastBackupAt,
         showScanProgress: showScanProgress ?? this.showScanProgress,
         metadataProviders: metadataProviders ?? this.metadataProviders,
+        lyricsProviders: lyricsProviders ?? this.lyricsProviders,
         lastfmApiKey: lastfmApiKey ?? this.lastfmApiKey,
         onlineLyricsEnabled: onlineLyricsEnabled ?? this.onlineLyricsEnabled,
         localeCode: localeCode ?? this.localeCode,
@@ -480,7 +483,7 @@ class AppSettings {
     'excludedFolders': excludedFolders, 'backupInterval': backupInterval,
     'backupFolder': backupFolder,
     'lastBackupAt': lastBackupAt?.toIso8601String(), 'showScanProgress': showScanProgress,
-    'metadataProviders': metadataProviders, 'lastfmApiKey': lastfmApiKey,
+    'metadataProviders': metadataProviders, 'lyricsProviders': lyricsProviders, 'lastfmApiKey': lastfmApiKey,
     'onlineLyricsEnabled': onlineLyricsEnabled,
     'localeCode': localeCode,
     'lockPitchToSpeed': lockPitchToSpeed,
@@ -604,6 +607,7 @@ class AppSettings {
       lastBackupAt: DateTime.tryParse(pick<String>('lastBackupAt') ?? ''),
       showScanProgress: pick<bool>('showScanProgress') ?? d.showScanProgress,
       metadataProviders: strs('metadataProviders').isEmpty ? d.metadataProviders : strs('metadataProviders'),
+      lyricsProviders: strs('lyricsProviders').isEmpty ? d.lyricsProviders : strs('lyricsProviders'),
       lastfmApiKey: pick<String>('lastfmApiKey') ?? '',
       onlineLyricsEnabled: pick<bool>('onlineLyricsEnabled') ?? d.onlineLyricsEnabled,
       localeCode: pick<String>('localeCode') ?? d.localeCode,

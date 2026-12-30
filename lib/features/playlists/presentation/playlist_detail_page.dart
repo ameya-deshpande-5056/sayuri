@@ -116,13 +116,11 @@ class PlaylistDetailPage extends ConsumerWidget {
                   },
                 ),
               ),
-              SliverToBoxAdapter(
-                child: _ReorderableSongs(
-                  songs: list,
-                  playlistId: id,
-                  onReorder: (ids) => actions.reorderPlaylist(id, ids),
-                  onRemove: (song) => actions.removeFromPlaylist(id, song.id),
-                ),
+              _ReorderableSongs(
+                songs: list,
+                playlistId: id,
+                onReorder: (ids) => actions.reorderPlaylist(id, ids),
+                onRemove: (song) => actions.removeFromPlaylist(id, song.id),
               ),
               const SliverToBoxAdapter(child: SizedBox(height: 32)),
             ],
@@ -270,10 +268,7 @@ class _ReorderableSongs extends ConsumerWidget {
     final selectionController = ref.read(selectionProvider.notifier);
     final selecting = selection.isNotEmpty &&
         songs.any((s) => selection.contains(s.id));
-    return ReorderableListView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      buildDefaultDragHandles: false,
+    return SliverReorderableList(
       itemCount: songs.length,
       onReorder: (oldIndex, newIndex) {
         final target = newIndex > oldIndex ? newIndex - 1 : newIndex;
@@ -285,36 +280,39 @@ class _ReorderableSongs extends ConsumerWidget {
       itemBuilder: (context, index) {
         final song = songs[index];
         final selected = selection.contains(song.id);
-        return ReorderableDragStartListener(
+        return SongTile(
           key: ValueKey('playlist-$playlistId-${song.id}'),
+          song: song,
           index: index,
-          child: SongTile(
-            song: song,
-            index: index,
-            selectionMode: selecting,
-            selected: selected,
-            onLongPress: () => selectionController.toggle(song.id),
-            onTap: () {
-              if (selecting) {
-                selectionController.toggle(song.id);
-              } else {
-                player.playSong(song, context: songs);
-              }
-            },
-            trailing: selecting
-                ? null
-                : Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        tooltip: 'Remove from playlist',
-                        icon: const Icon(Icons.remove_circle_outline_rounded),
-                        onPressed: () => onRemove(song),
+          selectionMode: selecting,
+          selected: selected,
+          onLongPress: () => selectionController.toggle(song.id),
+          onTap: () {
+            if (selecting) {
+              selectionController.toggle(song.id);
+            } else {
+              player.playSong(song, context: songs);
+            }
+          },
+          trailing: selecting
+              ? null
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: 'Remove from playlist',
+                      icon: const Icon(Icons.remove_circle_outline_rounded),
+                      onPressed: () => onRemove(song),
+                    ),
+                    ReorderableDragStartListener(
+                      index: index,
+                      child: const Padding(
+                        padding: EdgeInsets.all(8),
+                        child: Icon(Icons.drag_handle_rounded),
                       ),
-                      const Icon(Icons.drag_handle_rounded),
-                    ],
-                  ),
-          ),
+                    ),
+                  ],
+                ),
         );
       },
     );

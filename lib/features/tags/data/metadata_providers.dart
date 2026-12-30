@@ -582,7 +582,7 @@ class LastFmProvider implements MetadataProvider {
     if (_key.trim().isEmpty) return const [];
     final uri = Uri.parse(
       'https://ws.audioscrobbler.com/2.0/?method=track.getInfo'
-      '&api_key=$_key&format=json'
+      '&api_key=${Uri.encodeQueryComponent(_key)}&format=json'
       '&artist=${Uri.encodeQueryComponent(artist)}'
       '&track=${Uri.encodeQueryComponent(title)}',
     );

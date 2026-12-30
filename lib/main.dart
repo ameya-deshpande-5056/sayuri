@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
+import 'core/app_version.dart';
 import 'core/database/sayuri_database.dart';
 import 'core/diagnostics/crash_reporter.dart';
 import 'core/settings/settings_controller.dart';
@@ -48,7 +49,8 @@ Future<void> main() async {
   );
   final hadUncleanExit = await crashReporter.hadUncleanExit();
   final previousReport = await crashReporter.previousCrashReport();
-  await crashReporter.markSessionStart(appVersion: '1.0.0');
+  final appVersion = await loadAppVersion();
+  await crashReporter.markSessionStart(appVersion: appVersion);
 
   // Oto's `crashReporting` preference turns the log store off entirely.
   final reportingEnabled =
@@ -78,12 +80,13 @@ Future<void> main() async {
 
   // First-run: request permissions after the first frame so the Android
   // Activity is guaranteed to be attached before permission_handler runs.
+  // `onboarded` is persisted by `requestStartupPermissions()` only after the
+  // prompts complete, so killing the app mid-dialog does not skip onboarding.
   var shouldRequestPermissions = false;
   if (Platform.isAndroid) {
     final onboarded = preferences.getBool('sayuri.permissions.onboarded') ?? false;
     if (!onboarded) {
       shouldRequestPermissions = true;
-      await preferences.setBool('sayuri.permissions.onboarded', true);
     }
   }
 

@@ -194,4 +194,27 @@ Version=2
     expect(PlaylistImportExport.formatFor('mix.m3u'), PlaylistFormat.m3u8);
     expect(PlaylistImportExport.formatFor('mix.m3u8'), PlaylistFormat.m3u8);
   });
+
+  test('URL-decodes file:// URIs during M3U8 parsing and import', () async {
+    final songPath = '${temp.path}/My Song (Live).mp3';
+    await database.upsertSong(_draft('My Song (Live)', songPath));
+    final fileUri = Uri.file(songPath).toString();
+    final source = File('${temp.path}/encoded.m3u8')
+      ..writeAsStringSync('#EXTM3U\n$fileUri\n');
+
+    final parsed = PlaylistImportExport.readPathsFromText(
+      '#EXTM3U\nfile:///music/My%20Song%20(Live).mp3\n',
+      format: PlaylistFormat.m3u8,
+    );
+    expect(parsed, ['/music/My Song (Live).mp3']);
+
+    final result = await PlaylistImportExport.importPlaylist(
+      database,
+      source.path,
+      'Encoded',
+    );
+    expect(result.$2, 1);
+    final songs = await database.playlistSongs(result.$1);
+    expect(songs.single.path, songPath);
+  });
 }

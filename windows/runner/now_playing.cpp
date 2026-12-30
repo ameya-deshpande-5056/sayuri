@@ -19,7 +19,9 @@
 #include <cstdint>
 #include <exception>
 #include <memory>
+#include <mutex>
 #include <optional>
+#include <queue>
 #include <string>
 
 namespace {
@@ -120,12 +122,23 @@ winrt::fire_and_forget LoadThumbnail(
 
 }  // namespace
 
+struct PendingCommand {
+  std::string action;
+  double argument;
+};
+
 struct NowPlayingController::Impl {
+  HWND window = nullptr;
   SystemMediaTransportControls controls{nullptr};
+  winrt::event_token button_token{};
+  winrt::event_token seek_token{};
   bool has_controls = false;
   // Declared after `controls` so it is destroyed first: a transport tap that
   // arrives while the window tears down then finds no channel and is dropped.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel;
+
+  std::mutex queue_mutex;
+  std::queue<PendingCommand> pending_commands;
 
   // The cover currently shown, owned by the platform thread.
   std::string thumbnail_path;
@@ -139,16 +152,32 @@ struct NowPlayingController::Impl {
   ~Impl() {
     // A late thumbnail resume must not touch a half-destroyed controller.
     alive->store(false);
+    if (has_controls && controls) {
+      try {
+        controls.ButtonPressed(button_token);
+        controls.PlaybackPositionChangeRequested(seek_token);
+      } catch (const winrt::hresult_error&) {
+        // Window or controls may already be torn down.
+      }
+    }
+    channel.reset();
   }
 
   void HandleUpdate(const flutter::EncodableMap& arguments);
-  void SendCommand(const std::string& action, double argument = 0.0);
+  void EnqueueCommand(const std::string& action, double argument = 0.0);
+  void DispatchPendingCommands();
   void UpdateThumbnail(const std::string& path);
 };
 
 NowPlayingController::NowPlayingController() : impl_(std::make_unique<Impl>()) {}
 
 NowPlayingController::~NowPlayingController() = default;
+
+void NowPlayingController::DispatchPendingCommands() {
+  if (impl_) {
+    impl_->DispatchPendingCommands();
+  }
+}
 
 std::unique_ptr<NowPlayingController> NowPlayingController::Create(
     HWND window,
@@ -176,6 +205,7 @@ bool NowPlayingController::Init(HWND window,
       return false;
     }
 
+    impl_->window = window;
     impl_->controls = controls;
     impl_->has_controls = true;
     auto& smtc = impl_->controls;
@@ -192,7 +222,7 @@ bool NowPlayingController::Init(HWND window,
         &flutter::StandardMethodCodec::GetInstance());
 
     auto* impl = impl_.get();
-    smtc.ButtonPressed(
+    impl_->button_token = smtc.ButtonPressed(
         [impl](const SystemMediaTransportControls&,
                const SystemMediaTransportControlsButtonPressedEventArgs& args) {
           std::string action;
@@ -215,10 +245,10 @@ bool NowPlayingController::Init(HWND window,
             default:
               return;
           }
-          impl->SendCommand(action);
+          impl->EnqueueCommand(action);
         });
 
-    smtc.PlaybackPositionChangeRequested(
+    impl_->seek_token = smtc.PlaybackPositionChangeRequested(
         [impl](const SystemMediaTransportControls&,
                const PlaybackPositionChangeRequestedEventArgs& args) {
           // The request is a TimeSpan, which C++/WinRT projects as a
@@ -226,7 +256,7 @@ bool NowPlayingController::Init(HWND window,
           const auto position =
               std::chrono::duration_cast<std::chrono::milliseconds>(
                   args.RequestedPlaybackPosition());
-          impl->SendCommand("seek", static_cast<double>(position.count()));
+          impl->EnqueueCommand("seek", static_cast<double>(position.count()));
         });
 
     impl_->channel->SetMethodCallHandler(
@@ -316,12 +346,31 @@ void NowPlayingController::Impl::UpdateThumbnail(const std::string& path) {
   LoadThumbnail(alive, thumbnail_generation, generation, controls, path);
 }
 
-void NowPlayingController::Impl::SendCommand(const std::string& action,
-                                             double argument) {
-  if (!channel) return;
-  flutter::EncodableMap args;
-  args[flutter::EncodableValue("action")] = flutter::EncodableValue(action);
-  args[flutter::EncodableValue("argument")] = flutter::EncodableValue(argument);
-  channel->InvokeMethod("command",
-                        std::make_unique<flutter::EncodableValue>(args));
+void NowPlayingController::Impl::EnqueueCommand(const std::string& action,
+                                                double argument) {
+  if (!window || !alive->load()) return;
+  {
+    std::lock_guard<std::mutex> lock(queue_mutex);
+    pending_commands.push(PendingCommand{action, argument});
+  }
+  ::PostMessage(window, NowPlayingController::kCommandMessage, 0, 0);
+}
+
+void NowPlayingController::Impl::DispatchPendingCommands() {
+  if (!channel || !alive->load()) return;
+  std::queue<PendingCommand> local;
+  {
+    std::lock_guard<std::mutex> lock(queue_mutex);
+    std::swap(local, pending_commands);
+  }
+  while (!local.empty()) {
+    const auto cmd = std::move(local.front());
+    local.pop();
+    flutter::EncodableMap args;
+    args[flutter::EncodableValue("action")] = flutter::EncodableValue(cmd.action);
+    args[flutter::EncodableValue("argument")] =
+        flutter::EncodableValue(cmd.argument);
+    channel->InvokeMethod("command",
+                          std::make_unique<flutter::EncodableValue>(args));
+  }
 }

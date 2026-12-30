@@ -222,5 +222,53 @@ void main() {
         throwsA(isA<BackupFormatException>()),
       );
     });
+
+    test('preserves playedAt, deduplicates on re-restore, and awaits folderRules',
+        () async {
+      await database.upsertSong(draft('A'));
+      await database.setFolderBlacklisted('/music/unblocked', true);
+      final originalTime = DateTime.utc(2022, 1, 15, 12, 0, 0);
+      final bundle = BackupBundle(
+        version: backupVersion,
+        exportedAt: DateTime.utc(2026, 1, 1),
+        settings: AppSettings(),
+        playlists: const [
+          BackupPlaylist(name: 'Morning', songPaths: ['/music/A.mp3']),
+        ],
+        pinnedItems: const [BackupPin(type: 'artist', itemId: 'Artist')],
+        playEvents: [
+          BackupPlayEvent(
+            songPath: '/music/A.mp3',
+            playedAt: originalTime,
+            listenedMs: 180000,
+            completed: true,
+          ),
+        ],
+        favorites: const ['/music/A.mp3'],
+        folderRules: const {
+          '/music/blocked': true,
+          '/music/unblocked': false,
+        },
+      );
+
+      final service = BackupService(database: database);
+      final first = await service.restore(bundle);
+      final second = await service.restore(bundle);
+
+      expect(first.playEvents, 1);
+      expect(second.playEvents, 0);
+      expect(await database.playlists(), hasLength(1));
+      final events = await database.eventsSince(
+        DateTime.fromMillisecondsSinceEpoch(0),
+      );
+      expect(events, hasLength(1));
+      expect(
+        events.single.playedAt.millisecondsSinceEpoch,
+        originalTime.millisecondsSinceEpoch,
+      );
+      final rules = await database.folderRules();
+      expect(rules['/music/blocked'], isTrue);
+      expect(rules['/music/unblocked'], isFalse);
+    });
   });
 }

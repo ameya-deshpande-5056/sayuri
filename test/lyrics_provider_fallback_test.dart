@@ -244,6 +244,31 @@ void main() {
       expect(lyrics!.isSynced, isTrue);
       expect(lyrics.lines.first.text, 'City lights');
     });
+
+    test('NeteaseProvider and KugouProvider send Referer, Origin and Accept headers',
+        () async {
+      final neteaseHeaders = <Map<String, String>>[];
+      final neteaseClient = MockClient((request) async {
+        neteaseHeaders.add(Map<String, String>.from(request.headers));
+        return http.Response(jsonEncode({'result': {'songs': []}}), 200);
+      });
+      await NeteaseProvider(neteaseClient).search(song);
+      expect(neteaseHeaders, isNotEmpty);
+      expect(neteaseHeaders.first['Referer'], 'https://music.163.com/');
+      expect(neteaseHeaders.first['Origin'], 'https://music.163.com');
+      expect(neteaseHeaders.first['Accept'], 'application/json');
+
+      final kugouHeaders = <Map<String, String>>[];
+      final kugouClient = MockClient((request) async {
+        kugouHeaders.add(Map<String, String>.from(request.headers));
+        return http.Response(jsonEncode({'data': {'info': []}}), 200);
+      });
+      await KugouProvider(kugouClient).search(song);
+      expect(kugouHeaders, isNotEmpty);
+      expect(kugouHeaders.first['Referer'], 'https://www.kugou.com/');
+      expect(kugouHeaders.first['Origin'], 'https://www.kugou.com');
+      expect(kugouHeaders.first['Accept'], 'application/json');
+    });
   });
 
   group('Multi-provider fallback pipeline', () {
@@ -357,6 +382,48 @@ void main() {
         res.error,
         'Network unavailable. Check your internet connection and try again.',
       );
+      expect(res.attemptedProviders, ['LRCLIB', 'NetEase', 'Kugou']);
+      expect(res.providerErrors.keys, containsAll(['LRCLIB', 'NetEase', 'Kugou']));
+      expect(res.hasProviderErrors, isTrue);
+    });
+
+    test('Fallback failures are recorded when an earlier provider returns null',
+        () async {
+      final lrclib = _ControlledProvider(
+        id: 'lrclib',
+        label: 'LRCLIB',
+        handler: (_) async => null,
+      );
+      final netease = _ControlledProvider(
+        id: 'netease',
+        label: 'NetEase',
+        handler: (_) async => throw const LyricsProviderException(
+          LyricsErrorKind.auth,
+          'HTTP 403',
+        ),
+      );
+      final kugou = _ControlledProvider(
+        id: 'kugou',
+        label: 'Kugou',
+        handler: (_) async => throw TimeoutException('timeout'),
+      );
+
+      final (container, songId) = await _setupContainer([lrclib, netease, kugou]);
+      final res = await container.read(songLyricsProvider(songId).future);
+      expect(res.lyrics.isEmpty, isTrue);
+      expect(res.error, 'No lyrics found for this track.');
+      expect(res.attemptedProviders, ['LRCLIB', 'NetEase', 'Kugou']);
+      expect(res.providerErrors.keys, ['NetEase', 'Kugou']);
+      expect(
+        res.providerErrors['NetEase'],
+        'Lyrics service rejected the request due to authorization.',
+      );
+      expect(
+        res.providerErrors['Kugou'],
+        'Lyrics request timed out. Please try again.',
+      );
+      expect(res.providerErrorSummary, contains('NetEase:'));
+      expect(res.providerErrorSummary, contains('Kugou:'));
     });
 
     test('Deduplicates concurrent requests and preserves valid cache against later failures',
@@ -437,6 +504,36 @@ void main() {
       expect(res.lyrics.isEmpty, isTrue);
       expect(cache.get(LyricsCache.keyFor(song)), isNull);
       expect(songId, isPositive);
+    });
+
+    test('lyricsProvidersProvider respects settings order and enabled subset',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final database = SayuriDatabase.memory();
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(preferences),
+          databaseProvider.overrideWithValue(database),
+        ],
+      );
+      addTearDown(() async {
+        container.dispose();
+        await database.close();
+      });
+
+      expect(
+        container.read(lyricsProvidersProvider).map((p) => p.id).toList(),
+        ['lrclib', 'netease', 'kugou'],
+      );
+
+      container.read(settingsProvider.notifier).update(
+            (s) => s.copyWith(lyricsProviders: ['kugou', 'netease']),
+          );
+      expect(
+        container.read(lyricsProvidersProvider).map((p) => p.id).toList(),
+        ['kugou', 'netease'],
+      );
     });
   });
 }

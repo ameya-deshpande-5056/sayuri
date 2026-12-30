@@ -326,10 +326,16 @@ class MediaScanner {
 
   static String _normalizeDir(String path) => p.normalize(path);
 
+  static bool _isUnderDir(String path, String dir) {
+    final normPath = _normalizeDir(path);
+    final normDir = _normalizeDir(dir);
+    return normPath == normDir ||
+        normPath.startsWith('$normDir${Platform.pathSeparator}');
+  }
+
   static bool _isExcludedDir(String dirPath, Set<String> excluded) {
-    final norm = _normalizeDir(dirPath);
     for (final ex in excluded) {
-      if (norm == ex || norm.startsWith('$ex${Platform.pathSeparator}')) {
+      if (_isUnderDir(dirPath, ex)) {
         return true;
       }
     }
@@ -358,14 +364,15 @@ class MediaScanner {
     Set<String> excluded,
     Set<String> excludedSongs,
   ) async {
+    final normalizedRoots = roots.map(_normalizeDir).toList();
     final reachableRoots = <String>{
-      for (final root in roots)
+      for (final root in normalizedRoots)
         if (Directory(root).existsSync() ||
-            seen.any((path) => path.startsWith(root)))
+            seen.any((path) => _isUnderDir(path, root)))
           root,
     };
     final stale = <int>[];
-    for (final song in await database.songs()) {
+    for (final song in await database.songIdsAndPaths()) {
       if (excludedSongs.contains(song.path) ||
           _isExcludedDir(p.dirname(song.path), excluded)) {
         stale.add(song.id);
@@ -373,8 +380,8 @@ class MediaScanner {
       }
       if (seen.contains(song.path)) continue;
       String? bestRoot;
-      for (final root in roots) {
-        if (song.path.startsWith(root) &&
+      for (final root in normalizedRoots) {
+        if (_isUnderDir(song.path, root) &&
             (bestRoot == null || root.length > bestRoot.length)) {
           bestRoot = root;
         }
@@ -395,8 +402,7 @@ class MediaScanner {
     final directory = await _artworkDirectoryForScan();
     if (directory == null || !await directory.exists()) return;
     final referenced = <String>{
-      for (final song in await database.songs())
-        if (song.artworkPath != null) p.normalize(song.artworkPath!),
+      for (final art in await database.artworkPaths()) p.normalize(art),
     };
     try {
       await for (final entity in directory.list(followLinks: false)) {

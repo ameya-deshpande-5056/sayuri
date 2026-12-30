@@ -54,6 +54,8 @@ class MainActivity : FlutterActivity() {
     private var pendingBatchDeleteResults: BooleanArray? = null
     private var pendingDirectoryPickResult: MethodChannel.Result? = null
     private var volumeReceiver: BroadcastReceiver? = null
+    private var volumeObserver: android.database.ContentObserver? = null
+    private var lastPushedSystemVolume: Double = -1.0
 
     // G39: the lock-screen/notification cover can be hidden or blurred.
     private var showArtwork = true
@@ -67,6 +69,27 @@ class MainActivity : FlutterActivity() {
     private var processedArtwork: Bitmap? = null
     private var processedDominantColor: Int = 0xFF2A2635.toInt()
     private var pendingHandoff: Map<String, Any?>? = null
+    private var lastNotificationPermissionGranted: Boolean = false
+
+    private fun hasNotificationPermission(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+
+    private fun ensurePlaybackServiceStarted(playing: Boolean) {
+        val intent = Intent(this, PlaybackService::class.java)
+        try {
+            if (playing) {
+                ContextCompat.startForegroundService(this, intent)
+            } else {
+                startService(intent)
+            }
+        } catch (_: RuntimeException) {
+            runCatching { startService(intent) }
+        }
+    }
 
     override fun finish() {
         // Move to background instead of destroying the FlutterEngine on back-swipe;
@@ -177,15 +200,16 @@ class MainActivity : FlutterActivity() {
                 "setSystemVolume" -> {
                     val vol = (call.argument<Number>("volume"))?.toDouble() ?: 1.0
                     setSystemVolume(vol)
-                    result.success(null)
+                    result.success(currentSystemVolume())
                 }
                 else -> result.notImplemented()
             }
         }
         extractHandoff(intent)?.let { pendingHandoff = it }
+        lastNotificationPermissionGranted = hasNotificationPermission()
         // Start the MediaBrowserService so Android Auto, Wear, Bluetooth and
         // the media notification have a live session from app start.
-        startService(Intent(this, PlaybackService::class.java))
+        ensurePlaybackServiceStarted(playing = false)
         registerVolumeReceiver()
     }
 
@@ -278,6 +302,9 @@ class MainActivity : FlutterActivity() {
         } else {
             PlaybackService.pendingInitialState = state
             PlaybackService.pendingInitialMetadata = metadata
+            // Restart PlaybackService if the OS killed it mid-session so the
+            // persistent notification returns instead of staying lost.
+            ensurePlaybackServiceStarted(playing = playing)
         }
     }
 
@@ -953,35 +980,85 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun pushSystemVolume(force: Boolean = false) {
+        val current = currentSystemVolume()
+        if (!force && current == lastPushedSystemVolume) return
+        lastPushedSystemVolume = current
+        PlaybackBridge.channel?.invokeMethod(
+            "systemVolumeChanged",
+            mapOf("volume" to current),
+        )
+    }
+
     private fun registerVolumeReceiver() {
-        if (volumeReceiver != null) return
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context?, intent: Intent?) {
-                if (intent?.action != "android.media.VOLUME_CHANGED_ACTION") return
-                val streamType = intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1)
-                if (streamType == -1 || streamType == AudioManager.STREAM_MUSIC) {
-                    PlaybackBridge.channel?.invokeMethod(
-                        "systemVolumeChanged",
-                        mapOf("volume" to currentSystemVolume()),
-                    )
+        if (volumeReceiver == null) {
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    if (intent?.action != "android.media.VOLUME_CHANGED_ACTION") return
+                    val streamType = intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1)
+                    if (streamType == -1 || streamType == AudioManager.STREAM_MUSIC) {
+                        pushSystemVolume(force = true)
+                    }
                 }
             }
+            volumeReceiver = receiver
+            runCatching {
+                ContextCompat.registerReceiver(
+                    this,
+                    receiver,
+                    IntentFilter("android.media.VOLUME_CHANGED_ACTION"),
+                    ContextCompat.RECEIVER_EXPORTED,
+                )
+            }
         }
-        volumeReceiver = receiver
-        runCatching {
-            registerReceiver(receiver, IntentFilter("android.media.VOLUME_CHANGED_ACTION"))
+        if (volumeObserver == null) {
+            val observer = object : android.database.ContentObserver(
+                android.os.Handler(android.os.Looper.getMainLooper()),
+            ) {
+                override fun onChange(selfChange: Boolean) {
+                    pushSystemVolume(force = false)
+                }
+            }
+            volumeObserver = observer
+            runCatching {
+                contentResolver.registerContentObserver(
+                    android.provider.Settings.System.CONTENT_URI,
+                    true,
+                    observer,
+                )
+            }
         }
+        pushSystemVolume(force = true)
     }
 
     override fun onResume() {
         super.onResume()
-        PlaybackService.instance?.retryForegroundIfPlaying()
+        pushSystemVolume(force = true)
+        val grantedNow = hasNotificationPermission()
+        val permissionJustGranted = grantedNow && !lastNotificationPermissionGranted
+        lastNotificationPermissionGranted = grantedNow
+        val service = PlaybackService.instance
+        if (service != null) {
+            if (permissionJustGranted) {
+                service.repostNotification()
+            } else {
+                service.retryForegroundIfPlaying()
+            }
+        } else if (PlaybackService.pendingInitialState != null) {
+            val playing =
+                PlaybackService.pendingInitialState?.state == PlaybackStateCompat.STATE_PLAYING
+            ensurePlaybackServiceStarted(playing = playing)
+        }
     }
 
     override fun onDestroy() {
         volumeReceiver?.let {
             runCatching { unregisterReceiver(it) }
             volumeReceiver = null
+        }
+        volumeObserver?.let {
+            runCatching { contentResolver.unregisterContentObserver(it) }
+            volumeObserver = null
         }
         if (PlaybackBridge.activity?.get() === this) {
             PlaybackBridge.channel = null

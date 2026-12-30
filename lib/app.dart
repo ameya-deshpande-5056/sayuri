@@ -15,6 +15,7 @@ import 'l10n/generated/app_localizations.dart';
 import 'features/backup/data/scheduled_backup.dart';
 import 'features/home/data/recommendation_jobs.dart';
 import 'features/library/data/library_providers.dart';
+import 'features/library/data/macos_bookmarks.dart';
 import 'features/library/data/startup_scan.dart';
 import 'features/player/data/engine_registry.dart';
 import 'features/player/data/native_media_session.dart';
@@ -146,6 +147,8 @@ class _SayuriAppState extends ConsumerState<SayuriApp>
       ref.watch(recommendationSchedulerProvider);
       // Populate the library on launch when it is empty or stale (G5).
       ref.watch(startupScanProvider);
+      // Persist/revoke macOS security-scoped bookmarks when scanFolders change.
+      ref.watch(macosBookmarkSyncProvider);
       // Fill missing album art after a scan when the setting is on (G44).
       ref.watch(artworkBackfillSchedulerProvider);
       // Mirror the player into Android's MediaSession, Android Auto, Wear OS
@@ -222,46 +225,82 @@ class _GlobalPlayerHost extends ConsumerWidget {
         ref.watch(playerControllerProvider.select((s) => s.current != null));
     final safeBottom = MediaQuery.paddingOf(context).bottom;
 
-    return Stack(
-      children: [
-        ValueListenableBuilder<int>(
-          valueListenable: sayuriRouteObserver.routeDepth,
-          builder: (context, routeDepth, routeChild) {
-            return ValueListenableBuilder<int>(
-              valueListenable: sayuriRouteObserver.popupDepth,
-              builder: (context, popupDepth, _) {
-                final reserveBottom =
-                    hasSong && routeDepth > 0 && popupDepth == 0;
-                if (!reserveBottom) return routeChild!;
-                return Padding(
-                  padding: EdgeInsets.only(
-                    bottom:
-                        SlidingPlayerOverlayState.miniPlayerHeight + safeBottom,
-                  ),
-                  child: MediaQuery.removePadding(
-                    context: context,
-                    removeBottom: true,
-                    child: routeChild!,
-                  ),
-                );
-              },
-            );
-          },
-          child: child,
-        ),
-        // Host the sliding player inside its own Navigator with a
-        // non-blocking OverlayRoute so modal sheets, dialogs and menus opened
-        // from PlayerSheet have a Navigator above the player without
-        // intercepting pointer events on the app beneath.
-        Navigator(
-          key: playerNavigatorKey,
-          onGenerateInitialRoutes: (_, __) => [
-            _PlayerOverlayRoute(
-              builder: (_) => SlidingPlayerOverlay(key: sayuriOverlayKey),
-            ),
-          ],
-        ),
-      ],
+    return Focus(
+      autofocus: true,
+      onKeyEvent: (_, event) {
+        if (event is! KeyDownEvent) return KeyEventResult.ignored;
+        final focusedWidget = FocusManager.instance.primaryFocus?.context?.widget;
+        final inTextInput = focusedWidget is EditableText;
+        final key = event.logicalKey;
+        final ctrl = HardwareKeyboard.instance.isControlPressed ||
+            HardwareKeyboard.instance.isMetaPressed;
+        final controller = ref.read(playerControllerProvider.notifier);
+
+        if (key == LogicalKeyboardKey.space && !inTextInput && !ctrl) {
+          controller.toggle();
+          return KeyEventResult.handled;
+        }
+        if (ctrl && key == LogicalKeyboardKey.arrowRight) {
+          controller.skipToNext();
+          return KeyEventResult.handled;
+        }
+        if (ctrl && key == LogicalKeyboardKey.arrowLeft) {
+          controller.skipToPrevious();
+          return KeyEventResult.handled;
+        }
+        if (ctrl && key == LogicalKeyboardKey.arrowUp) {
+          final next = ref.read(playerControllerProvider).volume + 0.05;
+          controller.setVolume(next);
+          return KeyEventResult.handled;
+        }
+        if (ctrl && key == LogicalKeyboardKey.arrowDown) {
+          final next = ref.read(playerControllerProvider).volume - 0.05;
+          controller.setVolume(next);
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: Stack(
+        children: [
+          ValueListenableBuilder<int>(
+            valueListenable: sayuriRouteObserver.routeDepth,
+            builder: (context, routeDepth, routeChild) {
+              return ValueListenableBuilder<int>(
+                valueListenable: sayuriRouteObserver.popupDepth,
+                builder: (context, popupDepth, _) {
+                  final reserveBottom =
+                      hasSong && routeDepth > 0 && popupDepth == 0;
+                  if (!reserveBottom) return routeChild!;
+                  return Padding(
+                    padding: EdgeInsets.only(
+                      bottom:
+                          SlidingPlayerOverlayState.miniPlayerHeight + safeBottom,
+                    ),
+                    child: MediaQuery.removePadding(
+                      context: context,
+                      removeBottom: true,
+                      child: routeChild!,
+                    ),
+                  );
+                },
+              );
+            },
+            child: child,
+          ),
+          // Host the sliding player inside its own Navigator with a
+          // non-blocking OverlayRoute so modal sheets, dialogs and menus opened
+          // from PlayerSheet have a Navigator above the player without
+          // intercepting pointer events on the app beneath.
+          Navigator(
+            key: playerNavigatorKey,
+            onGenerateInitialRoutes: (_, __) => [
+              _PlayerOverlayRoute(
+                builder: (_) => SlidingPlayerOverlay(key: sayuriOverlayKey),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

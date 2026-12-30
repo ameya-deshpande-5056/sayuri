@@ -24,18 +24,26 @@ finish-args:
   - --socket=fallback-x11
   - --socket=pulseaudio
   - --device=dri
-  # Music lives in the user's Music/Downloads folders; read-only is enough.
-  - --filesystem=xdg-music:ro
-  - --filesystem=xdg-download:ro
+  # Tag editing, sidecar .lrc/.ttml lyrics, playlist export, and delete-from-
+  # device perform direct POSIX file I/O, so Music/Downloads require :rw rather
+  # than read-only mounts or document-portal handles.
+  - --filesystem=xdg-music:rw
+  - --filesystem=xdg-download:rw
   - --talk-name=org.freedesktop.Notifications
-  - --talk-name=org.mpris.MediaPlayer2.*
+  - --own-name=org.mpris.MediaPlayer2.sayuri
 modules:
   - name: sayuri
     buildsystem: simple
     build-commands:
       - install -d /app/sayuri /app/bin /app/share/applications /app/share/metainfo /app/share/icons
       - cp -a data lib sayuri /app/sayuri/
-      - ln -s /app/sayuri/sayuri /app/bin/sayuri
+      - |
+        cat > /app/bin/sayuri << 'EOF'
+        #!/bin/sh
+        export LD_LIBRARY_PATH="/app/sayuri/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        exec /app/sayuri/sayuri "$@"
+        EOF
+      - chmod 755 /app/bin/sayuri
       - install -Dm644 com.sayuri.sayuri.desktop /app/share/applications/com.sayuri.sayuri.desktop
       - install -Dm644 com.sayuri.sayuri.metainfo.xml /app/share/metainfo/com.sayuri.sayuri.metainfo.xml
       # flatpak-builder copies a `type: dir` source's *contents* into the

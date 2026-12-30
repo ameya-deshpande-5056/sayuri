@@ -241,17 +241,25 @@ class BackupService {
     );
   }
 
-  /// Writes a backup and returns the created file.
+  /// Writes a backup atomically (temp file + rename) and returns the created file.
   Future<BackupFile> write(AppSettings settings) async {
     final bundle = await export(settings);
     final directory = await backupDirectory();
-    final stamp = _stamp(_clock());
+    final now = _clock();
+    final stamp = _stamp(now);
     final file = File(p.join(directory.path, 'sayuri-$stamp.json'));
-    await file.writeAsString(bundle.encode(), flush: true);
+    final temp = File('${file.path}.tmp');
+    try {
+      await temp.writeAsString(bundle.encode(), flush: true);
+      await temp.rename(file.path);
+    } catch (_) {
+      if (await temp.exists()) await temp.delete();
+      rethrow;
+    }
     final stat = await file.stat();
     return BackupFile(
       path: file.path,
-      createdAt: _clock(),
+      createdAt: now,
       sizeBytes: stat.size,
     );
   }
@@ -285,52 +293,86 @@ class BackupService {
     }
   }
 
-  /// Restores a bundle: playlists, pins, favourites, folder rules and events.
+  /// Restores a bundle atomically: playlists, pins, favourites, folder rules
+  /// and play events. Re-restoring the same bundle deduplicates playlists by
+  /// name and play events by `(songId, playedAt, listenedMs, completed)`, and
+  /// preserves original `playedAt` timestamps.
   Future<RestoreReport> restore(BackupBundle bundle) async {
-    final songs = await database.songs();
-    final byPath = {for (final song in songs) song.path: song};
     var playlists = 0;
     var missing = 0;
     var events = 0;
 
-    for (final entry in bundle.playlists) {
-      final id = await database.createPlaylist(entry.name, description: entry.description);
-      if (entry.isFavorite) await database.setPlaylistFavorite(id, true);
-      final ids = <int>[];
-      for (final path in entry.songPaths) {
-        final song = byPath[path];
-        if (song == null) {
-          missing++;
-          continue;
+    await database.transaction(() async {
+      final songs = await database.songs();
+      final byPath = {for (final song in songs) song.path: song};
+      final existingPlaylists = {
+        for (final pl in await database.playlists()) pl.name: pl.id,
+      };
+      final existingEvents = <String>{
+        for (final event in await database.eventsSince(
+          DateTime.fromMillisecondsSinceEpoch(0),
+        ))
+          _eventKey(
+            event.songId,
+            event.playedAt.millisecondsSinceEpoch,
+            event.listened.inMilliseconds,
+            event.completed,
+          ),
+      };
+
+      for (final entry in bundle.playlists) {
+        final existingId = existingPlaylists[entry.name];
+        final id = existingId ??
+            await database.createPlaylist(
+              entry.name,
+              description: entry.description,
+            );
+        existingPlaylists[entry.name] = id;
+        if (entry.isFavorite) await database.setPlaylistFavorite(id, true);
+        final ids = <int>[];
+        for (final path in entry.songPaths) {
+          final song = byPath[path];
+          if (song == null) {
+            missing++;
+            continue;
+          }
+          ids.add(song.id);
         }
-        ids.add(song.id);
+        await database.addToPlaylist(id, ids);
+        playlists++;
       }
-      await database.addToPlaylist(id, ids);
-      playlists++;
-    }
 
-    for (final pin in bundle.pinnedItems) {
-      await database.pin(pin.type, pin.itemId);
-    }
+      for (final pin in bundle.pinnedItems) {
+        await database.pin(pin.type, pin.itemId);
+      }
 
-    for (final path in bundle.favorites) {
-      final song = byPath[path];
-      if (song != null) await database.setFavorite(song.id, true);
-    }
+      for (final path in bundle.favorites) {
+        final song = byPath[path];
+        if (song != null) await database.setFavorite(song.id, true);
+      }
 
-    for (final event in bundle.playEvents) {
-      final song = byPath[event.songPath];
-      if (song == null) continue;
-      await database.recordPlay(
-        song.id,
-        listened: Duration(milliseconds: event.listenedMs),
-        completed: event.completed,
-      );
-      events++;
-    }
+      for (final event in bundle.playEvents) {
+        final song = byPath[event.songPath];
+        if (song == null) continue;
+        final key = _eventKey(
+          song.id,
+          event.playedAt.millisecondsSinceEpoch,
+          event.listenedMs,
+          event.completed,
+        );
+        if (!existingEvents.add(key)) continue;
+        await database.recordPlay(
+          song.id,
+          listened: Duration(milliseconds: event.listenedMs),
+          completed: event.completed,
+          playedAt: event.playedAt,
+        );
+        events++;
+      }
 
-    bundle.folderRules.forEach((path, blacklisted) {
-      if (blacklisted) database.setFolderBlacklisted(path, true);
+      for (final entry in bundle.folderRules.entries) {
+        await database.setFolderBlacklisted(entry.key, entry.value);
+      }
     });
 
     return RestoreReport(
@@ -341,6 +383,14 @@ class BackupService {
       favorites: bundle.favorites.length,
     );
   }
+
+  static String _eventKey(
+    int songId,
+    int playedAtMs,
+    int listenedMs,
+    bool completed,
+  ) =>
+      '$songId|$playedAtMs|$listenedMs|${completed ? 1 : 0}';
 
   String _stamp(DateTime time) {
     String two(int value) => value.toString().padLeft(2, '0');

@@ -2,7 +2,6 @@ import 'dart:io';
 import 'dart:convert';
 
 import 'package:path/path.dart' as p;
-import 'package:drift/drift.dart' show Variable;
 
 import '../../../core/database/sayuri_database.dart';
 import '../../../core/models/models.dart';
@@ -68,10 +67,27 @@ class PlaylistImportExport {
     for (final raw in LineSplitter.split(text)) {
       final line = raw.trim();
       if (line.isEmpty || line.startsWith('#')) continue;
-      final candidate = line.startsWith('file://') ? line.substring(7) : line;
+      final candidate = _decodeFileEntry(line);
       if (candidate.isNotEmpty) out.add(candidate);
     }
     return out;
+  }
+
+  static String _decodeFileEntry(String line) {
+    if (!line.startsWith('file://')) return line;
+    try {
+      final uri = Uri.tryParse(line);
+      if (uri != null && uri.scheme == 'file') {
+        return uri.toFilePath();
+      }
+    } catch (_) {
+      // Fall back to direct percent-decoding for non-strict file:// entries.
+    }
+    try {
+      return Uri.decodeFull(line.substring(7));
+    } catch (_) {
+      return line.substring(7);
+    }
   }
 
   static List<String> _plsEntries(String text) {
@@ -187,9 +203,13 @@ class PlaylistImportExport {
     String? baseDir,
   }) async {
     final paths = await readPaths(source, baseDir: baseDir);
+    final known = await db.songIdsAndPaths();
+    final idByPath = <String, int>{
+      for (final entry in known) p.normalize(entry.path): entry.id,
+    };
     final songIds = <int>[];
     for (final path in paths) {
-      final id = await _findSongId(db, path);
+      final id = idByPath[p.normalize(path)];
       if (id != null) songIds.add(id);
     }
     // Create the playlist even when nothing matched, so the user sees the
@@ -207,17 +227,6 @@ class PlaylistImportExport {
     String? baseDir,
   }) =>
       importPlaylist(db, source, playlistName, baseDir: baseDir);
-
-  /// Finds a library song by path, or `null` when the song is not in the library.
-  static Future<int?> _findSongId(SayuriDatabase db, String path) async {
-    final normalized = p.normalize(path);
-    final rows = await db.songs(
-      where: 'file_path = ?',
-      variables: [Variable.withString(normalized)],
-    );
-    if (rows.isEmpty) return null;
-    return rows.first.id;
-  }
 
   /// Makes [path] relative to [basePath] when possible, otherwise returns it
   /// absolute.

@@ -259,8 +259,8 @@ class SayuriDatabase extends GeneratedDatabase {
           Variable.withInt(draft.channels ?? 0),
           Variable.withString(draft.format ?? ''),
           Variable.withString(draft.artworkPath ?? ''),
-          Variable.withReal(draft.replayGainTrack ?? 0),
-          Variable.withReal(draft.replayGainAlbum ?? 0),
+          _nullableReal(draft.replayGainTrack),
+          _nullableReal(draft.replayGainAlbum),
           Variable.withInt(DateTime.now().millisecondsSinceEpoch),
           Variable.withInt(DateTime.now().millisecondsSinceEpoch),
         ],
@@ -293,8 +293,8 @@ class SayuriDatabase extends GeneratedDatabase {
         Variable.withInt(draft.channels ?? 0),
         Variable.withString(draft.format ?? ''),
         Variable.withString(draft.artworkPath ?? ''),
-        Variable.withReal(draft.replayGainTrack ?? 0),
-        Variable.withReal(draft.replayGainAlbum ?? 0),
+        _nullableReal(draft.replayGainTrack),
+        _nullableReal(draft.replayGainAlbum),
         Variable.withInt(DateTime.now().millisecondsSinceEpoch),
         Variable.withString(draft.path),
       ],
@@ -344,8 +344,8 @@ class SayuriDatabase extends GeneratedDatabase {
               Variable.withInt(draft.channels ?? 0),
               Variable.withString(draft.format ?? ''),
               Variable.withString(draft.artworkPath ?? ''),
-              Variable.withReal(draft.replayGainTrack ?? 0),
-              Variable.withReal(draft.replayGainAlbum ?? 0),
+              _nullableReal(draft.replayGainTrack),
+              _nullableReal(draft.replayGainAlbum),
               Variable.withInt(now),
               Variable.withInt(now),
             ],
@@ -379,8 +379,8 @@ class SayuriDatabase extends GeneratedDatabase {
               Variable.withInt(draft.channels ?? 0),
               Variable.withString(draft.format ?? ''),
               Variable.withString(draft.artworkPath ?? ''),
-              Variable.withReal(draft.replayGainTrack ?? 0),
-              Variable.withReal(draft.replayGainAlbum ?? 0),
+              _nullableReal(draft.replayGainTrack),
+              _nullableReal(draft.replayGainAlbum),
               Variable.withInt(now),
               Variable.withString(draft.path),
             ],
@@ -582,30 +582,36 @@ class SayuriDatabase extends GeneratedDatabase {
           Variable.withString(composer ?? ''),
           Variable.withString(releaseType ?? ''),
           Variable.withString(artworkPath ?? ''),
-          Variable.withReal(replayGainTrack ?? 0),
-          Variable.withReal(replayGainAlbum ?? 0),
+          _nullableReal(replayGainTrack),
+          _nullableReal(replayGainAlbum),
           Variable.withInt(id),
         ],
       );
 
-  Future<void> recordPlay(int id, {required Duration listened, required bool completed}) async {
+  Future<void> recordPlay(
+    int id, {
+    required Duration listened,
+    required bool completed,
+    DateTime? playedAt,
+  }) async {
+    final timestamp = (playedAt ?? DateTime.now()).millisecondsSinceEpoch;
     await customInsert(
       'INSERT INTO play_events (song_id, played_at, play_time_ms, completed) VALUES (?,?,?,?)',
       variables: [
         Variable.withInt(id),
-        Variable.withInt(DateTime.now().millisecondsSinceEpoch),
+        Variable.withInt(timestamp),
         Variable.withInt(listened.inMilliseconds),
         Variable.withBool(completed),
       ],
     );
     await customUpdate(
       '''
-      UPDATE songs SET play_count = play_count + 1, last_played = ?,
-        is_favorite = CASE WHEN is_favorite = 1 THEN 1 ELSE is_favorite END
+      UPDATE songs SET play_count = play_count + 1,
+        last_played = MAX(COALESCE(last_played, 0), ?)
       WHERE id = ?
       ''',
       variables: [
-        Variable.withInt(DateTime.now().millisecondsSinceEpoch),
+        Variable.withInt(timestamp),
         Variable.withInt(id),
       ],
     );
@@ -684,6 +690,25 @@ class SayuriDatabase extends GeneratedDatabase {
     );
   }
 
+  /// Narrow projection for scanner pruning — avoids loading every column of
+  /// every song into Dart objects.
+  Future<List<({int id, String path})>> songIdsAndPaths() async {
+    final rows = await customSelect('SELECT id, file_path FROM songs').get();
+    return [
+      for (final row in rows)
+        (id: row.read<int>('id'), path: row.read<String>('file_path')),
+    ];
+  }
+
+  /// Distinct non-empty artwork paths referenced by library rows.
+  Future<List<String>> artworkPaths() async {
+    final rows = await customSelect(
+      "SELECT DISTINCT artwork_path FROM songs "
+      "WHERE artwork_path IS NOT NULL AND artwork_path != ''",
+    ).get();
+    return [for (final row in rows) row.read<String>('artwork_path')];
+  }
+
   // ------------------------------------------------------------- aggregates --
 
   Future<List<Album>> albums({String? artist}) => _groupedAlbums(artist: artist);
@@ -691,42 +716,67 @@ class SayuriDatabase extends GeneratedDatabase {
   Future<List<Album>> _groupedAlbums({String? artist}) async {
     final rows = await customSelect(
       '''
-      SELECT COALESCE(NULLIF(album, ''), 'Unknown album') AS album_name,
+      SELECT id,
+             COALESCE(NULLIF(album, ''), 'Unknown album') AS album_name,
              COALESCE(NULLIF(album_artist, ''), NULLIF(artist, ''), 'Unknown artist') AS album_artist,
-             COUNT(*) AS song_count,
-             SUM(duration_ms) AS total_ms,
-             MAX(year) AS year,
-             MAX(artwork_path) AS artwork_path
+             duration_ms,
+             year,
+             artwork_path
       FROM songs
       ${artist == null ? '' : 'WHERE artist LIKE ? OR album_artist LIKE ?'}
-      GROUP BY album_name, album_artist
-      ORDER BY album_name COLLATE NOCASE ASC
+      ORDER BY album_name COLLATE NOCASE ASC, album_artist, disc_number, track_number, title COLLATE NOCASE
       ''',
       variables: artist == null
           ? const []
           : [Variable.withString('%$artist%'), Variable.withString('%$artist%')],
     ).get();
-    final albums = <Album>[];
+    final buckets =
+        <String, ({String name, String artist, int totalMs, int year, String? artwork, List<int> ids})>{};
     for (final row in rows) {
       final name = row.read<String>('album_name');
       final albumArtist = row.read<String>('album_artist');
-      final ids = await customSelect(
-        'SELECT id FROM songs WHERE COALESCE(NULLIF(album, \'\'), \'Unknown album\') = ? '
-        'AND COALESCE(NULLIF(album_artist, \'\'), NULLIF(artist, \'\'), \'Unknown artist\') = ? '
-        'ORDER BY disc_number, track_number, title COLLATE NOCASE',
-        variables: [Variable.withString(name), Variable.withString(albumArtist)],
-      ).get();
-      albums.add(Album(
-        name: name,
-        artist: albumArtist,
-        songCount: row.read<int>('song_count'),
-        duration: Duration(milliseconds: row.read<int>('total_ms')),
-        year: row.read<int>('year') == 0 ? null : row.read<int>('year'),
-        artworkPath: _blankToNull(row.read<String>('artwork_path')),
-        songIds: ids.map((r) => r.read<int>('id')).toList(),
-      ));
+      final key = '$name\u0000$albumArtist';
+      final id = row.read<int>('id');
+      final durationMs = row.read<int>('duration_ms');
+      final year = row.read<int>('year');
+      final artwork = _blankToNull(row.read<String>('artwork_path'));
+      final prev = buckets[key];
+      if (prev == null) {
+        buckets[key] = (
+          name: name,
+          artist: albumArtist,
+          totalMs: durationMs,
+          year: year,
+          artwork: artwork,
+          ids: [id],
+        );
+      } else {
+        prev.ids.add(id);
+        buckets[key] = (
+          name: name,
+          artist: albumArtist,
+          totalMs: prev.totalMs + durationMs,
+          year: year > prev.year ? year : prev.year,
+          artwork: (artwork != null &&
+                  (prev.artwork == null || artwork.compareTo(prev.artwork!) > 0))
+              ? artwork
+              : prev.artwork,
+          ids: prev.ids,
+        );
+      }
     }
-    return albums;
+    return [
+      for (final b in buckets.values)
+        Album(
+          name: b.name,
+          artist: b.artist,
+          songCount: b.ids.length,
+          duration: Duration(milliseconds: b.totalMs),
+          year: b.year == 0 ? null : b.year,
+          artworkPath: b.artwork,
+          songIds: b.ids,
+        ),
+    ];
   }
 
   Future<List<Artist>> artists({
@@ -1260,8 +1310,8 @@ Song songFromRow(QueryRow row) {
     channels: _zeroToNull(row.read<int?>('channels')),
     format: _blankToNull(row.read<String?>('format')),
     artworkPath: _blankToNull(row.read<String?>('artwork_path')),
-    replayGainTrack: _zeroToNullDouble(row.read<double?>('replay_gain_track')),
-    replayGainAlbum: _zeroToNullDouble(row.read<double?>('replay_gain_album')),
+    replayGainTrack: row.read<double?>('replay_gain_track'),
+    replayGainAlbum: row.read<double?>('replay_gain_album'),
     isFavorite: (row.read<int?>('is_favorite') ?? 0) == 1,
     playCount: row.read<int?>('play_count') ?? 0,
     skipCount: row.read<int?>('skip_count') ?? 0,
@@ -1285,8 +1335,8 @@ String? _blankToNull(String? value) =>
 
 int? _zeroToNull(int? value) => value == null || value == 0 ? null : value;
 
-double? _zeroToNullDouble(double? value) =>
-    value == null || value == 0 ? null : value;
+Variable<Object> _nullableReal(double? value) =>
+    value == null ? const Variable(null) : Variable.withReal(value);
 
 DateTime? _millisToDate(int? millis) => millis == null || millis == 0
     ? null

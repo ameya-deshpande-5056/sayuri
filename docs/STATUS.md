@@ -1,14 +1,14 @@
 # Sayuri implementation status
 
-Last verified: 2026-12-18, on the owner's Linux machine
+Last verified: 2026-12-30, on the owner's Linux machine
 (`/home/ameya/sayuri`, Flutter from `$HOME/develop/flutter/bin`).
 
 ## Verification snapshot
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Static analysis | `flutter analyze` | 0 issues |
-| Unit/widget tests | `flutter test` | 403 / 403 pass |
+| Static analysis | `flutter analyze` | 0 issues in `lib/` & `test/` |
+| Unit/widget tests | `flutter test` | 434 / 434 pass (61.0% line coverage) |
 | Release surface | `python3 tool/validate_release_surface.py` | 324 checks pass across the release workflow, nfpm, Flatpak (including the manifest↔workflow runtime pin), Inno Setup, packaging scripts, pubspec pins, the iOS appiconset, macOS, the Android manifest and monochrome icons, and the iOS/macOS/Windows now-playing surfaces (App Group store, channel agreement, widget extension point, deep-link scheme, CMake/SMTC wiring, the artwork path and thumbnail construction, CI compile steps). Database migrations are not checked here; `database_migration_test.dart` covers them under `flutter test`. |
 | Workflow lint | `actionlint` 1.7.12 | clean on every workflow |
 | Script lint | `shellcheck -x packaging/*/*.sh` 0.10.0 | clean |
@@ -83,7 +83,7 @@ Last verified: 2026-12-18, on the owner's Linux machine
 | Android Auto / Wear OS `MediaBrowserService` | Implemented (compiled into APK) | not device-verified |
 | Home-screen now-playing widget + controls (cover art, per-style picker entries, transport buttons) | Implemented (compiled into APK) | not device-verified |
 | Chromecast discovery/connect/local-file streaming/controls | Implemented (compiled into APK) | not device-verified |
-| Desktop targets (Linux, Windows, macOS) with titles, sizes, icons, install rules | Generated; Linux built | Windows/macOS builds require their host OS |
+| Linux MPRIS2 D-Bus controls & Flatpak packaging | Implemented; Linux debug build passed (`mpris_bridge.cc`) | `org.mpris.MediaPlayer2.sayuri` compiled & linked; Flatpak manifest updated (`:rw`, `--own-name`, `libmpv.so.2` staged in CI); needs `playerctl` & clean `25.08` sandbox check |
 | App icons (Android legacy + adaptive + monochrome, Linux hicolor, iOS and macOS appiconsets, Windows `.ico`, store PNGs) | Regenerated via `tool/render_app_icons.py`: the colour master for everything else, and the flower glyph vector for the Android 13 monochrome layer (`drawable-*/ic_launcher_monochrome.png`, referenced by `mipmap-anydpi-v26/ic_launcher.xml`) | sizes verified, monochrome drawable packaged in the APK, no alpha channel in the iOS/macOS sets, APK built |
 | Automatic app icons source workflow | `store/icon/`, `tool/render_app_icons.py`, pubspec `flutter_launcher_icons` pointed at the new master | — |
 
@@ -199,5 +199,6 @@ The open gap list is now documentation and polish; see
 
 - [x] `README.md`, `AGENTS.md`, `docs/GOALS.md`, `docs/ARCHITECTURE.md` and this
   status file.
-- [ ] `LICENSE` (owner decision).
+- [x] `LICENSE` (MIT) and `THIRD_PARTY_NOTICES.md` (committed `c09d242`).
+- [x] `docs/DEPENDENCY_MIGRATION.md` (tracks `sqlite3_flutter_libs` EOL and pinned overrides).
 - [x] Release notes / changelog (`assets/changelog/CHANGELOG.md`).

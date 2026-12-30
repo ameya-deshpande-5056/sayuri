@@ -46,6 +46,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  now_playing_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -68,6 +69,11 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    case NowPlayingController::kCommandMessage:
+      if (now_playing_) {
+        now_playing_->DispatchPendingCommands();
+      }
+      return 0;
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;

@@ -101,52 +101,84 @@ class ShortcutCategoriesPage extends ConsumerWidget {
               title: 'No shortcut categories',
               message: 'Create a row of shortcuts for the home feed.',
             )
-          : ListView(
+          : ReorderableListView.builder(
+              buildDefaultDragHandles: false,
               padding: const EdgeInsets.only(bottom: 96),
-              children: [
-                for (var i = 0; i < categories.length; i++)
-                  ListTile(
-                    title: Text(categories[i].name),
-                    subtitle: Text(
-                      categories[i].shortcuts.isEmpty
-                          ? 'No shortcuts yet'
-                          : categories[i]
-                              .shortcuts
-                              .map((shortcut) => shortcut.label)
-                              .join(' · '),
-                    ),
-                    trailing: PopupMenuButton<String>(
-                      tooltip: 'Edit category',
-                      onSelected: (value) {
-                        switch (value) {
-                          case 'rename':
-                            rename(categories[i]);
-                          case 'shortcuts':
-                            editShortcuts(categories[i]);
-                          case 'up':
-                            move(i, -1);
-                          case 'down':
-                            move(i, 1);
-                          case 'delete':
-                            remove(categories[i]);
-                        }
-                      },
-                      itemBuilder: (context) => const [
-                        PopupMenuItem(
-                          value: 'rename',
-                          child: Text('Rename'),
-                        ),
-                        PopupMenuItem(
-                          value: 'shortcuts',
-                          child: Text('Choose shortcuts'),
-                        ),
-                        PopupMenuItem(value: 'up', child: Text('Move up')),
-                        PopupMenuItem(value: 'down', child: Text('Move down')),
-                        PopupMenuItem(value: 'delete', child: Text('Delete')),
-                      ],
-                    ),
+              itemCount: categories.length,
+              onReorder: (oldIndex, newIndex) {
+                final target = newIndex > oldIndex ? newIndex - 1 : newIndex;
+                if (target == oldIndex) return;
+                update((settings) {
+                  final list = List<ShortcutCategory>.of(
+                    settings.shortcutCategories,
+                  );
+                  final moved = list.removeAt(oldIndex);
+                  list.insert(target, moved);
+                  return settings.copyWith(shortcutCategories: list);
+                });
+              },
+              itemBuilder: (context, i) {
+                final category = categories[i];
+                return ListTile(
+                  key: ValueKey('shortcut-cat-${category.id}'),
+                  title: Text(category.name),
+                  subtitle: Text(
+                    category.shortcuts.isEmpty
+                        ? 'No shortcuts yet'
+                        : category.shortcuts
+                            .map((shortcut) => shortcut.label)
+                            .join(' · '),
                   ),
-              ],
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      PopupMenuButton<String>(
+                        tooltip: 'Edit category',
+                        onSelected: (value) {
+                          switch (value) {
+                            case 'rename':
+                              rename(category);
+                            case 'shortcuts':
+                              editShortcuts(category);
+                            case 'up':
+                              move(i, -1);
+                            case 'down':
+                              move(i, 1);
+                            case 'delete':
+                              remove(category);
+                          }
+                        },
+                        itemBuilder: (context) => const [
+                          PopupMenuItem(
+                            value: 'rename',
+                            child: Text('Rename'),
+                          ),
+                          PopupMenuItem(
+                            value: 'shortcuts',
+                            child: Text('Choose shortcuts'),
+                          ),
+                          PopupMenuItem(value: 'up', child: Text('Move up')),
+                          PopupMenuItem(
+                            value: 'down',
+                            child: Text('Move down'),
+                          ),
+                          PopupMenuItem(
+                            value: 'delete',
+                            child: Text('Delete'),
+                          ),
+                        ],
+                      ),
+                      ReorderableDragStartListener(
+                        index: i,
+                        child: const Padding(
+                          padding: EdgeInsets.all(8),
+                          child: Icon(Icons.drag_handle_rounded),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
             ),
     );
   }

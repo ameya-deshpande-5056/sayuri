@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/settings/settings_controller.dart';
 import '../../player/data/player_controller.dart';
 import 'library_providers.dart';
+import 'macos_bookmarks.dart';
 
 /// Preference key recording when the library was last scanned end to end.
 const lastScanPreferenceKey = 'sayuri.lastScan';
@@ -94,6 +95,7 @@ final startupScanProvider = Provider<void>((ref) {
             )) {
           return;
         }
+        await MacosBookmarks.instance.restoreBookmarks();
         await controller.scanAll();
       } catch (_) {
         // A failed startup scan must never block the app; the user can rescan

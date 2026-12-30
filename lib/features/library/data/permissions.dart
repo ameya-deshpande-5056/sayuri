@@ -57,12 +57,27 @@ class PermissionRuntime {
     }
   }
 
+  /// Clear a permission from the permanently denied list (e.g. granted later).
+  static Future<void> clearPermanentlyDenied(
+    permission_handler.Permission permission,
+  ) async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    final p = await SharedPreferences.getInstance();
+    final List<String> permanentlyDenied =
+        (p.getStringList(_permanentlyDeniedKey) ?? []).toList();
+    final permissionName = permission.toString().split('.').last;
+    if (permanentlyDenied.remove(permissionName)) {
+      await p.setStringList(_permanentlyDeniedKey, permanentlyDenied);
+    }
+  }
+
   /// Request both media and notification permissions sequentially.
   /// Android's permission_handler throws if two requests run concurrently.
   static Future<void> requestStartupPermissions() async {
     if (!Platform.isAndroid) return;
     await requestMedia();
     await requestNotifications();
+    await setOnboarded();
   }
 
   /// Request media permission (READ_MEDIA_AUDIO on Android 13+)
@@ -70,9 +85,10 @@ class PermissionRuntime {
     if (!Platform.isAndroid) return true;
     try {
       final status = await permission_handler.Permission.audio.request();
-      // Mark as permanently denied if user selected "Don't ask again"
-      if (!status.isGranted) {
+      if (status.isPermanentlyDenied) {
         await markPermanentlyDenied(permission_handler.Permission.audio);
+      } else if (status.isGranted) {
+        await clearPermanentlyDenied(permission_handler.Permission.audio);
       }
       return status.isGranted;
     } catch (_) {
@@ -85,9 +101,10 @@ class PermissionRuntime {
     if (!Platform.isAndroid) return true;
     try {
       final status = await permission_handler.Permission.notification.request();
-      // Mark as permanently denied if user selected "Don't ask again"
-      if (!status.isGranted) {
+      if (status.isPermanentlyDenied) {
         await markPermanentlyDenied(permission_handler.Permission.notification);
+      } else if (status.isGranted) {
+        await clearPermanentlyDenied(permission_handler.Permission.notification);
       }
       return status.isGranted;
     } catch (_) {

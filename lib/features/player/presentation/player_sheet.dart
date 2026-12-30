@@ -935,15 +935,46 @@ class _ArtworkPager extends StatelessWidget {
   }
 }
 
-class _VolumeSlider extends StatelessWidget {
+class _VolumeSlider extends ConsumerStatefulWidget {
   const _VolumeSlider({required this.volume, required this.onChanged});
 
   final double volume;
   final ValueChanged<double> onChanged;
 
   @override
+  ConsumerState<_VolumeSlider> createState() => _VolumeSliderState();
+}
+
+class _VolumeSliderState extends ConsumerState<_VolumeSlider>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        ref.read(playerControllerProvider.notifier).refreshSystemVolume();
+      }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      ref.read(playerControllerProvider.notifier).refreshSystemVolume();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final volume = widget.volume;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24),
       child: Row(
@@ -964,7 +995,7 @@ class _VolumeSlider extends StatelessWidget {
               ),
               child: Slider(
                 value: volume.clamp(0.0, 1.0),
-                onChanged: onChanged,
+                onChanged: widget.onChanged,
               ),
             ),
           ),
@@ -1308,12 +1339,31 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
             data: (result) {
               if (result.lyrics.isEmpty) {
                 return Center(
-                  child: Text(
-                    result.error ?? 'No lyrics available',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 16,
-                      color: scheme.onSurfaceVariant,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          result.error ?? 'No lyrics available',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 16,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        if (result.providerErrorSummary != null) ...[
+                          const SizedBox(height: 12),
+                          Text(
+                            result.providerErrorSummary!,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: scheme.onSurfaceVariant.withValues(alpha: 0.75),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                 );

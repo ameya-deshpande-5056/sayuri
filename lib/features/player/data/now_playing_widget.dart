@@ -42,10 +42,15 @@ Map<String, Object?> nowPlayingSnapshot(PlayerState state) {
 /// Feeds [nowPlayingChannelName] from the single Flutter player.
 ///
 /// Registered by [nativeMediaSessionProvider] on every target; the channel is
-/// only touched where a native surface exists, so desktop test runs and Linux
-/// stay silent.
+/// only touched where a native surface exists (iOS/macOS WidgetKit, Windows
+/// SMTC, Linux MPRIS2 D-Bus), so desktop test runs stay silent.
 final nowPlayingWidgetProvider = Provider<void>((ref) {
-  if (!Platform.isIOS && !Platform.isMacOS && !Platform.isWindows) return;
+  if (!Platform.isIOS &&
+      !Platform.isMacOS &&
+      !Platform.isWindows &&
+      !Platform.isLinux) {
+    return;
+  }
   const channel = MethodChannel(nowPlayingChannelName);
 
   channel.setMethodCallHandler((call) async {

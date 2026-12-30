@@ -240,9 +240,11 @@ class _LyricsEditorPageState extends ConsumerState<LyricsEditorPage> {
     final result = await ref.read(songLyricsProvider(song.id).future);
     if (!context.mounted) return;
     if (result.lyrics.isEmpty) {
+      final summary = result.providerErrorSummary;
+      final base = result.error ?? 'No lyrics were found online.';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(result.error ?? 'No lyrics were found online.'),
+          content: Text(summary == null ? base : '$base\n$summary'),
         ),
       );
       return;

@@ -399,72 +399,100 @@ Future<void> showHomeRowsEditorSheet(
                     ),
                     const SizedBox(height: 8),
                     Expanded(
-                      child: ListView(
-                        controller: scrollController,
-                        children: [
-                          Container(
+                      child: ReorderableListView.builder(
+                        scrollController: scrollController,
+                        buildDefaultDragHandles: false,
+                        itemCount: active.length,
+                        onReorder: (oldIndex, newIndex) {
+                          setState(() {
+                            final target =
+                                newIndex > oldIndex ? newIndex - 1 : newIndex;
+                            final item = active.removeAt(oldIndex);
+                            active.insert(target, item);
+                          });
+                        },
+                        itemBuilder: (context, index) {
+                          final kind = active[index];
+                          final isFirst = index == 0;
+                          final isLast = index == active.length - 1;
+                          return Container(
+                            key: ValueKey('row-${kind.name}'),
                             decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                color: scheme.outlineVariant
-                                    .withValues(alpha: 0.45),
+                              border: Border(
+                                left: BorderSide(
+                                  color: scheme.outlineVariant
+                                      .withValues(alpha: 0.45),
+                                ),
+                                right: BorderSide(
+                                  color: scheme.outlineVariant
+                                      .withValues(alpha: 0.45),
+                                ),
+                                top: isFirst
+                                    ? BorderSide(
+                                        color: scheme.outlineVariant
+                                            .withValues(alpha: 0.45),
+                                      )
+                                    : BorderSide.none,
+                                bottom: isLast
+                                    ? BorderSide(
+                                        color: scheme.outlineVariant
+                                            .withValues(alpha: 0.45),
+                                      )
+                                    : BorderSide.none,
+                              ),
+                              borderRadius: BorderRadius.vertical(
+                                top: isFirst
+                                    ? const Radius.circular(20)
+                                    : Radius.zero,
+                                bottom: isLast
+                                    ? const Radius.circular(20)
+                                    : Radius.zero,
                               ),
                             ),
                             clipBehavior: Clip.antiAlias,
-                            child: ReorderableListView.builder(
-                              shrinkWrap: true,
-                              physics: const NeverScrollableScrollPhysics(),
-                              buildDefaultDragHandles: false,
-                              itemCount: active.length,
-                              onReorder: (oldIndex, newIndex) {
-                                setState(() {
-                                  final target = newIndex > oldIndex
-                                      ? newIndex - 1
-                                      : newIndex;
-                                  final item = active.removeAt(oldIndex);
-                                  active.insert(target, item);
-                                });
-                              },
-                              itemBuilder: (context, index) {
-                                final kind = active[index];
-                                return _SlotRow(
-                                  key: ValueKey('row-${kind.name}'),
-                                  index: index,
-                                  icon: _iconForRow(kind),
-                                  title: kind.label,
-                                  canRemove: active.length > 1,
-                                  onRemove: () =>
-                                      setState(() => active.removeAt(index)),
-                                );
-                              },
+                            child: _SlotRow(
+                              index: index,
+                              icon: _iconForRow(kind),
+                              title: kind.label,
+                              canRemove: active.length > 1,
+                              onRemove: () =>
+                                  setState(() => active.removeAt(index)),
                             ),
-                          ),
-                          if (available.isNotEmpty) ...[
-                            const SizedBox(height: 16),
-                            Text(
-                              'AVAILABLE',
-                              style: text.labelMedium?.copyWith(
-                                color: scheme.onSurfaceVariant,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 1.1,
+                          );
+                        },
+                        footer: available.isEmpty
+                            ? null
+                            : Padding(
+                                padding: const EdgeInsets.only(top: 16),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'AVAILABLE',
+                                      style: text.labelMedium?.copyWith(
+                                        color: scheme.onSurfaceVariant,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 1.1,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      children: [
+                                        for (final kind in available)
+                                          _AvailableChip(
+                                            icon: _iconForRow(kind),
+                                            label: kind.label,
+                                            onTap: () => setState(
+                                              () => active.add(kind),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                for (final kind in available)
-                                  _AvailableChip(
-                                    icon: _iconForRow(kind),
-                                    label: kind.label,
-                                    onTap: () =>
-                                        setState(() => active.add(kind)),
-                                  ),
-                              ],
-                            ),
-                          ],
-                        ],
                       ),
                     ),
                     const SizedBox(height: 12),

@@ -6,10 +6,12 @@
 #endif
 
 #include "flutter/generated_plugin_registrant.h"
+#include "mpris_bridge.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  SayuriMprisBridge* mpris;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -76,6 +78,10 @@ static void my_application_activate(GApplication* application) {
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 
+  g_clear_pointer(&self->mpris, sayuri_mpris_bridge_free);
+  self->mpris = sayuri_mpris_bridge_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)), window);
+
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
 
@@ -111,9 +117,8 @@ static void my_application_startup(GApplication* application) {
 
 // Implements GApplication::shutdown.
 static void my_application_shutdown(GApplication* application) {
-  // MyApplication* self = MY_APPLICATION(object);
-
-  // Perform any actions required at application shutdown.
+  MyApplication* self = MY_APPLICATION(application);
+  g_clear_pointer(&self->mpris, sayuri_mpris_bridge_free);
 
   G_APPLICATION_CLASS(my_application_parent_class)->shutdown(application);
 }
@@ -121,6 +126,7 @@ static void my_application_shutdown(GApplication* application) {
 // Implements GObject::dispose.
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
+  g_clear_pointer(&self->mpris, sayuri_mpris_bridge_free);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }

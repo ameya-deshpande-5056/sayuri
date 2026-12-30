@@ -102,6 +102,14 @@ void main() {
       expect(canonicalTransportAction('play'), 'play');
       expect(canonicalTransportAction('resume'), 'play');
       expect(canonicalTransportAction('headsetConnected'), 'headsetConnected');
+      expect(canonicalTransportAction('audioBecomingNoisy'), 'audioBecomingNoisy');
+      expect(canonicalTransportAction('audioFocusLost'), 'audioFocusLost');
+      expect(
+        canonicalTransportAction('audioFocusLostTransient'),
+        'audioFocusLostTransient',
+      );
+      expect(canonicalTransportAction('audioFocusDuck'), 'audioFocusDuck');
+      expect(canonicalTransportAction('audioFocusGain'), 'audioFocusGain');
     });
 
     test('unknown native actions are ignored instead of falling through', () {

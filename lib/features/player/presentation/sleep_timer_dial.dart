@@ -46,55 +46,71 @@ class SleepTimerDial extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     const dialSize = Size(248, 248);
 
-    return SizedBox(
-      width: dialSize.width,
-      height: dialSize.height,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onPanDown: (d) => _handleTouch(d.localPosition, dialSize),
-        onPanUpdate: (d) => _handleTouch(d.localPosition, dialSize),
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            CustomPaint(
-              size: dialSize,
-              painter: _SleepDialPainter(
-                fraction: (minutes / maxMinutes).clamp(0.0, 1.0),
-                trackColor: scheme.surfaceContainerHighest,
-                activeColor: scheme.primary,
-                haloColor: scheme.surfaceContainerLow,
-                innerDotColor: scheme.onPrimary,
-                tickColor: scheme.onSurfaceVariant.withValues(alpha: 0.35),
-                labelColor: scheme.onSurfaceVariant.withValues(alpha: 0.72),
-                showThumb: interactive,
+    final increasedMinutes = (minutes.round() + 5).clamp(1, maxMinutes);
+    final decreasedMinutes = (minutes.round() - 5).clamp(1, maxMinutes);
+
+    return Semantics(
+      label: 'Sleep timer duration',
+      value: '$heroText $unitText',
+      increasedValue: interactive ? '$increasedMinutes $unitText' : null,
+      decreasedValue: interactive ? '$decreasedMinutes $unitText' : null,
+      slider: interactive,
+      onIncrease: interactive && onChanged != null
+          ? () => onChanged!(increasedMinutes)
+          : null,
+      onDecrease: interactive && onChanged != null
+          ? () => onChanged!(decreasedMinutes)
+          : null,
+      child: SizedBox(
+        width: dialSize.width,
+        height: dialSize.height,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onPanDown: (d) => _handleTouch(d.localPosition, dialSize),
+          onPanUpdate: (d) => _handleTouch(d.localPosition, dialSize),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              CustomPaint(
+                size: dialSize,
+                painter: _SleepDialPainter(
+                  fraction: (minutes / maxMinutes).clamp(0.0, 1.0),
+                  trackColor: scheme.surfaceContainerHighest,
+                  activeColor: scheme.primary,
+                  haloColor: scheme.surfaceContainerLow,
+                  innerDotColor: scheme.onPrimary,
+                  tickColor: scheme.onSurfaceVariant.withValues(alpha: 0.35),
+                  labelColor: scheme.onSurfaceVariant.withValues(alpha: 0.72),
+                  showThumb: interactive,
+                ),
               ),
-            ),
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  heroText,
-                  style: TextStyle(
-                    fontSize: heroFontSize,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -1.8,
-                    height: 1.0,
-                    color: scheme.onSurface,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    heroText,
+                    style: TextStyle(
+                      fontSize: heroFontSize,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -1.8,
+                      height: 1.0,
+                      color: scheme.onSurface,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  unitText,
-                  style: TextStyle(
-                    fontSize: 13,
-                    letterSpacing: 0.5,
-                    color: scheme.onSurfaceVariant,
+                  const SizedBox(height: 2),
+                  Text(
+                    unitText,
+                    style: TextStyle(
+                      fontSize: 13,
+                      letterSpacing: 0.5,
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ],
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

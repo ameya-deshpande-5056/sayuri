@@ -49,12 +49,31 @@ class LyricsResult {
     required this.provider,
     this.sidecarPath,
     this.error,
+    this.attemptedProviders = const [],
+    this.providerErrors = const {},
   });
 
   final Lyrics lyrics;
   final String provider;
   final String? sidecarPath;
   final String? error;
+
+  /// Providers queried during this resolution, in the order attempted.
+  final List<String> attemptedProviders;
+
+  /// Friendly error messages for each provider that failed, keyed by provider
+  /// label, so fallback failures are observable instead of silently dropped.
+  final Map<String, String> providerErrors;
+
+  bool get hasProviderErrors => providerErrors.isNotEmpty;
+
+  /// Concise summary of failed providers for UI diagnostics without exposing
+  /// raw transport or TLS stack details.
+  String? get providerErrorSummary => providerErrors.isEmpty
+      ? null
+      : providerErrors.entries
+          .map((e) => '${e.key}: ${e.value}')
+          .join('\n');
 
   static const none = LyricsResult(
     lyrics: Lyrics(),
@@ -356,7 +375,13 @@ class NeteaseProvider implements LyricsProvider {
 
   final http.Client _client;
   static const _timeout = Duration(seconds: 12);
-  static const _headers = {'User-Agent': 'Sayuri/1.0'};
+  static const _headers = {
+    'User-Agent':
+        'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
+    'Referer': 'https://music.163.com/',
+    'Origin': 'https://music.163.com',
+    'Accept': 'application/json',
+  };
 
   @override
   String get id => 'netease';
@@ -439,7 +464,13 @@ class KugouProvider implements LyricsProvider {
 
   final http.Client _client;
   static const _timeout = Duration(seconds: 12);
-  static const _headers = {'User-Agent': 'Sayuri/1.0'};
+  static const _headers = {
+    'User-Agent':
+        'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
+    'Referer': 'https://www.kugou.com/',
+    'Origin': 'https://www.kugou.com',
+    'Accept': 'application/json',
+  };
 
   @override
   String get id => 'kugou';
@@ -654,14 +685,43 @@ final httpClientProvider = Provider<http.Client>((ref) {
   return client;
 });
 
-/// All online providers, ordered by reliability.
+/// Canonical catalogue of supported online lyrics providers `(id, label)`.
+const List<(String id, String label)> availableLyricsProviders = [
+  ('lrclib', 'LRCLIB'),
+  ('netease', 'NetEase'),
+  ('kugou', 'Kugou'),
+];
+
+String lyricsProviderLabel(String id) {
+  for (final entry in availableLyricsProviders) {
+    if (entry.$1 == id) return entry.$2;
+  }
+  return id;
+}
+
+/// Enabled online providers, ordered according to [AppSettings.lyricsProviders].
 final lyricsProvidersProvider = Provider<List<LyricsProvider>>((ref) {
   final client = ref.watch(httpClientProvider);
-  return [
-    LrclibProvider(client),
-    NeteaseProvider(client),
-    KugouProvider(client),
-  ];
+  final selectedIds = ref.watch(
+    settingsProvider.select((s) => s.lyricsProviders),
+  );
+  final byId = <String, LyricsProvider Function()>{
+    'lrclib': () => LrclibProvider(client),
+    'netease': () => NeteaseProvider(client),
+    'kugou': () => KugouProvider(client),
+  };
+  final resolved = <LyricsProvider>[];
+  final seen = <String>{};
+  for (final id in selectedIds) {
+    final factory = byId[id];
+    if (factory != null && seen.add(id)) {
+      resolved.add(factory());
+    }
+  }
+  if (resolved.isEmpty) {
+    return [LrclibProvider(client), NeteaseProvider(client), KugouProvider(client)];
+  }
+  return resolved;
 });
 
 /// In-memory cache + in-flight deduplicator for online lyrics lookups.
@@ -733,11 +793,14 @@ class LyricsCache {
   ) async {
     Object? lastError;
     var anyProviderReachable = false;
+    final attempted = <String>[];
+    final errors = <String, String>{};
 
     for (final provider in providers) {
       if (isCancelled?.call() ?? false) {
         return _validCache[key] ?? LyricsResult.none;
       }
+      attempted.add(provider.label);
       try {
         final lyrics = await provider.search(querySong);
         if (isCancelled?.call() ?? false) {
@@ -745,12 +808,18 @@ class LyricsCache {
         }
         anyProviderReachable = true;
         if (lyrics != null && !lyrics.isEmpty) {
-          final result = LyricsResult(lyrics: lyrics, provider: provider.label);
+          final result = LyricsResult(
+            lyrics: lyrics,
+            provider: provider.label,
+            attemptedProviders: List.unmodifiable(attempted),
+            providerErrors: Map.unmodifiable(errors),
+          );
           putIfValid(key, result);
           return result;
         }
       } catch (error) {
         lastError = error;
+        errors[provider.label] = friendlyNetworkError(error);
       }
     }
 
@@ -764,6 +833,8 @@ class LyricsCache {
       error: (anyProviderReachable || lastError == null)
           ? 'No lyrics found for this track.'
           : friendlyNetworkError(lastError),
+      attemptedProviders: List.unmodifiable(attempted),
+      providerErrors: Map.unmodifiable(errors),
     );
   }
 }

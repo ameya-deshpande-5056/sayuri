@@ -26,13 +26,14 @@ comparison needs checking again.
 4. **Honest verification.** Never weaken a test, skip a check or claim a device
   surface works when it was only compiled. Report what was run and what needs
   hardware.
-5. **Widget parity across platforms.** Every target platform (Android, iOS,
-  macOS, Windows, Linux) must ship the same set of now-playing widgets as
-  Android — the same seven styles, the same transport controls, the same cover
-  art and the same tap-to-open behaviour — and any new widget style added on
-  one platform is added on all of them in the same change. Platform-native
-  surfaces (WidgetKit families, SMTC, desktop widgets) are implementations of
-  the same set, not a reduced subset.
+5. **Now-playing surface parity across platforms.** Android, iOS, and macOS
+  must ship the same set of seven home-screen/WidgetKit now-playing widget
+  styles (same transport controls, cover art, and tap-to-open behaviour), and
+  any new widget style added on one of those platforms is added on all three in
+  the same change. Desktop platforms without a home-screen widget host expose
+  their native OS media surface driving the same `PlayerController`: Windows
+  implements System Media Transport Controls (SMTC), and Linux implements an
+  MPRIS2 D-Bus service (`org.mpris.MediaPlayer2.sayuri`).
 
 ## Commands
 
@@ -40,7 +41,7 @@ comparison needs checking again.
 export PATH="$HOME/develop/flutter/bin:$PATH"   # this host
 flutter pub get
 flutter analyze                                  # 0 errors, 0 warnings expected
-flutter test                                     # 403 tests
+flutter test                                     # 434 tests
 flutter build linux --debug
 flutter build apk --debug
 flutter build apk --release --target-platform android-arm64

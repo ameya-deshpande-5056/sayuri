@@ -40,47 +40,67 @@ class _InlineSliderState extends State<InlineSlider> {
         (_dragValue ?? widget.value).clamp(0.0, _effectiveMax);
     final fraction = (displayValue / _effectiveMax).clamp(0.0, 1.0);
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onHorizontalDragStart: (details) {
-        final box = context.findRenderObject() as RenderBox?;
-        if (box == null) return;
-        final next = _valueFromDx(details.localPosition.dx, box.size.width);
-        setState(() => _dragValue = next);
-        widget.onDragging?.call(next);
-      },
-      onHorizontalDragUpdate: (details) {
-        final box = context.findRenderObject() as RenderBox?;
-        if (box == null) return;
-        final next = _valueFromDx(details.localPosition.dx, box.size.width);
-        setState(() => _dragValue = next);
-        widget.onDragging?.call(next);
-      },
-      onHorizontalDragEnd: (_) {
-        final committed = _dragValue;
-        setState(() => _dragValue = null);
-        if (committed != null) {
-          widget.onCommitted?.call(committed);
-        }
-      },
-      onHorizontalDragCancel: () {
-        setState(() => _dragValue = null);
-      },
-      onTapUp: (details) {
-        final box = context.findRenderObject() as RenderBox?;
-        if (box == null) return;
-        final next = _valueFromDx(details.localPosition.dx, box.size.width);
-        widget.onCommitted?.call(next);
-      },
-      child: SizedBox(
-        height: 32,
-        width: double.infinity,
-        child: CustomPaint(
-          painter: _InlineSliderPainter(
-            fraction: fraction,
-            activeColor: scheme.primary,
-            inactiveColor: scheme.surfaceContainerHigh,
-            endDotColor: scheme.onSurfaceVariant,
+    final percent = (fraction * 100).round();
+    final step = (_effectiveMax * 0.05).clamp(1.0, double.infinity);
+    final increasedValue = (displayValue + step).clamp(0.0, _effectiveMax);
+    final decreasedValue = (displayValue - step).clamp(0.0, _effectiveMax);
+    final increasedPercent = ((increasedValue / _effectiveMax) * 100).round();
+    final decreasedPercent = ((decreasedValue / _effectiveMax) * 100).round();
+
+    return Semantics(
+      label: 'Playback position',
+      value: '$percent%',
+      increasedValue: '$increasedPercent%',
+      decreasedValue: '$decreasedPercent%',
+      slider: true,
+      onIncrease: widget.onCommitted != null
+          ? () => widget.onCommitted!(increasedValue)
+          : null,
+      onDecrease: widget.onCommitted != null
+          ? () => widget.onCommitted!(decreasedValue)
+          : null,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragStart: (details) {
+          final box = context.findRenderObject() as RenderBox?;
+          if (box == null) return;
+          final next = _valueFromDx(details.localPosition.dx, box.size.width);
+          setState(() => _dragValue = next);
+          widget.onDragging?.call(next);
+        },
+        onHorizontalDragUpdate: (details) {
+          final box = context.findRenderObject() as RenderBox?;
+          if (box == null) return;
+          final next = _valueFromDx(details.localPosition.dx, box.size.width);
+          setState(() => _dragValue = next);
+          widget.onDragging?.call(next);
+        },
+        onHorizontalDragEnd: (_) {
+          final committed = _dragValue;
+          setState(() => _dragValue = null);
+          if (committed != null) {
+            widget.onCommitted?.call(committed);
+          }
+        },
+        onHorizontalDragCancel: () {
+          setState(() => _dragValue = null);
+        },
+        onTapUp: (details) {
+          final box = context.findRenderObject() as RenderBox?;
+          if (box == null) return;
+          final next = _valueFromDx(details.localPosition.dx, box.size.width);
+          widget.onCommitted?.call(next);
+        },
+        child: SizedBox(
+          height: 32,
+          width: double.infinity,
+          child: CustomPaint(
+            painter: _InlineSliderPainter(
+              fraction: fraction,
+              activeColor: scheme.primary,
+              inactiveColor: scheme.surfaceContainerHigh,
+              endDotColor: scheme.onSurfaceVariant,
+            ),
           ),
         ),
       ),

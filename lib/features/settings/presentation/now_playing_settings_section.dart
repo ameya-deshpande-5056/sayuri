@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import '../../lyrics/presentation/lyrics_provider_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -169,6 +170,22 @@ class NowPlayingSettingsBody extends ConsumerWidget {
             onChanged: (value) => controller.update(
               (s) => s.copyWith(onlineLyricsEnabled: value),
             ),
+          ),
+          ListTile(
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+            enabled: settings.onlineLyricsEnabled,
+            title: const Text(
+              'Lyrics providers',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+            subtitle: Text(
+              formatLyricsProvidersSummary(settings.lyricsProviders),
+            ),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: settings.onlineLyricsEnabled
+                ? () => showLyricsProviderPicker(context, ref)
+                : null,
           ),
           ListTile(
             contentPadding:

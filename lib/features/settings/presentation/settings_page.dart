@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import '../../lyrics/presentation/lyrics_provider_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -347,6 +348,17 @@ class SettingsSectionPage extends ConsumerWidget {
             value: settings.onlineLyricsEnabled,
             onChanged: (value) =>
                 update((s) => s.copyWith(onlineLyricsEnabled: value)),
+          ),
+          ListTile(
+            enabled: settings.onlineLyricsEnabled,
+            title: const Text('Lyrics providers'),
+            subtitle: Text(
+              formatLyricsProvidersSummary(settings.lyricsProviders),
+            ),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: settings.onlineLyricsEnabled
+                ? () => showLyricsProviderPicker(context, ref)
+                : null,
           ),
           ListTile(
             title: const Text('Lyrics text size'),

@@ -76,6 +76,16 @@ Future<void> handleNativePlaybackCommand(
       )) {
         await controller.resume();
       }
+    case 'audioBecomingNoisy':
+      await controller.handleAudioBecomingNoisy();
+    case 'audioFocusLost':
+      await controller.handleAudioFocusLost();
+    case 'audioFocusLostTransient':
+      await controller.handleAudioFocusLostTransient();
+    case 'audioFocusDuck':
+      await controller.handleAudioFocusDuck();
+    case 'audioFocusGain':
+      await controller.handleAudioFocusGain();
     case 'playId':
       final id = '$argument';
       final songs = await ref.read(allSongsProvider.future);

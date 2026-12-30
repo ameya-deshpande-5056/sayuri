@@ -12,9 +12,15 @@ class MiniPlayer extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(playerControllerProvider);
+    final snapshot = ref.watch(
+      playerControllerProvider.select(
+        (s) => (current: s.current, playing: s.playing, buffering: s.buffering),
+      ),
+    );
     final controller = ref.read(playerControllerProvider.notifier);
-    final song = state.current;
+    final song = snapshot.current;
+    final playing = snapshot.playing;
+    final buffering = snapshot.buffering;
     final scheme = Theme.of(context).colorScheme;
     // Optional transport buttons in the collapsed player (G39).
     final extraControls =
@@ -32,12 +38,7 @@ class MiniPlayer extends ConsumerWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    LinearProgressIndicator(
-                      value: state.progress,
-                      minHeight: 2,
-                      backgroundColor: Colors.transparent,
-                      color: scheme.primary,
-                    ),
+                    const _MiniProgressBar(),
                     GestureDetector(
                       onHorizontalDragEnd: (details) {
                         final velocity = details.primaryVelocity ?? 0;
@@ -89,16 +90,16 @@ class MiniPlayer extends ConsumerWidget {
                                 icon: const Icon(Icons.skip_previous_rounded),
                               ),
                             IconButton(
-                              tooltip: state.playing ? 'Pause' : 'Play',
+                              tooltip: playing ? 'Pause' : 'Play',
                               onPressed: controller.toggle,
-                              icon: state.buffering
+                              icon: buffering
                                   ? const SizedBox(
                                       width: 20,
                                       height: 20,
                                       child: CircularProgressIndicator(strokeWidth: 2),
                                     )
                                   : Icon(
-                                      state.playing
+                                      playing
                                           ? Icons.pause_rounded
                                           : Icons.play_arrow_rounded,
                                     ),
@@ -118,6 +119,24 @@ class MiniPlayer extends ConsumerWidget {
               ),
             )
           : const SizedBox.shrink(),
+    );
+  }
+}
+
+/// Isolated progress bar so 250 ms position ticks only repaint this 2 px strip.
+class _MiniProgressBar extends ConsumerWidget {
+  const _MiniProgressBar();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final progress = ref.watch(
+      playerControllerProvider.select((s) => s.progress),
+    );
+    return LinearProgressIndicator(
+      value: progress,
+      minHeight: 2,
+      backgroundColor: Colors.transparent,
+      color: Theme.of(context).colorScheme.primary,
     );
   }
 }
